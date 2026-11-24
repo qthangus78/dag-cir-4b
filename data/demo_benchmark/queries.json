@@ -1,0 +1,68 @@
+[
+  {
+    "query_id": "q1_imperative",
+    "base_query_id": "base_pillow_stripes",
+    "reference_ids": [
+      "img_white_plain"
+    ],
+    "modification_text": "Add black vertical stripes",
+    "positive_ids": [
+      "img_white_vblack_1",
+      "img_white_vblack_2"
+    ],
+    "hard_negative_ids": [
+      "img_solid_black",
+      "img_white_hblack"
+    ],
+    "domain": "Home Decor"
+  },
+  {
+    "query_id": "q1_question_paraphrase",
+    "base_query_id": "base_pillow_stripes",
+    "reference_ids": [
+      "img_white_plain"
+    ],
+    "modification_text": "Can you put black vertical stripes on this?",
+    "positive_ids": [
+      "img_white_vblack_1",
+      "img_white_vblack_2"
+    ],
+    "hard_negative_ids": [
+      "img_solid_black",
+      "img_white_hblack"
+    ],
+    "domain": "Home Decor"
+  },
+  {
+    "query_id": "q2_negation",
+    "base_query_id": "base_remove_stripes",
+    "reference_ids": [
+      "img_blue_hwhite"
+    ],
+    "modification_text": "Find me this blue item without stripes, make it solid plain blue",
+    "positive_ids": [
+      "img_blue_plain"
+    ],
+    "hard_negative_ids": [
+      "img_white_vblack_1"
+    ],
+    "domain": "Fashion"
+  },
+  {
+    "query_id": "q3_multi_image",
+    "base_query_id": "base_multi_red_stripes",
+    "reference_ids": [
+      "img_red_plain",
+      "img_white_vblack_1"
+    ],
+    "modification_text": "Combine the red color with white vertical stripes",
+    "positive_ids": [
+      "img_red_vwhite"
+    ],
+    "hard_negative_ids": [
+      "img_solid_black",
+      "img_blue_plain"
+    ],
+    "domain": "Home Decor"
+  }
+]

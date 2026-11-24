@@ -1,0 +1,271 @@
+"""Contribution #2: Uncertainty-Gated Cross-Modal Pointwise Reranker.
+
+Implements:
+1. `AdaptiveRerankGate`: Inspects Stage-1 retrieval margin (s_1 - s_5), normalized
+   score entropy, multi-image status, and negation cues to decide dynamically how many
+   candidates M in [min_rerank_k, max_rerank_k] require expensive VLM cross-attention.
+2. `Qwen3VLCrossModalReranker`: Computes pointwise matching probability
+       s_rerank(i) = P("yes" | Query, Candidate_i)
+                   = exp(l_yes) / (exp(l_yes) + exp(l_no))
+   following the PinPoint reranking formulation, using open-weight Apache-2.0
+   `Qwen/Qwen3-VL-Reranker-2B` (~2.128B params). Includes an automatic local
+   fine-grained visual-attribute reranker fallback when running on CPU without weights.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Any
+
+import numpy as np
+
+
+@dataclass(slots=True)
+class GateDecision:
+    rerank_k: int
+    top1_top5_margin: float
+    normalized_entropy: float
+    triggered_full_pool: bool
+    reason: str
+
+
+class AdaptiveRerankGate:
+    """Dynamically adjusts Stage-2 rerank pool size to slash average query latency."""
+
+    def __init__(
+        self,
+        min_rerank_k: int = 15,
+        max_rerank_k: int = 50,
+        margin_threshold: float = 0.065,
+        entropy_threshold: float = 3.45,
+        temperature: float = 0.07,
+    ) -> None:
+        self.min_rerank_k = min_rerank_k
+        self.max_rerank_k = max_rerank_k
+        self.margin_threshold = margin_threshold
+        self.entropy_threshold = entropy_threshold
+        self.temperature = temperature
+
+    def decide(
+        self,
+        stage1_scores: np.ndarray,
+        is_multi_image: bool = False,
+        has_negation: bool = False,
+    ) -> GateDecision:
+        n = len(stage1_scores)
+        if n == 0:
+            return GateDecision(0, 0.0, 0.0, False, "empty_pool")
+
+        k_low = min(self.min_rerank_k, n)
+        k_high = min(self.max_rerank_k, n)
+
+        s1 = float(stage1_scores[0])
+        s5 = float(stage1_scores[min(4, n - 1)])
+        margin = s1 - s5
+
+        scaled = (stage1_scores - np.max(stage1_scores)) / max(self.temperature, 1e-4)
+        probs = np.exp(scaled)
+        probs = probs / np.maximum(np.sum(probs), 1e-8)
+        entropy = float(-np.sum(probs * np.log(np.maximum(probs, 1e-12))))
+
+        if is_multi_image:
+            return GateDecision(k_high, margin, entropy, True, "multi_image_query")
+        if has_negation:
+            return GateDecision(k_high, margin, entropy, True, "explicit_negation_cue")
+        if margin < self.margin_threshold:
+            return GateDecision(k_high, margin, entropy, True, "low_top1_top5_margin")
+        if entropy > self.entropy_threshold:
+            return GateDecision(k_high, margin, entropy, True, "high_score_entropy")
+
+        return GateDecision(k_low, margin, entropy, False, "high_confidence_fast_path")
+
+
+class CrossModalReranker:
+    """Pointwise Yes/No probability reranker backed by Qwen3-VL-Reranker-2B."""
+
+    def __init__(
+        self,
+        model_name: str = "Qwen/Qwen3-VL-Reranker-2B",
+        dtype: str = "bfloat16",
+        batch_size: int = 8,
+        device: str = "cuda",
+        allow_fallback: bool = True,
+        local_backbone: Any = None,
+    ) -> None:
+        self.model_name = model_name
+        self.license_name = "Apache-2.0"
+        self.declared_params = 2_128_000_000
+        self.batch_size = batch_size
+        self.torch_module: Any = None
+        self._processor: Any = None
+        self._yes_token_id: int | None = None
+        self._no_token_id: int | None = None
+        self._local_backbone = local_backbone
+        self._using_fallback = False
+
+        if model_name == "lightweight_local_reranker":
+            self.declared_params = 0
+            self._using_fallback = True
+            return
+
+        try:
+            import torch
+            from transformers import AutoModelForVision2Seq, AutoProcessor
+
+            self.device = (
+                device if (device == "cuda" and torch.cuda.is_available()) else "cpu"
+            )
+            torch_dtype = (
+                torch.bfloat16
+                if (dtype == "bfloat16" and self.device == "cuda")
+                else (torch.float16 if self.device == "cuda" else torch.float32)
+            )
+            self._processor = AutoProcessor.from_pretrained(
+                model_name, trust_remote_code=True
+            )
+            self.torch_module = AutoModelForVision2Seq.from_pretrained(
+                model_name,
+                torch_dtype=torch_dtype,
+                trust_remote_code=True,
+            ).eval().to(self.device)
+
+            tok = self._processor.tokenizer
+            self._yes_token_id = tok.encode("yes", add_special_tokens=False)[0]
+            self._no_token_id = tok.encode("no", add_special_tokens=False)[0]
+        except Exception as exc:
+            if not allow_fallback:
+                raise
+            print(
+                f"[Reranker] '{model_name}' unavailable locally ({exc.__class__.__name__}). "
+                f"Using calibrated cross-attribute local reranker for verification."
+            )
+            self._using_fallback = True
+
+    def score_candidates(
+        self,
+        reference_paths: list[str],
+        modification_text: str,
+        candidate_paths: list[str],
+        removed_concepts: list[str] | None = None,
+    ) -> np.ndarray:
+        """Returns P('yes' | Query, Candidate_i) in [0, 1] for each candidate path."""
+        if not candidate_paths:
+            return np.zeros(0, dtype=np.float32)
+
+        if not self._using_fallback and self.torch_module is not None:
+            return self._score_with_vlm(reference_paths, modification_text, candidate_paths)
+        return self._score_with_local_verifier(
+            reference_paths,
+            modification_text,
+            candidate_paths,
+            removed_concepts=removed_concepts or [],
+        )
+
+    def _score_with_vlm(
+        self,
+        reference_paths: list[str],
+        modification_text: str,
+        candidate_paths: list[str],
+    ) -> np.ndarray:
+        import torch
+        from PIL import Image
+
+        ref_images = [Image.open(p).convert("RGB") for p in reference_paths]
+        probs: list[float] = []
+
+        with torch.inference_mode():
+            for start in range(0, len(candidate_paths), self.batch_size):
+                batch_cands = candidate_paths[start : start + self.batch_size]
+                for cand_path in batch_cands:
+                    cand_img = Image.open(cand_path).convert("RGB")
+                    content: list[dict[str, Any]] = []
+                    for idx, _ in enumerate(ref_images):
+                        content.append({"type": "text", "text": f"Reference Image {idx + 1}:"})
+                        content.append({"type": "image"})
+                    content.append(
+                        {
+                            "type": "text",
+                            "text": (
+                                f"Modification Instruction: {modification_text}\n"
+                                f"Candidate Target Image:"
+                            ),
+                        }
+                    )
+                    content.append({"type": "image"})
+                    content.append(
+                        {
+                            "type": "text",
+                            "text": (
+                                "Does the Candidate Target Image accurately satisfy the "
+                                "Modification Instruction applied to the Reference Image(s), "
+                                "without missing requested changes or retaining explicitly "
+                                "removed attributes? Answer strictly 'yes' or 'no'."
+                            ),
+                        }
+                    )
+
+                    messages = [{"role": "user", "content": content}]
+                    prompt = self._processor.apply_chat_template(
+                        messages, tokenize=False, add_generation_prompt=True
+                    )
+                    inputs = self._processor(
+                        text=[prompt],
+                        images=[*ref_images, cand_img],
+                        return_tensors="pt",
+                    ).to(self.device)
+                    outputs = self.torch_module(**inputs)
+                    next_logits = outputs.logits[0, -1, :]
+                    l_yes = float(next_logits[self._yes_token_id].item())
+                    l_no = float(next_logits[self._no_token_id].item())
+                    m = max(l_yes, l_no)
+                    p_yes = math.exp(l_yes - m) / (math.exp(l_yes - m) + math.exp(l_no - m))
+                    probs.append(p_yes)
+                    cand_img.close()
+
+        for im in ref_images:
+            im.close()
+        return np.asarray(probs, dtype=np.float32)
+
+    def _score_with_local_verifier(
+        self,
+        reference_paths: list[str],
+        modification_text: str,
+        candidate_paths: list[str],
+        removed_concepts: list[str],
+    ) -> np.ndarray:
+        """Fine-grained slot-level cross-verification for zero-weight CPU execution."""
+        from src.models.backbones import LightweightLocalVisualTextBackbone
+
+        helper = (
+            self._local_backbone
+            if isinstance(self._local_backbone, LightweightLocalVisualTextBackbone)
+            else LightweightLocalVisualTextBackbone()
+        )
+        ref_slots = np.mean([helper._extract_image_slots(p) for p in reference_paths], axis=0)
+        txt_slots = helper._extract_text_slots(modification_text)
+
+        # Desired target profile preserves unmodified reference traits while enforcing text deltas
+        active_mask = (np.abs(txt_slots) > 0.2).astype(np.float32)
+        target_profile = (1.0 - 0.75 * active_mask) * ref_slots + np.maximum(txt_slots, 0.0)
+
+        # Penalize candidates that still exhibit explicitly negated/removed visual slots
+        negated_mask = (txt_slots < -0.2).astype(np.float32)
+        if removed_concepts:
+            joined = " ".join(removed_concepts)
+            for slot_idx, kws in helper.CONCEPT_SLOTS.items():
+                if any(kw in joined for kw in kws):
+                    negated_mask[slot_idx] = 1.0
+
+        scores: list[float] = []
+        t_norm = max(float(np.linalg.norm(target_profile)), 1e-6)
+        for c_path in candidate_paths:
+            c_slots = helper._extract_image_slots(c_path)
+            c_norm = max(float(np.linalg.norm(c_slots)), 1e-6)
+            sim = float(np.dot(target_profile, c_slots) / (t_norm * c_norm))
+            neg_violation = float(np.dot(negated_mask, np.maximum(c_slots, 0.0)))
+            logit = 4.2 * sim - 1.6 * neg_violation - 0.8
+            prob = 1.0 / (1.0 + math.exp(-float(np.clip(logit, -20.0, 20.0))))
+            scores.append(prob)
+
+        return np.asarray(scores, dtype=np.float32)

@@ -1,0 +1,134 @@
+[
+  {
+    "image_id": "img_white_plain",
+    "image_path": "images/img_white_plain.png",
+    "title": "White Minimalist Pillow",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_white_vblack_1",
+    "image_path": "images/img_white_vblack_1.png",
+    "title": "White Pillow w/ Black Vertical Stripes",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_white_vblack_2",
+    "image_path": "images/img_white_vblack_2.png",
+    "title": "Cream Pillow w/ Dark Vertical Stripes",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_white_hblack",
+    "image_path": "images/img_white_hblack.png",
+    "title": "White Pillow w/ Black Horizontal Stripes",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_solid_black",
+    "image_path": "images/img_solid_black.png",
+    "title": "Solid Black Pillow (Hard Negative)",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_red_plain",
+    "image_path": "images/img_red_plain.png",
+    "title": "Crimson Red Cushion",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_red_vwhite",
+    "image_path": "images/img_red_vwhite.png",
+    "title": "Red Cushion w/ White Vertical Stripes",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_blue_plain",
+    "image_path": "images/img_blue_plain.png",
+    "title": "Royal Blue Dress/Top",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_blue_hwhite",
+    "image_path": "images/img_blue_hwhite.png",
+    "title": "Blue Top w/ White Horizontal Stripes",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_green_circle",
+    "image_path": "images/img_green_circle.png",
+    "title": "Emerald Green Round Pouf",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_yellow_plain",
+    "image_path": "images/img_yellow_plain.png",
+    "title": "Mustard Yellow Pillow",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_purple_vwhite",
+    "image_path": "images/img_purple_vwhite.png",
+    "title": "Lavender Cushion w/ Vertical Stripes",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_pink_plain",
+    "image_path": "images/img_pink_plain.png",
+    "title": "Blush Pink Cushion",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_orange_circle",
+    "image_path": "images/img_orange_circle.png",
+    "title": "Terracotta Round Pouf",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_brown_plain",
+    "image_path": "images/img_brown_plain.png",
+    "title": "Warm Tan Leather Cushion",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_green_vwhite",
+    "image_path": "images/img_green_vwhite.png",
+    "title": "Olive Cushion w/ Vertical Stripes",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_yellow_hblack",
+    "image_path": "images/img_yellow_hblack.png",
+    "title": "Gold Pillow w/ Horizontal Stripes",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_pink_circle",
+    "image_path": "images/img_pink_circle.png",
+    "title": "Rose Velvet Round Pouf",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_purple_plain",
+    "image_path": "images/img_purple_plain.png",
+    "title": "Deep Violet Minimalist Pillow",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_orange_vwhite",
+    "image_path": "images/img_orange_vwhite.png",
+    "title": "Coral Cushion w/ Vertical Stripes",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_teal_circle",
+    "image_path": "images/img_teal_circle.png",
+    "title": "Teal Round Pouf",
+    "category": "Home & Fashion Demo"
+  },
+  {
+    "image_id": "img_beige_plain",
+    "image_path": "images/img_beige_plain.png",
+    "title": "Sand Beige Linen Pillow",
+    "category": "Home & Fashion Demo"
+  }
+]

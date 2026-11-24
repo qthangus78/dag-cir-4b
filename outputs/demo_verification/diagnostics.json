@@ -1,0 +1,95 @@
+{
+  "compliance_audit": {
+    "compliant": true,
+    "total_parameters": 2566429952,
+    "total_billions": 2.5664,
+    "max_budget": 4000000000,
+    "remaining_parameters": 1433570048,
+    "utilization_pct": 64.16,
+    "components": [
+      {
+        "role": "Stage-1 Multimodal Backbone",
+        "model_name": "BAAI/bge-vl-large",
+        "license": "MIT",
+        "parameters": 428000000,
+        "parameters_millions": 428.0,
+        "counted_mode": "declared_architecture",
+        "dtype": "bfloat16"
+      },
+      {
+        "role": "Stage-1 DAG-CIR Multi-Image Head",
+        "model_name": "DAG-CIR-MultiRef-Head",
+        "license": "MIT",
+        "parameters": 10429952,
+        "parameters_millions": 10.43,
+        "counted_mode": "declared_architecture",
+        "dtype": "float32"
+      },
+      {
+        "role": "Stage-2 Cross-Modal Reranker",
+        "model_name": "Qwen/Qwen3-VL-Reranker-2B",
+        "license": "Apache-2.0",
+        "parameters": 2128000000,
+        "parameters_millions": 2128.0,
+        "counted_mode": "declared_architecture",
+        "dtype": "bfloat16"
+      }
+    ]
+  },
+  "offline_indexing_cost": {
+    "num_gallery_images": 22,
+    "embed_dim": 768,
+    "backend": "numpy_exact_ip",
+    "feature_extraction_sec": 0.1993,
+    "index_construction_sec": 0.003,
+    "total_offline_indexing_sec": 0.2024,
+    "images_per_sec": 108.71,
+    "embedding_memory_mb": 0.064
+  },
+  "runtime_performance": {
+    "hardware": {
+      "os": "Windows 11",
+      "python_version": "3.13.5",
+      "cpu_processor": "AMD64 Family 25 Model 68 Stepping 1, AuthenticAMD",
+      "cpu_logical_cores": 16,
+      "gpu_available": false,
+      "gpu_name": "None (CPU Mode)",
+      "gpu_count": 0
+    },
+    "online_query_efficiency": {
+      "num_queries": 4,
+      "avg_latency_ms": 104.197,
+      "median_latency_ms": 105.076,
+      "p95_latency_ms": 122.002,
+      "throughput_qps": 9.58,
+      "avg_reranked_candidates": 17.75
+    },
+    "memory_footprint": {
+      "peak_cpu_rss_mb": 43.31,
+      "peak_gpu_vram_mb": 0.0
+    }
+  },
+  "evaluation_metrics": {
+    "num_evaluated_queries": 4.0,
+    "mAP@1": 1.0,
+    "Recall@1": 0.75,
+    "HitRate@1": 1.0,
+    "mAP@5": 1.0,
+    "Recall@5": 1.0,
+    "HitRate@5": 1.0,
+    "mAP@10": 1.0,
+    "Recall@10": 1.0,
+    "HitRate@10": 1.0,
+    "mAP@25": 1.0,
+    "Recall@25": 1.0,
+    "HitRate@25": 1.0,
+    "mAP@50": 1.0,
+    "Recall@50": 1.0,
+    "HitRate@50": 1.0,
+    "mAP@10_no_hn": 1.0,
+    "Delta_mAP_pct": 0.0,
+    "NegRecall@10": 0.5,
+    "Ling_Sens": 0.0,
+    "Composite_Score": 0.975
+  }
+}

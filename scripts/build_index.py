@@ -1,0 +1,41 @@
+"""CLI Script: Build Offline Gallery Vector Index & Log Indexing Cost Separately."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.data.cirr_dataset import CIRRDataset
+from src.data.pinpoint_dataset import PinPointEvalDataset
+from src.pipeline.cir_pipeline import AutonomousCIRPipeline
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build offline CIR vector index.")
+    parser.add_argument("--config", default="configs/default_4b_pipeline.yaml")
+    parser.add_argument("--dataset-type", choices=["cirr", "pinpoint"], default="cirr")
+    parser.add_argument("--data-dir", required=True, help="Dataset root directory.")
+    parser.add_argument("--split", default="val", choices=["train", "val", "test1"])
+    parser.add_argument("--output-dir", default="artifacts/index")
+    args = parser.parse_args()
+
+    if args.dataset_type == "cirr":
+        ds = CIRRDataset(args.data_dir, split=args.split, for_training=False)
+    else:
+        ds = PinPointEvalDataset(args.data_dir, for_training=False)
+
+    pipeline = AutonomousCIRPipeline(args.config)
+    print(f"[Index] Building offline index for {len(ds.corpus)} images...")
+    stats = pipeline.build_gallery_index(ds.corpus, save_dir=args.output_dir)
+    print("\n=== Offline Indexing Cost (Report Separately per Slide 8) ===")
+    print(json.dumps(stats, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

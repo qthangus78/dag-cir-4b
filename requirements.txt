@@ -1,0 +1,23 @@
+# Core Deep Learning & Open-Weight Multimodal Models (<= 4B Combined Budget)
+torch>=2.3.0
+torchvision>=0.18.0
+transformers>=4.46.0
+accelerate>=0.34.0
+safetensors>=0.4.5
+open-clip-torch>=2.26.1
+qwen-vl-utils>=0.0.8
+
+# Vector Indexing & Math
+faiss-cpu>=1.8.0
+numpy>=1.26.0
+scipy>=1.13.0
+scikit-learn>=1.5.0
+Pillow>=10.3.0
+PyYAML>=6.0.1
+tqdm>=4.66.0
+psutil>=5.9.8
+
+# Bonus (+20%) MVP Web Application ("ComposeSearch Studio")
+fastapi>=0.111.0
+uvicorn>=0.30.0
+python-multipart>=0.0.9
