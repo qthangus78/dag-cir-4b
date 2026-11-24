@@ -23,6 +23,12 @@ def main() -> None:
     parser.add_argument("--data-dir", required=True, help="Dataset root directory.")
     parser.add_argument("--split", default="val", choices=["train", "val", "test1"])
     parser.add_argument("--output-dir", default="artifacts/index")
+    parser.add_argument(
+        "--allow-fallback",
+        action="store_true",
+        help="Debug only: allow local stand-in models when weights are missing. "
+        "Output is marked NOT valid for submission.",
+    )
     args = parser.parse_args()
 
     if args.dataset_type == "cirr":
@@ -30,7 +36,7 @@ def main() -> None:
     else:
         ds = PinPointEvalDataset(args.data_dir, for_training=False)
 
-    pipeline = AutonomousCIRPipeline(args.config)
+    pipeline = AutonomousCIRPipeline(args.config, allow_local_fallback=args.allow_fallback)
     print(f"[Index] Building offline index for {len(ds.corpus)} images...")
     stats = pipeline.build_gallery_index(ds.corpus, save_dir=args.output_dir)
     print("\n=== Offline Indexing Cost (Report Separately per Slide 8) ===")

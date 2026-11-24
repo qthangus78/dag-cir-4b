@@ -1,4 +1,13 @@
 {
+  "model_mode": {
+    "fallback_mode": true,
+    "fallback_components": [
+      "retriever.backbone: configured 'BAAI/bge-vl-large', running 'lightweight_local'",
+      "retriever.dag_head: checkpoint 'checkpoints/dag_cir_best.pt' not loaded, running the training-free analytic composition (set checkpoint_path: null to choose that mode explicitly)",
+      "reranker: configured 'Qwen/Qwen3-VL-Reranker-2B', running 'lightweight_local_reranker'"
+    ],
+    "valid_for_submission": false
+  },
   "compliance_audit": {
     "compliant": true,
     "total_parameters": 2566429952,
@@ -9,7 +18,7 @@
     "components": [
       {
         "role": "Stage-1 Multimodal Backbone",
-        "model_name": "BAAI/bge-vl-large",
+        "model_name": "lightweight_local (FALLBACK for BAAI/bge-vl-large)",
         "license": "MIT",
         "parameters": 428000000,
         "parameters_millions": 428.0,
@@ -27,7 +36,7 @@
       },
       {
         "role": "Stage-2 Cross-Modal Reranker",
-        "model_name": "Qwen/Qwen3-VL-Reranker-2B",
+        "model_name": "lightweight_local_reranker (FALLBACK for Qwen/Qwen3-VL-Reranker-2B)",
         "license": "Apache-2.0",
         "parameters": 2128000000,
         "parameters_millions": 2128.0,
@@ -40,11 +49,13 @@
     "num_gallery_images": 22,
     "embed_dim": 768,
     "backend": "numpy_exact_ip",
-    "feature_extraction_sec": 0.1993,
-    "index_construction_sec": 0.003,
-    "total_offline_indexing_sec": 0.2024,
-    "images_per_sec": 108.71,
-    "embedding_memory_mb": 0.064
+    "feature_extraction_sec": 0.0813,
+    "index_construction_sec": 0.0005,
+    "total_offline_indexing_sec": 0.0818,
+    "images_per_sec": 268.94,
+    "embedding_memory_mb": 0.064,
+    "backbone_model": "lightweight_local",
+    "backbone_is_fallback": true
   },
   "runtime_performance": {
     "hardware": {
@@ -58,10 +69,10 @@
     },
     "online_query_efficiency": {
       "num_queries": 4,
-      "avg_latency_ms": 104.197,
-      "median_latency_ms": 105.076,
-      "p95_latency_ms": 122.002,
-      "throughput_qps": 9.58,
+      "avg_latency_ms": 95.433,
+      "median_latency_ms": 94.354,
+      "p95_latency_ms": 109.833,
+      "throughput_qps": 10.46,
       "avg_reranked_candidates": 17.75
     },
     "memory_footprint": {

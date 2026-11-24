@@ -15,6 +15,7 @@ from typing import Any
 from src.data.schemas import (
     CIRQuery,
     CorpusItem,
+    DatasetSplitGuard,
     PinPointTrainingViolationError,
     RelevanceJudgment,
 )
@@ -35,6 +36,10 @@ class PinPointEvalDataset:
         self.qrels: dict[str, RelevanceJudgment] = {}
         self._id_to_path: dict[str, str] = {}
         self._load()
+        # Mark this folder + fingerprint its corpus so no training loader can use it.
+        DatasetSplitGuard.register_eval_only(
+            self.root_dir, (item.image_id for item in self.corpus)
+        )
 
     def _read_json_or_jsonl(self, path: Path) -> list[dict[str, Any]]:
         text = path.read_text(encoding="utf-8").strip()
@@ -149,3 +154,17 @@ class PinPointEvalDataset:
                         entry.positive_ids.add(doc_id)
                     elif label < 0:
                         entry.hard_negative_ids.add(doc_id)
+
+
+if __name__ == "__main__":
+    # Run once right after downloading PinPoint:
+    #   python -m src.data.pinpoint_dataset data/pinpoint
+    import sys
+
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: python -m src.data.pinpoint_dataset <pinpoint_root>")
+    ds = PinPointEvalDataset(sys.argv[1])
+    print(
+        f"[PinPoint] Registered {len(ds.corpus)} corpus images as evaluation-only "
+        f"(marker in {ds.root_dir}, registry {DatasetSplitGuard.registry_path()})."
+    )

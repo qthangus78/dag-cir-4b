@@ -27,6 +27,12 @@ def main() -> None:
     parser.add_argument("--index-dir", default=None, help="Optional prebuilt index dir.")
     parser.add_argument("--output-dir", default="outputs/submission")
     parser.add_argument("--top-k", type=int, default=50)
+    parser.add_argument(
+        "--allow-fallback",
+        action="store_true",
+        help="Debug only: allow local stand-in models when weights are missing. "
+        "Output is marked NOT valid for submission.",
+    )
     args = parser.parse_args()
 
     if args.dataset_type == "cirr":
@@ -34,7 +40,8 @@ def main() -> None:
     else:
         ds = PinPointEvalDataset(args.data_dir, for_training=False)
 
-    pipeline = AutonomousCIRPipeline(args.config)
+    # Strict by default: fail instead of silently using stand-in models (REQ CR-06).
+    pipeline = AutonomousCIRPipeline(args.config, allow_local_fallback=args.allow_fallback)
     print("\n=== Parameter & License Compliance Audit (<= 4B Cap) ===")
     print(pipeline.auditor.to_markdown_table())
 
@@ -62,7 +69,14 @@ def main() -> None:
     diag_file.write_text(
         json.dumps(diagnostics, indent=2, ensure_ascii=False), encoding="utf-8"
     )
-    print(f"\n[Done] Submission exported to: {sub_paths['zip']}")
+    zip_path = Path(sub_paths["zip"])
+    if pipeline.fallback_components:
+        # Rename so a fallback run can never be uploaded by mistake.
+        flagged = zip_path.with_name(zip_path.stem + ".FALLBACK_DO_NOT_SUBMIT.zip")
+        zip_path.replace(flagged)
+        zip_path = flagged
+        print("\n[WARNING] Fallback models were used. This output is NOT a valid submission.")
+    print(f"\n[Done] Submission exported to: {zip_path}")
     print(f"[Done] Diagnostics saved to:   {diag_file}")
 
 

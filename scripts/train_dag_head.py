@@ -37,7 +37,12 @@ def main() -> None:
     train_ds = CIRRDataset(args.data_dir, split="train", for_training=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    backbone = build_backbone({"backbone_name": args.backbone, "device": device})
+    # Never train the head on top of the local stand-in encoder.
+    backbone = build_backbone(
+        {"backbone_name": args.backbone, "device": device}, allow_fallback=False
+    )
+    if backbone.is_fallback:
+        raise SystemExit(f"Refusing to train on fallback backbone '{backbone.model_name}'.")
     head = build_pytorch_dag_head(embed_dim=backbone.embed_dim, hidden_dim=1024).to(device)
     optimizer = AdamW(head.parameters(), lr=args.lr, weight_decay=1e-2)
 

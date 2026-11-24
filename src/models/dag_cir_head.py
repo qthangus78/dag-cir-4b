@@ -145,6 +145,10 @@ class DAGCIRCombiner:
             except Exception as exc:
                 print(f"[DAG-CIR] Could not load checkpoint {checkpoint_path}: {exc}")
 
+    @property
+    def has_trained_weights(self) -> bool:
+        return self._has_trained_weights
+
     def compose_single(
         self,
         ref_vecs: np.ndarray,

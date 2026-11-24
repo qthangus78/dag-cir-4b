@@ -1,0 +1,11 @@
+# Architecture Decision Records (ADR)
+
+Mỗi quyết định quan trọng ghi thành một file Markdown, theo định dạng ADR của Michael Nygard (Bối cảnh → Quyết định → Hệ quả).
+ADR chỉ được thêm, không sửa nội dung cũ. Muốn đổi một quyết định thì viết ADR mới thay thế nó, và đặt trạng thái của ADR cũ thành `Bị thay thế bởi NNNN`.
+
+Đặt tên file `NNNN-tieu-de-kebab.md` và copy từ [0000-template.md](0000-template.md).
+
+| # | Tiêu đề | Trạng thái |
+| :--- | :--- | :--- |
+| [0001](0001-two-stage-model-stack.md) | Bộ model hai tầng dưới ngân sách 4B | Đã chấp nhận |
+| [0002](0002-strict-mode-and-eval-guard.md) | Chế độ nghiêm ngặt cho model fallback và guard PinPoint 3 lớp | Đã chấp nhận |

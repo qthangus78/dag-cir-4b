@@ -32,6 +32,8 @@ class BaseMultimodalBackbone(ABC):
     declared_params: int
     embed_dim: int
     torch_module: Any = None
+    # True when this is a stand-in for a real open-weight model (never for submissions).
+    is_fallback: bool = False
 
     @abstractmethod
     def encode_images(self, image_paths: list[str], batch_size: int = 64) -> np.ndarray:
@@ -120,11 +122,16 @@ class BGEVLLargeBackbone(BaseMultimodalBackbone):
 class LightweightLocalVisualTextBackbone(BaseMultimodalBackbone):
     """Zero-download visual + semantic attribute encoder for instant CPU testing & demos.
 
+    This is a FALLBACK: it is not the model described in the report and must not
+    be used to produce Codabench submissions (REQ CR-06).
+
     Extracts genuine visual descriptors (RGB/HSV color channels, brightness, contrast,
     horizontal stripe energy, vertical stripe energy, center-vs-border layout) into
     dedicated semantic slots aligned with bilingual (EN/VI) visual modification concepts,
     projected cleanly into `embed_dim` dimensions.
     """
+
+    is_fallback = True
 
     CONCEPT_SLOTS: dict[int, tuple[str, ...]] = {
         0: ("red", "crimson", "scarlet", "maroon", "đỏ"),

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -12,8 +14,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import numpy as np
+import yaml
 
 from scripts.run_demo_check import generate_demo_dataset
+from src.data.cirr_dataset import CIRRDataset
 from src.data.pinpoint_dataset import PinPointEvalDataset
 from src.data.query_normalizer import QueryNormalizer
 from src.data.schemas import (
@@ -32,7 +36,7 @@ from src.models.param_auditor import (
     PipelineComplianceAuditor,
 )
 from src.models.reranker import AdaptiveRerankGate
-from src.pipeline.cir_pipeline import AutonomousCIRPipeline
+from src.pipeline.cir_pipeline import AutonomousCIRPipeline, FallbackModelError
 from src.submission.codabench_exporter import (
     SubmissionFormatError,
     export_codabench_submission,
@@ -40,7 +44,33 @@ from src.submission.codabench_exporter import (
 )
 
 
+CONFIG_PATH = ROOT / "configs" / "default_4b_pipeline.yaml"
+
+
+def _local_only_config() -> dict:
+    """Production config forced onto stand-in models, independent of installed weights."""
+    cfg = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+    cfg["retriever"]["backbone_name"] = "lightweight_local"
+    cfg["reranker"]["model_name"] = "lightweight_local_reranker"
+    return cfg
+
+
 class TestCS419CIRSystem(unittest.TestCase):
+    def setUp(self) -> None:
+        # Keep the eval-only registry out of the repo during tests.
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old_registry = os.environ.get(DatasetSplitGuard.REGISTRY_ENV_VAR)
+        os.environ[DatasetSplitGuard.REGISTRY_ENV_VAR] = str(
+            Path(self._tmp.name) / "registry.json"
+        )
+
+    def tearDown(self) -> None:
+        if self._old_registry is None:
+            os.environ.pop(DatasetSplitGuard.REGISTRY_ENV_VAR, None)
+        else:
+            os.environ[DatasetSplitGuard.REGISTRY_ENV_VAR] = self._old_registry
+        self._tmp.cleanup()
+
     def test_pinpoint_training_strictly_blocked(self) -> None:
         with self.assertRaises(PinPointTrainingViolationError):
             DatasetSplitGuard.assert_trainable("PinPoint", "/data/pinpoint_private")
@@ -139,12 +169,15 @@ class TestCS419CIRSystem(unittest.TestCase):
             generate_demo_dataset(tmp_path / "bench")
             ds = PinPointEvalDataset(tmp_path / "bench", for_training=False)
 
-            pipeline = AutonomousCIRPipeline(ROOT / "configs" / "default_4b_pipeline.yaml")
+            pipeline = AutonomousCIRPipeline(_local_only_config())
             pipeline.build_gallery_index(ds.corpus, save_dir=tmp_path / "idx")
             preds, diag = pipeline.retrieve_batch(ds.queries, top_k=10)
 
             self.assertEqual(len(preds), len(ds.queries))
             self.assertTrue(diag["compliance_audit"]["compliant"])
+            # Stand-in models must be visible in diagnostics, never silent.
+            self.assertTrue(diag["model_mode"]["fallback_mode"])
+            self.assertFalse(diag["model_mode"]["valid_for_submission"])
 
             metrics = evaluate_predictions(preds, ds.qrels)
             self.assertGreaterEqual(metrics["mAP@10"], 0.75)
@@ -154,6 +187,75 @@ class TestCS419CIRSystem(unittest.TestCase):
                 preds, tmp_path / "sub", expected_query_ids=[q.query_id for q in ds.queries]
             )
             self.assertTrue(Path(exported["zip"]).exists())
+
+
+    # ---- Fallback models must never be silent (REQ CR-06) -------------------
+    def test_strict_mode_rejects_fallback_models(self) -> None:
+        with self.assertRaises(FallbackModelError):
+            AutonomousCIRPipeline(_local_only_config(), allow_local_fallback=False)
+
+    def test_audit_names_the_model_that_actually_runs(self) -> None:
+        pipeline = AutonomousCIRPipeline(_local_only_config())
+        names = [c["model_name"] for c in pipeline.auditor.to_dict()["components"]]
+        self.assertTrue(any("FALLBACK" in n for n in names), names)
+
+    def test_index_built_with_other_backbone_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            generate_demo_dataset(tmp_path / "bench")
+            ds = PinPointEvalDataset(tmp_path / "bench")
+            pipeline = AutonomousCIRPipeline(_local_only_config())
+            pipeline.build_gallery_index(ds.corpus, save_dir=tmp_path / "idx")
+
+            meta_path = tmp_path / "idx" / "index_metadata.json"
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["indexing_stats"]["backbone_model"] = "BAAI/bge-vl-large"
+            meta_path.write_text(json.dumps(meta), encoding="utf-8")
+            with self.assertRaises(FallbackModelError):
+                pipeline.load_gallery_index(tmp_path / "idx")
+
+    # ---- PinPoint guard must survive renaming / repackaging (REQ DR-02) ------
+    def test_pinpoint_guard_survives_folder_rename(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bench = generate_demo_dataset(tmp_path / "pinpoint_private")
+            PinPointEvalDataset(bench)  # registers the folder as eval-only
+            renamed = bench.rename(tmp_path / "my_cirr_extra")
+            with self.assertRaises(PinPointTrainingViolationError):
+                DatasetSplitGuard.assert_trainable("CIRR", renamed)
+            # A parent folder that contains it is blocked too.
+            with self.assertRaises(PinPointTrainingViolationError):
+                DatasetSplitGuard.assert_trainable("CIRR", tmp_path)
+
+    def test_pinpoint_guard_detects_copied_images(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bench = generate_demo_dataset(tmp_path / "eval_set")
+            ds = PinPointEvalDataset(bench)
+            # Simulate re-packaging the same images without the marker file.
+            (bench / DatasetSplitGuard.EVAL_ONLY_MARKER).unlink(missing_ok=True)
+            leaked = [item.image_id for item in ds.corpus]
+            with self.assertRaises(PinPointTrainingViolationError):
+                DatasetSplitGuard.assert_no_eval_overlap("CIRR/train", leaked)
+            # Unrelated IDs pass.
+            DatasetSplitGuard.assert_no_eval_overlap(
+                "CIRR/train", [f"train-{i}-0-img0" for i in range(200)]
+            )
+
+    def test_cirr_training_loader_runs_overlap_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bench = generate_demo_dataset(tmp_path / "eval_set")
+            PinPointEvalDataset(bench)
+            # Copy the eval corpus/queries into a fresh, unmarked "CIRR" folder.
+            fake_cirr = tmp_path / "cirr_copy"
+            fake_cirr.mkdir()
+            for name in ("corpus.json", "queries.json"):
+                (fake_cirr / name).write_text(
+                    (bench / name).read_text(encoding="utf-8"), encoding="utf-8"
+                )
+            with self.assertRaises(PinPointTrainingViolationError):
+                CIRRDataset(fake_cirr, split="train", for_training=True)
 
 
 if __name__ == "__main__":

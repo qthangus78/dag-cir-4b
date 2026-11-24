@@ -14,6 +14,17 @@ Official repository for **CS419 — Introduction to Information Retrieval (Fall 
 ## Repository Structure
 
 ```text
+├── AGENTS.md                           # Instructions for AI coding agents (all tools)
+├── CLAUDE.md                           # Claude Code entry point (imports AGENTS.md)
+├── .claude/                            # Claude Code: settings, path-scoped rules, subagents, skills
+├── docs/
+│   ├── requirements.md                 # Requirement spec with IDs, open questions, traceability
+│   ├── team-masterplan.md              # Strategy, architecture, roles, timeline
+│   ├── decisions/                      # Architecture Decision Records (ADR)
+│   ├── experiments/                    # One record per experiment / ablation run
+│   ├── submissions/log.md              # Codabench submission log
+│   ├── report/                         # Technical report checklist & disclosures
+│   └── reference/                      # Original course PDF
 ├── configs/
 │   └── default_4b_pipeline.yaml        # Hyperparameters & <= 4B model configuration
 ├── src/
@@ -62,6 +73,10 @@ python scripts/run_demo_check.py
 ---
 
 ## 3. Reproducing Training, Indexing & Codabench Submissions
+
+> **Strict mode.** `build_index.py` and `run_retrieval.py` refuse to run unless the real models (and the DAG-CIR checkpoint) load, so every submission comes from the method in the report. `--allow-fallback` is for CPU debugging only: the output is flagged `model_mode.valid_for_submission: false` and the ZIP is renamed `*.FALLBACK_DO_NOT_SUBMIT.zip`.
+>
+> **PinPoint anti-leakage.** Right after downloading PinPoint, register it as evaluation-only once: `python -m src.data.pinpoint_dataset data/pinpoint`. Training then refuses that folder even after it is renamed or copied, and refuses any training corpus whose image IDs overlap it.
 
 ### Step A — Train `DAG-CIR` Head on CIRR (`train` split ONLY)
 ```powershell

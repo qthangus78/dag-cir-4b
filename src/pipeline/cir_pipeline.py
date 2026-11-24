@@ -31,8 +31,20 @@ from src.models.param_auditor import PipelineComplianceAuditor
 from src.models.reranker import AdaptiveRerankGate, CrossModalReranker
 
 
+class FallbackModelError(RuntimeError):
+    """Raised when strict mode is requested but a configured model is not actually running."""
+
+
 class AutonomousCIRPipeline:
-    """Two-Stage DAG-CIR Retriever + Uncertainty-Gated Cross-Modal Reranker."""
+    """Two-Stage DAG-CIR Retriever + Uncertainty-Gated Cross-Modal Reranker.
+
+    `allow_local_fallback=True` (default, for tests/demo/CPU laptops) lets missing
+    weights degrade to local stand-ins. Every substitution is listed in
+    `self.fallback_components` and in the diagnostics under `model_mode`.
+    `allow_local_fallback=False` (used by the submission scripts) raises
+    `FallbackModelError` instead, so a submission always comes from the
+    models described in the report (REQ CR-06).
+    """
 
     def __init__(
         self,
@@ -65,15 +77,26 @@ class AutonomousCIRPipeline:
 
         # 3. Stage 1: Multimodal Backbone + DAG-CIR Multi-Image Combiner
         ret_cfg = self.cfg.get("retriever", {})
-        self.backbone: BaseMultimodalBackbone = build_backbone(
-            ret_cfg, allow_fallback=allow_local_fallback
-        )
+        try:
+            self.backbone: BaseMultimodalBackbone = build_backbone(
+                ret_cfg, allow_fallback=allow_local_fallback
+            )
+        except Exception as exc:
+            raise FallbackModelError(
+                f"Strict mode: cannot load backbone '{ret_cfg.get('backbone_name')}' "
+                f"({exc.__class__.__name__}: {exc}). Install torch/transformers and the "
+                f"weights, or pass --allow-fallback for a debug-only run."
+            ) from exc
         declared_backbone_params = int(
             ret_cfg.get("expected_backbone_params", self.backbone.declared_params)
         )
         self.auditor.register_component(
             role="Stage-1 Multimodal Backbone",
-            model_name=str(ret_cfg.get("backbone_name", self.backbone.model_name)),
+            model_name=(
+                f"lightweight_local (FALLBACK for {ret_cfg.get('backbone_name')})"
+                if self.backbone.is_fallback
+                else str(ret_cfg.get("backbone_name", self.backbone.model_name))
+            ),
             license_name=str(ret_cfg.get("backbone_license", self.backbone.license_name)),
             declared_params=declared_backbone_params,
             torch_module=self.backbone.torch_module,
@@ -112,17 +135,28 @@ class AutonomousCIRPipeline:
 
         self.reranker: CrossModalReranker | None = None
         if self.reranker_enabled:
-            self.reranker = CrossModalReranker(
-                model_name=str(rerank_cfg.get("model_name", "Qwen/Qwen3-VL-Reranker-2B")),
-                dtype=str(rerank_cfg.get("dtype", "bfloat16")),
-                batch_size=int(rerank_cfg.get("batch_size", 8)),
-                device=str(ret_cfg.get("device", "cuda")),
-                allow_fallback=allow_local_fallback,
-                local_backbone=self.backbone,
-            )
+            try:
+                self.reranker = CrossModalReranker(
+                    model_name=str(rerank_cfg.get("model_name", "Qwen/Qwen3-VL-Reranker-2B")),
+                    dtype=str(rerank_cfg.get("dtype", "bfloat16")),
+                    batch_size=int(rerank_cfg.get("batch_size", 8)),
+                    device=str(ret_cfg.get("device", "cuda")),
+                    allow_fallback=allow_local_fallback,
+                    local_backbone=self.backbone,
+                )
+            except Exception as exc:
+                raise FallbackModelError(
+                    f"Strict mode: cannot load reranker '{rerank_cfg.get('model_name')}' "
+                    f"({exc.__class__.__name__}: {exc}). Install the weights, or pass "
+                    f"--allow-fallback for a debug-only run."
+                ) from exc
             self.auditor.register_component(
                 role="Stage-2 Cross-Modal Reranker",
-                model_name=str(rerank_cfg.get("model_name", self.reranker.model_name)),
+                model_name=(
+                    f"lightweight_local_reranker (FALLBACK for {self.reranker.model_name})"
+                    if self.reranker.using_fallback
+                    else str(rerank_cfg.get("model_name", self.reranker.model_name))
+                ),
                 license_name=str(
                     rerank_cfg.get("model_license", self.reranker.license_name)
                 ),
@@ -136,6 +170,20 @@ class AutonomousCIRPipeline:
         # Verify strict <= 4B compliance before serving any request
         self.auditor.verify_all()
 
+        # Detect every configured model that is NOT actually running (REQ CR-06)
+        self.allow_local_fallback = allow_local_fallback
+        self.fallback_components = self._detect_fallbacks(ret_cfg, dag_cfg)
+        if self.fallback_components:
+            details = "".join(f"\n  - {c}" for c in self.fallback_components)
+            if not allow_local_fallback:
+                raise FallbackModelError(
+                    "Strict mode: the configured models are not all running, so the "
+                    f"output would not come from the method in the report:{details}"
+                )
+            print(
+                f"[Pipeline] WARNING: FALLBACK MODE, results are NOT valid for submission:{details}"
+            )
+
         # 5. Offline Index & Profiler
         idx_cfg = self.cfg.get("index", {})
         self.index = OfflineVectorIndex(
@@ -144,6 +192,36 @@ class AutonomousCIRPipeline:
             prefer_faiss=(str(idx_cfg.get("backend", "faiss")).lower() == "faiss"),
         )
         self.profiler = SystemProfiler()
+
+    def _detect_fallbacks(
+        self, ret_cfg: dict[str, Any], dag_cfg: dict[str, Any]
+    ) -> list[str]:
+        found: list[str] = []
+        if self.backbone.is_fallback:
+            found.append(
+                f"retriever.backbone: configured '{ret_cfg.get('backbone_name')}', "
+                f"running 'lightweight_local'"
+            )
+        ckpt = dag_cfg.get("checkpoint_path")
+        if dag_cfg.get("enabled", True) and ckpt and not self.dag_combiner.has_trained_weights:
+            found.append(
+                f"retriever.dag_head: checkpoint '{ckpt}' not loaded, running the "
+                f"training-free analytic composition (set checkpoint_path: null to "
+                f"choose that mode explicitly)"
+            )
+        if self.reranker is not None and self.reranker.using_fallback:
+            found.append(
+                f"reranker: configured '{self.reranker.model_name}', running "
+                f"'lightweight_local_reranker'"
+            )
+        return found
+
+    @property
+    def backbone_signature(self) -> str:
+        """Identifies the embedding space; an index must be queried with the same one."""
+        if self.backbone.is_fallback:
+            return "lightweight_local"
+        return str(self.cfg.get("retriever", {}).get("backbone_name", self.backbone.model_name))
 
     def build_gallery_index(
         self, corpus: list[CorpusItem], save_dir: str | Path | None = None
@@ -164,6 +242,8 @@ class AutonomousCIRPipeline:
             embeddings=embeddings,
             encoding_elapsed_sec=encode_sec,
         )
+        stats["backbone_model"] = self.backbone_signature
+        stats["backbone_is_fallback"] = bool(self.backbone.is_fallback)
         if save_dir is not None:
             self.index.save(save_dir)
         return stats
@@ -174,6 +254,17 @@ class AutonomousCIRPipeline:
             index_dir,
             prefer_faiss=(str(idx_cfg.get("backend", "faiss")).lower() == "faiss"),
         )
+        built_with = self.index.indexing_stats.get("backbone_model")
+        if built_with is None:
+            print(
+                f"[Pipeline] WARNING: index '{index_dir}' does not record its backbone; "
+                f"rebuild it to verify it matches '{self.backbone_signature}'."
+            )
+        elif built_with != self.backbone_signature:
+            raise FallbackModelError(
+                f"Index '{index_dir}' was built with backbone '{built_with}' but the "
+                f"pipeline is running '{self.backbone_signature}'. Rebuild the index."
+            )
         return self.index.indexing_stats
 
     def _encode_reference_images(self, query: CIRQuery) -> np.ndarray:
@@ -330,6 +421,11 @@ class AutonomousCIRPipeline:
 
         perf_summary = self.profiler.end_session()
         diagnostics = {
+            "model_mode": {
+                "fallback_mode": bool(self.fallback_components),
+                "fallback_components": list(self.fallback_components),
+                "valid_for_submission": not self.fallback_components,
+            },
             "compliance_audit": self.auditor.to_dict(),
             "offline_indexing_cost": self.index.indexing_stats,
             "runtime_performance": perf_summary,

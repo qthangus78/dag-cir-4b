@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Datasets: download locally, never commit (only the tiny demo benchmark is tracked)
+data/*
+!data/demo_benchmark/
+
+# Model weights, indexes and run outputs
+checkpoints/
+artifacts/
+*.pt
+*.safetensors
+outputs/*
+!outputs/demo_verification/
+
+# Secrets and personal agent config
+.env
+.env.*
+CLAUDE.local.md
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# CS419 eval-only guard (local registry + markers written by PinPointEvalDataset)
+.cs419/
+.cs419_eval_only

@@ -142,6 +142,11 @@ class CrossModalReranker:
             )
             self._using_fallback = True
 
+    @property
+    def using_fallback(self) -> bool:
+        """True when the local heuristic replaces the configured VLM reranker."""
+        return self._using_fallback
+
     def score_candidates(
         self,
         reference_paths: list[str],

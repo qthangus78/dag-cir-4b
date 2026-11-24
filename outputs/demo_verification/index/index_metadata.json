@@ -54,10 +54,12 @@
     "num_gallery_images": 22,
     "embed_dim": 768,
     "backend": "numpy_exact_ip",
-    "feature_extraction_sec": 0.1993,
-    "index_construction_sec": 0.003,
-    "total_offline_indexing_sec": 0.2024,
-    "images_per_sec": 108.71,
-    "embedding_memory_mb": 0.064
+    "feature_extraction_sec": 0.0813,
+    "index_construction_sec": 0.0005,
+    "total_offline_indexing_sec": 0.0818,
+    "images_per_sec": 268.94,
+    "embedding_memory_mb": 0.064,
+    "backbone_model": "lightweight_local",
+    "backbone_is_fallback": true
   }
 }

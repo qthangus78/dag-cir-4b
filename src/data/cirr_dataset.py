@@ -41,6 +41,10 @@ class CIRRDataset:
         self.qrels: dict[str, RelevanceJudgment] = {}
         self._id_to_path: dict[str, str] = {}
         self._load()
+        if for_training:
+            DatasetSplitGuard.assert_no_eval_overlap(
+                f"CIRR/{split}", (item.image_id for item in self.corpus)
+            )
 
     def _resolve_image_path(self, rel_path: str) -> str:
         rel_clean = rel_path.lstrip("./")
