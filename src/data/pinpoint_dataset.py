@@ -21,8 +21,27 @@ from src.data.schemas import (
 )
 
 
+OFFICIAL_PARQUET = "pinpoint_licensed.parquet"
+OFFICIAL_INDEX = "index_signatures.txt"
+
+
+def signature_to_url(signature: str) -> str:
+    """Pinterest CDN URL of a PinPoint image (from the official README)."""
+    s = signature
+    return f"https://i.pinimg.com/736x/{s[:2]}/{s[2:4]}/{s[4:6]}/{s}.jpg"
+
+
 class PinPointEvalDataset:
-    """Inference & post-competition evaluation reader for PinPoint format."""
+    """Inference & post-competition evaluation reader for PinPoint format.
+
+    Supports the official release (pinterest/pinpoint-dataset):
+      - `pinpoint_licensed.parquet`: query_id, query_image_signature,
+        query_image_signature2 (optional 2nd reference), instruction,
+        positive_candidates, negative_candidates
+      - `index_signatures.txt`: one corpus image signature per line
+      - images expected locally at `images/<signature>.jpg` (see `signature_to_url`)
+    and a generic JSON/JSONL layout (`corpus.json` + `queries.json`).
+    """
 
     def __init__(self, root_dir: str | Path, for_training: bool = False) -> None:
         if for_training:
@@ -36,10 +55,15 @@ class PinPointEvalDataset:
         self.qrels: dict[str, RelevanceJudgment] = {}
         self._id_to_path: dict[str, str] = {}
         self._load()
-        # Mark this folder + fingerprint its corpus so no training loader can use it.
-        DatasetSplitGuard.register_eval_only(
-            self.root_dir, (item.image_id for item in self.corpus)
-        )
+        # Mark this folder + fingerprint EVERY image it references (corpus, query
+        # references, labeled positives/negatives) so no training loader can use them.
+        eval_ids: set[str] = {item.image_id for item in self.corpus}
+        for q in self.queries:
+            eval_ids.update(q.reference_ids)
+        for rel in self.qrels.values():
+            eval_ids.update(rel.positive_ids)
+            eval_ids.update(rel.hard_negative_ids)
+        DatasetSplitGuard.register_eval_only(self.root_dir, sorted(eval_ids))
 
     def _read_json_or_jsonl(self, path: Path) -> list[dict[str, Any]]:
         text = path.read_text(encoding="utf-8").strip()
@@ -64,6 +88,10 @@ class PinPointEvalDataset:
         return str(candidate)
 
     def _load(self) -> None:
+        parquet = self.root_dir / OFFICIAL_PARQUET
+        if parquet.exists():
+            self._load_official_parquet(parquet, self.root_dir / OFFICIAL_INDEX)
+            return
         corpus_candidates = [
             self.root_dir / "corpus.jsonl",
             self.root_dir / "corpus.json",
@@ -139,6 +167,68 @@ class PinPointEvalDataset:
                     base_query_id=base_qid,
                 )
 
+        self._load_separate_qrels()
+
+    def _load_official_parquet(self, parquet: Path, index_file: Path) -> None:
+        import pyarrow.parquet as pq  # optional dependency, only for the official release
+
+        if not index_file.exists():
+            raise FileNotFoundError(f"Missing corpus file '{index_file}' next to {parquet.name}")
+        if index_file.exists():
+            signatures = [
+                line.strip()
+                for line in index_file.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            for sig in signatures:
+                abs_path = self._resolve_path(sig)
+                self._id_to_path[sig] = abs_path
+                self.corpus.append(
+                    CorpusItem(image_id=sig, image_path=abs_path, metadata={"url": signature_to_url(sig)})
+                )
+
+        rows = pq.read_table(parquet).to_pylist()
+        seen: dict[str, int] = {}
+        for row in rows:
+            raw_qid = str(row["query_id"])
+            # Paraphrases may share a query_id; keep every row addressable.
+            n = seen.get(raw_qid, 0)
+            seen[raw_qid] = n + 1
+            qid = raw_qid if n == 0 else f"{raw_qid}_p{n}"
+
+            ref_ids = [str(row["query_image_signature"])]
+            second = row.get("query_image_signature2")
+            if second:
+                ref_ids.append(str(second))
+            ref_paths = [self._id_to_path.get(r, self._resolve_path(r)) for r in ref_ids]
+            # Official evaluate.py groups paraphrases by the reference image pair.
+            base_qid = "|".join(ref_ids)
+
+            self.queries.append(
+                CIRQuery(
+                    query_id=qid,
+                    reference_ids=ref_ids,
+                    reference_paths=ref_paths,
+                    modification_text=str(row.get("instruction") or ""),
+                    base_query_id=base_qid,
+                    domain=row.get("category") or row.get("domain"),
+                )
+            )
+            pos = {str(x) for x in (row.get("positive_candidates") or [])}
+            if pos:
+                self.qrels[qid] = RelevanceJudgment(
+                    query_id=qid,
+                    positive_ids=pos,
+                    hard_negative_ids={str(x) for x in (row.get("negative_candidates") or [])},
+                    base_query_id=base_qid,
+                )
+        if any(v > 1 for v in seen.values()):
+            print(
+                f"[PinPoint] {sum(v - 1 for v in seen.values())} rows share a query_id "
+                f"(paraphrases); suffixed '_p<n>'. Check the Codabench query-id format."
+            )
+
+    def _load_separate_qrels(self) -> None:
         # Optional separate qrels.jsonl / qrels.json
         for qrel_name in ("qrels.jsonl", "qrels.json"):
             qrel_file = self.root_dir / qrel_name

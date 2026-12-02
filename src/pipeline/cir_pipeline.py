@@ -9,6 +9,7 @@ Strictly adheres to all CS419 rules:
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 import time
 from typing import Any
@@ -17,22 +18,83 @@ import yaml
 import numpy as np
 
 from src.data.query_normalizer import QueryNormalizer
-from src.data.schemas import (
-    CIRQuery,
-    CorpusItem,
-    QueryPrediction,
-    RetrievalCandidate,
-)
+from src.data.schemas import CIRQuery, CorpusItem, QueryPrediction
 from src.evaluation.profiler import SystemProfiler
 from src.indexing.faiss_index import OfflineVectorIndex
-from src.models.backbones import BaseMultimodalBackbone, build_backbone
+from src.models.backbones import BaseMultimodalBackbone, build_backbone, l2_normalize
 from src.models.dag_cir_head import DAGCIRCombiner
 from src.models.param_auditor import PipelineComplianceAuditor
-from src.models.reranker import AdaptiveRerankGate, CrossModalReranker
+from src.models.reranker import CrossModalReranker
+from src.pipeline.stages import Stage1Record, build_gate, fuse_record, gate_decision
 
 
 class FallbackModelError(RuntimeError):
     """Raised when strict mode is requested but a configured model is not actually running."""
+
+
+def build_reranker(
+    cfg: dict[str, Any], allow_fallback: bool, local_backbone: Any = None
+) -> CrossModalReranker:
+    """Loads the configured Stage-2 reranker (strict mode raises FallbackModelError)."""
+    rerank_cfg = cfg.get("reranker", {})
+    try:
+        return CrossModalReranker(
+            model_name=str(rerank_cfg.get("model_name", "Qwen/Qwen3-VL-Reranker-2B")),
+            dtype=str(rerank_cfg.get("dtype", "bfloat16")),
+            batch_size=int(rerank_cfg.get("batch_size", 8)),
+            device=str(cfg.get("retriever", {}).get("device", "cuda")),
+            allow_fallback=allow_fallback,
+            local_backbone=local_backbone,
+            **{k: rerank_cfg[k] for k in ("instruction", "min_pixels", "max_pixels") if k in rerank_cfg},
+        )
+    except Exception as exc:
+        raise FallbackModelError(
+            f"Strict mode: cannot load reranker '{rerank_cfg.get('model_name')}' "
+            f"({exc.__class__.__name__}: {exc}). Install the weights, or pass "
+            f"--allow-fallback for a debug-only run."
+        ) from exc
+
+
+def register_reranker(
+    auditor: PipelineComplianceAuditor, reranker: CrossModalReranker, cfg: dict[str, Any]
+) -> None:
+    rerank_cfg = cfg.get("reranker", {})
+    auditor.register_component(
+        role="Stage-2 Cross-Modal Reranker",
+        model_name=(
+            f"lightweight_local_reranker (FALLBACK for {reranker.model_name})"
+            if reranker.using_fallback
+            else str(rerank_cfg.get("model_name", reranker.model_name))
+        ),
+        license_name=str(rerank_cfg.get("model_license", reranker.license_name)),
+        declared_params=int(rerank_cfg.get("expected_params", reranker.declared_params)),
+        torch_module=reranker.torch_module,
+        dtype=str(rerank_cfg.get("dtype", "bfloat16")),
+    )
+
+
+def reranker_fallbacks(reranker: CrossModalReranker | None) -> list[str]:
+    if reranker is not None and reranker.using_fallback:
+        return [
+            f"reranker: configured '{reranker.model_name}', running 'lightweight_local_reranker'"
+        ]
+    return []
+
+
+def score_record(
+    reranker: CrossModalReranker, record: Stage1Record, candidate_ids: list[str]
+) -> dict[str, float]:
+    """P(yes) for candidate_ids (a subset of the record's pool), keyed by image id."""
+    if not candidate_ids:
+        return {}
+    path_of = dict(zip(record.candidate_ids, record.candidate_paths))
+    probs = reranker.score_candidates(
+        reference_paths=record.reference_paths,
+        modification_text=record.canonical_text,
+        candidate_paths=[path_of[c] for c in candidate_ids],
+        removed_concepts=record.removed_concepts,
+    )
+    return {cid: float(p) for cid, p in zip(candidate_ids, probs)}
 
 
 class AutonomousCIRPipeline:
@@ -50,6 +112,7 @@ class AutonomousCIRPipeline:
         self,
         config: dict[str, Any] | str | Path,
         allow_local_fallback: bool = True,
+        load_reranker: bool = True,
     ) -> None:
         if isinstance(config, (str, Path)):
             self.cfg = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
@@ -77,6 +140,13 @@ class AutonomousCIRPipeline:
 
         # 3. Stage 1: Multimodal Backbone + DAG-CIR Multi-Image Combiner
         ret_cfg = self.cfg.get("retriever", {})
+        rrf_cfg = ret_cfg.get("multi_reference_rrf", {})
+        self.multi_reference_rrf = bool(rrf_cfg.get("enabled", False))
+        self.rrf_rank_constant = float(rrf_cfg["rank_constant"]) if self.multi_reference_rrf else 0.0
+        if self.multi_reference_rrf and (
+            not np.isfinite(self.rrf_rank_constant) or self.rrf_rank_constant <= 0
+        ):
+            raise ValueError("retriever.multi_reference_rrf.rank_constant must be positive and finite.")
         try:
             self.backbone: BaseMultimodalBackbone = build_backbone(
                 ret_cfg, allow_fallback=allow_local_fallback
@@ -110,62 +180,35 @@ class AutonomousCIRPipeline:
             ortho_repulsion_beta=float(dag_cfg.get("ortho_repulsion_beta", 0.22)),
             checkpoint_path=dag_cfg.get("checkpoint_path"),
             device=str(ret_cfg.get("device", "cuda")),
+            enabled=bool(dag_cfg.get("enabled", True)),
+            native_blend_weight=float(dag_cfg.get("native_blend_weight", 0.55)),
+            expected_backbone=self.backbone_signature,
         )
-        self.auditor.register_component(
-            role="Stage-1 DAG-CIR Multi-Image Head",
-            model_name=self.dag_combiner.model_name,
-            license_name=self.dag_combiner.license_name,
-            declared_params=self.dag_combiner.declared_params,
-            torch_module=self.dag_combiner.torch_module,
-            dtype="float32",
-        )
+        if self.dag_combiner.enabled:
+            self.auditor.register_component(
+                role="Stage-1 DAG-CIR Multi-Image Head",
+                model_name=self.dag_combiner.model_name,
+                license_name=self.dag_combiner.license_name,
+                declared_params=self.dag_combiner.declared_params,
+                torch_module=self.dag_combiner.torch_module,
+                dtype="float32",
+            )
 
         # 4. Stage 2: Adaptive Gate + Cross-Modal VLM Reranker
         rerank_cfg = self.cfg.get("reranker", {})
         self.reranker_enabled = bool(rerank_cfg.get("enabled", True))
         gate_cfg = rerank_cfg.get("adaptive_gate", {})
         self.stage1_pool_size = int(gate_cfg.get("stage1_pool_size", 50))
-        self.gate = AdaptiveRerankGate(
-            min_rerank_k=int(gate_cfg.get("min_rerank_k", 15)),
-            max_rerank_k=int(gate_cfg.get("max_rerank_k", 50)),
-            margin_threshold=float(gate_cfg.get("margin_threshold", 0.065)),
-            entropy_threshold=float(gate_cfg.get("entropy_threshold", 3.45)),
-        )
-        self.adaptive_gate_enabled = bool(gate_cfg.get("enabled", True))
+        self.gate, self.adaptive_gate_enabled = build_gate(self.cfg)
 
+        # load_reranker=False builds a Stage-1-only pipeline (two-phase execution:
+        # the reranker is loaded later in its own process, see scripts/run_retrieval.py).
         self.reranker: CrossModalReranker | None = None
-        if self.reranker_enabled:
-            try:
-                self.reranker = CrossModalReranker(
-                    model_name=str(rerank_cfg.get("model_name", "Qwen/Qwen3-VL-Reranker-2B")),
-                    dtype=str(rerank_cfg.get("dtype", "bfloat16")),
-                    batch_size=int(rerank_cfg.get("batch_size", 8)),
-                    device=str(ret_cfg.get("device", "cuda")),
-                    allow_fallback=allow_local_fallback,
-                    local_backbone=self.backbone,
-                )
-            except Exception as exc:
-                raise FallbackModelError(
-                    f"Strict mode: cannot load reranker '{rerank_cfg.get('model_name')}' "
-                    f"({exc.__class__.__name__}: {exc}). Install the weights, or pass "
-                    f"--allow-fallback for a debug-only run."
-                ) from exc
-            self.auditor.register_component(
-                role="Stage-2 Cross-Modal Reranker",
-                model_name=(
-                    f"lightweight_local_reranker (FALLBACK for {self.reranker.model_name})"
-                    if self.reranker.using_fallback
-                    else str(rerank_cfg.get("model_name", self.reranker.model_name))
-                ),
-                license_name=str(
-                    rerank_cfg.get("model_license", self.reranker.license_name)
-                ),
-                declared_params=int(
-                    rerank_cfg.get("expected_params", self.reranker.declared_params)
-                ),
-                torch_module=self.reranker.torch_module,
-                dtype=str(rerank_cfg.get("dtype", "bfloat16")),
+        if self.reranker_enabled and load_reranker:
+            self.reranker = build_reranker(
+                self.cfg, allow_fallback=allow_local_fallback, local_backbone=self.backbone
             )
+            register_reranker(self.auditor, self.reranker, self.cfg)
 
         # Verify strict <= 4B compliance before serving any request
         self.auditor.verify_all()
@@ -209,11 +252,7 @@ class AutonomousCIRPipeline:
                 f"training-free analytic composition (set checkpoint_path: null to "
                 f"choose that mode explicitly)"
             )
-        if self.reranker is not None and self.reranker.using_fallback:
-            found.append(
-                f"reranker: configured '{self.reranker.model_name}', running "
-                f"'lightweight_local_reranker'"
-            )
+        found.extend(reranker_fallbacks(self.reranker))
         return found
 
     @property
@@ -291,31 +330,32 @@ class AutonomousCIRPipeline:
 
         return np.stack(vecs, axis=0)
 
-    def retrieve_one(self, query: CIRQuery, top_k: int | None = None) -> QueryPrediction:
-        """Executes full Stage 0 -> Stage 1 -> Gate -> Stage 2 -> Fusion for one query."""
-        t0 = time.perf_counter()
+    def _k_final(self, top_k: int | None) -> int:
         sub_cfg = self.cfg.get("submission", {})
-        k_final = int(top_k or sub_cfg.get("top_k", 50))
-        k_final = max(1, min(50, k_final))
+        return max(1, min(50, int(top_k or sub_cfg.get("top_k", 50))))
+
+    def run_stage1(self, query: CIRQuery, top_k: int | None = None) -> Stage1Record:
+        """Stage 0 (normalizer) + Stage 1 (backbone + DAG head + index search)."""
+        t0 = time.perf_counter()
+        k_final = self._k_final(top_k)
 
         norm_q = self.normalizer.normalize(query.modification_text)
         text_vec = self.backbone.encode_texts([norm_q.canonical_text], batch_size=1)[0]
         ref_vecs = self._encode_reference_images(query)
 
-        native_vec = None
-        if len(query.reference_paths) == 1:
-            native_out = self.backbone.encode_native_composed(
-                [query.reference_paths[0]], [norm_q.canonical_text], batch_size=1
-            )
-            if native_out is not None:
-                native_vec = native_out[0]
+        # Backbone-native composed query for EVERY reference (multi-image included);
+        # the DAG head pools them with its text-conditioned attention.
+        n_refs = len(query.reference_paths)
+        native_vecs = self.backbone.encode_native_composed(
+            list(query.reference_paths), [norm_q.canonical_text] * n_refs, batch_size=n_refs
+        )
 
         q_composed, _ = self.dag_combiner.compose_single(
             ref_vecs=ref_vecs,
             text_vec=text_vec,
             is_swap_or_remove=norm_q.is_swap_or_remove,
             has_negation=norm_q.has_negation,
-            native_composed_vec=native_vec,
+            native_composed_vecs=native_vecs,
         )
 
         pool_k = max(k_final, self.stage1_pool_size)
@@ -324,88 +364,92 @@ class AutonomousCIRPipeline:
             top_k=pool_k,
             exclude_ids=set(query.reference_ids),
         )
-        if not cand_ids:
+        if self.multi_reference_rrf and n_refs > 1:
+            per_reference = native_vecs if native_vecs is not None else l2_normalize(ref_vecs + text_vec)
+            cand_ids, stage1_scores = self._multi_reference_pool(
+                cand_ids, q_composed, per_reference, pool_k, set(query.reference_ids)
+            )
+        max_ref_sims: list[float] = []
+        if cand_ids:
+            # Max cosine of each candidate to any reference image (one matrix product).
+            cand_vecs = self.index.get_embeddings_by_ids(cand_ids)
+            max_ref_sims = [float(v) for v in np.max(cand_vecs @ ref_vecs.T, axis=1)]
+
+        return Stage1Record(
+            query_id=query.query_id,
+            reference_ids=list(query.reference_ids),
+            reference_paths=list(query.reference_paths),
+            canonical_text=norm_q.canonical_text,
+            removed_concepts=list(norm_q.removed_concepts),
+            is_multi_image=query.is_multi_image,
+            has_negation=norm_q.has_negation,
+            is_swap_or_remove=norm_q.is_swap_or_remove,
+            candidate_ids=list(cand_ids),
+            candidate_paths=[self.index.image_paths[c] for c in cand_ids],
+            stage1_scores=[float(v) for v in stage1_scores],
+            max_ref_sims=max_ref_sims,
+            stage1_ms=round((time.perf_counter() - t0) * 1000.0, 3),
+        )
+
+    def _multi_reference_pool(
+        self,
+        pooled_ids: list[str],
+        composed: np.ndarray,
+        per_reference: np.ndarray,
+        top_k: int,
+        exclude_ids: set[str],
+    ) -> tuple[list[str], np.ndarray]:
+        """Select pool membership by RRF, then order with the original cosine score."""
+        ranked_lists = [pooled_ids]
+        for vector in per_reference:
+            image_ids, _ = self.index.search(vector, top_k=top_k, exclude_ids=exclude_ids)
+            ranked_lists.append(image_ids)
+
+        rank_scores: dict[str, float] = {}
+        for image_ids in ranked_lists:
+            for rank, image_id in enumerate(image_ids, start=1):
+                rank_scores[image_id] = rank_scores.get(image_id, 0.0) + 1.0 / (self.rrf_rank_constant + rank)
+        selected = sorted(rank_scores, key=lambda image_id: (-rank_scores[image_id], image_id))[:top_k]
+        if not selected:
+            return [], np.empty(0, dtype=np.float32)
+
+        scores = self.index.get_embeddings_by_ids(selected) @ l2_normalize(composed[None, :])[0]
+        order = np.argsort(-scores, kind="stable")
+        return [selected[i] for i in order], scores[order]
+
+    def rerank_record(self, record: Stage1Record) -> tuple[dict[str, float], int, str | None]:
+        """Stage 2 on the gate-selected head of the candidate pool."""
+        if not (self.reranker_enabled and record.candidate_ids):
+            return {}, 0, None
+        if self.reranker is None:
+            raise RuntimeError(
+                "Reranker not loaded (load_reranker=False): use the two-phase CLI "
+                "(--phase rerank) or build the pipeline with load_reranker=True."
+            )
+        k, reason = gate_decision(record, self.gate, self.adaptive_gate_enabled)
+        probs = score_record(self.reranker, record, record.candidate_ids[:k])
+        return probs, k, reason
+
+    def retrieve_one(self, query: CIRQuery, top_k: int | None = None) -> QueryPrediction:
+        """Executes full Stage 0 -> Stage 1 -> Gate -> Stage 2 -> Fusion for one query."""
+        t0 = time.perf_counter()
+        k_final = self._k_final(top_k)
+        record = self.run_stage1(query, top_k=k_final)
+        if not record.candidate_ids:
             elapsed = (time.perf_counter() - t0) * 1000.0
             return QueryPrediction(query_id=query.query_id, ranked_image_ids=[], latency_ms=elapsed)
 
-        # Stage-1 min-max normalized scores in [0, 1]
-        s1_min, s1_max = float(np.min(stage1_scores)), float(np.max(stage1_scores))
-        s1_span = max(s1_max - s1_min, 1e-6)
-        s1_norm = (stage1_scores - s1_min) / s1_span
-
-        # Decide how many candidates to rerank in Stage 2
-        reranked_count = 0
-        rerank_probs: dict[str, float] = {}
-        if self.reranker_enabled and self.reranker is not None:
-            if self.adaptive_gate_enabled:
-                decision = self.gate.decide(
-                    stage1_scores,
-                    is_multi_image=query.is_multi_image,
-                    has_negation=norm_q.has_negation,
-                )
-                reranked_count = decision.rerank_k
-            else:
-                reranked_count = len(cand_ids)
-
-            sub_ids = cand_ids[:reranked_count]
-            sub_paths = [self.index.image_paths[cid] for cid in sub_ids]
-            probs = self.reranker.score_candidates(
-                reference_paths=query.reference_paths,
-                modification_text=norm_q.canonical_text,
-                candidate_paths=sub_paths,
-                removed_concepts=norm_q.removed_concepts,
-            )
-            for cid, p_val in zip(sub_ids, probs):
-                rerank_probs[cid] = float(p_val)
-
-        # Stage 3: Calibrated Score Fusion & Reference-Clone Suppression
-        fus_cfg = self.cfg.get("fusion", {})
-        alpha = float(fus_cfg.get("rerank_weight_alpha", 0.68))
-        clone_thresh = float(fus_cfg.get("clone_similarity_threshold", 0.965))
-        clone_gamma = float(fus_cfg.get("clone_penalty_gamma", 0.25))
-        neg_extra = float(fus_cfg.get("negation_boost_penalty", 0.15))
-
-        candidates: list[RetrievalCandidate] = []
-        for idx, cid in enumerate(cand_ids):
-            s1_raw = float(stage1_scores[idx])
-            s1_cal = float(s1_norm[idx])
-            r_prob = rerank_probs.get(cid)
-
-            # Check if candidate is an unchanged visual clone of any reference image
-            c_vec = self.index.get_embedding_by_id(cid)
-            penalty = 0.0
-            if c_vec is not None:
-                max_ref_sim = float(np.max(ref_vecs @ c_vec))
-                if max_ref_sim > clone_thresh:
-                    penalty = clone_gamma + (neg_extra if norm_q.is_swap_or_remove else 0.0)
-
-            if r_prob is not None:
-                fused = (1.0 - alpha) * s1_cal + alpha * r_prob - penalty
-            else:
-                # Non-reranked tail stays smoothly ordered below calibrated reranked pool
-                fused = (1.0 - alpha) * s1_cal + alpha * (0.35 * s1_cal) - penalty
-
-            candidates.append(
-                RetrievalCandidate(
-                    image_id=cid,
-                    final_score=round(fused, 6),
-                    stage1_score=round(s1_raw, 6),
-                    rerank_score=round(r_prob, 6) if r_prob is not None else None,
-                    clone_penalty=round(penalty, 6),
-                )
-            )
-
-        candidates.sort(key=lambda c: (c.final_score, c.stage1_score), reverse=True)
-        top_candidates = candidates[:k_final]
-        ranked_ids = [c.image_id for c in top_candidates]
+        rerank_probs, reranked_count, gate_reason = self.rerank_record(record)
+        top_candidates = fuse_record(record, rerank_probs, self.cfg.get("fusion", {}), k_final)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
         return QueryPrediction(
             query_id=query.query_id,
-            ranked_image_ids=ranked_ids,
+            ranked_image_ids=[c.image_id for c in top_candidates],
             candidates=top_candidates,
             reranked_count=reranked_count,
             latency_ms=round(elapsed_ms, 3),
+            gate_reason=gate_reason,
         )
 
     def retrieve_batch(
@@ -425,9 +469,15 @@ class AutonomousCIRPipeline:
                 "fallback_mode": bool(self.fallback_components),
                 "fallback_components": list(self.fallback_components),
                 "valid_for_submission": not self.fallback_components,
+                "dag_head_enabled": bool(self.dag_combiner.enabled),
+                "dag_head_trained": bool(self.dag_combiner.has_trained_weights),
             },
             "compliance_audit": self.auditor.to_dict(),
             "offline_indexing_cost": self.index.indexing_stats,
             "runtime_performance": perf_summary,
+            # How often each gate rule fired: the basis for any latency-saving claim.
+            "rerank_gate_reasons": dict(
+                Counter(p.gate_reason for p in predictions if p.gate_reason)
+            ),
         }
         return predictions, diagnostics

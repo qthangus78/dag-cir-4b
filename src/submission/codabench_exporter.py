@@ -11,6 +11,7 @@ Validates every required submission invariant before writing files:
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 import zipfile
 
@@ -48,6 +49,19 @@ def validate_predictions(
             raise SubmissionFormatError(
                 f"Query '{pred.query_id}' contains duplicate candidate image IDs!"
             )
+        # FR-03: when scores are attached, the list must be in descending order.
+        if pred.candidates:
+            if [c.image_id for c in pred.candidates] != pred.ranked_image_ids:
+                raise SubmissionFormatError(
+                    f"Query '{pred.query_id}': ranked_image_ids and scored candidates disagree."
+                )
+            scores = [c.final_score for c in pred.candidates]
+            if not all(math.isfinite(s) for s in scores):
+                raise SubmissionFormatError(f"Query '{pred.query_id}' has a non-finite score.")
+            if any(a < b for a, b in zip(scores, scores[1:])):
+                raise SubmissionFormatError(
+                    f"Query '{pred.query_id}' is not sorted by descending relevance."
+                )
 
     if expected_query_ids is not None:
         expected_set = set(expected_query_ids)

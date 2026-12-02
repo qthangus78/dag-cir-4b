@@ -71,6 +71,10 @@ def api_gallery() -> dict[str, Any]:
     return {
         "gallery": items,
         "audit": pipeline.auditor.to_dict(),
+        "model_mode": {
+            "fallback_mode": bool(pipeline.fallback_components),
+            "fallback_components": list(pipeline.fallback_components),
+        },
         "indexing_stats": pipeline.index.indexing_stats,
     }
 
@@ -255,19 +259,25 @@ def index_page() -> str:
       }
     });
 
+    // Escape any server/user-provided text before it goes into innerHTML.
+    function esc(v) {
+      return String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
     async function init() {
       const res = await fetch('/api/gallery');
       const data = await res.json();
       const a = data.audit;
-      document.getElementById('auditBadge').textContent =
-        `Verified Open-Weight: ${a.total_billions}B / 4.0B (${a.utilization_pct}%)`;
+      document.getElementById('auditBadge').textContent = data.model_mode.fallback_mode
+        ? `FALLBACK MODE (local stand-in models, not the reported system)`
+        : `Open-Weight: ${a.total_billions}B / 4.0B (${a.utilization_pct}%)`;
       const box = document.getElementById('galleryPick');
       box.innerHTML = '';
       for (const item of data.gallery) {
         const div = document.createElement('div');
         div.className = 'thumb' + (selectedIds.has(item.image_id) ? ' selected' : '');
         div.dataset.id = item.image_id;
-        div.innerHTML = `<img src="${item.image_url}" /><span>${item.title}</span>`;
+        div.innerHTML = `<img src="${esc(item.image_url)}" /><span>${esc(item.title)}</span>`;
         div.onclick = () => {
           if (selectedIds.has(item.image_id)) selectedIds.delete(item.image_id);
           else selectedIds.add(item.image_id);
@@ -314,7 +324,7 @@ def index_page() -> str:
       if (!res.ok) { alert(data.detail || 'Error'); return; }
       const d = data.query_diagnostics;
       document.getElementById('diagBar').innerHTML =
-        `<span><b>Canonical:</b> "${d.canonical_text}"</span>` +
+        `<span><b>Canonical:</b> "${esc(d.canonical_text)}"</span>` +
         `<span><b>Multi-Image:</b> ${d.is_multi_image ? 'YES' : 'No'}</span>` +
         `<span><b>Negation/Swap:</b> ${d.is_swap_or_remove ? 'YES' : 'No'}</span>` +
         `<span><b>Stage-2 Reranked:</b> Top-${d.reranked_candidates}</span>` +
@@ -327,14 +337,14 @@ def index_page() -> str:
         const card = document.createElement('div');
         card.className = 'res-card';
         card.innerHTML = `
-          <img src="${r.image_url}" />
+          <img src="${esc(r.image_url)}" />
           <div class="res-body">
-            <div style="font-weight:700;color:#e0e7ff;">#${r.rank} ${r.title}</div>
+            <div style="font-weight:700;color:#e0e7ff;">#${r.rank} ${esc(r.title)}</div>
             <div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div>
             <div style="color:var(--muted);font-size:11px;">
               Final: <b>${r.final_score.toFixed(3)}</b> | S1: ${r.stage1_score.toFixed(3)} | P(yes): ${r.rerank_score !== null ? r.rerank_score.toFixed(3) : '—'}
             </div>
-            <button class="iter-btn" onclick="useAsReference('${r.image_id}')">Use as Next Reference &rarr;</button>
+            <button class="iter-btn" data-id="${esc(r.image_id)}" onclick="useAsReference(this.dataset.id)">Use as Next Reference &rarr;</button>
           </div>`;
         grid.appendChild(card);
       }

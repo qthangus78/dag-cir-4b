@@ -3,7 +3,7 @@
 Official repository for **CS419 — Introduction to Information Retrieval (Fall 2026)** Final Project: **Composed Image Retrieval (CIR)**.
 
 ## Key Highlights
-* **Strictly Compliant (`2.566B / 4.000B` Parameters — 64.2% of Cap):** Combines open-weight `BAAI/bge-vl-large` (`0.428B`, MIT), our trainable `DAG-CIR` Multi-Reference & Orthogonal Repulsion Head (`0.010B`, MIT), and `Qwen/Qwen3-VL-Reranker-2B` (`2.128B`, Apache-2.0), audited automatically at startup via `PipelineComplianceAuditor`.
+* **Strictly Compliant (`2.566B / 4.000B` Parameters — 64.2% of Cap):** Combines open-weight `BAAI/BGE-VL-large` (`0.428B`, MIT), our trainable `DAG-CIR` Multi-Reference & Orthogonal Repulsion Head (`0.010B`, MIT), and `Qwen/Qwen3-VL-Reranker-2B` (`2.128B`, Apache-2.0), audited automatically at startup via `PipelineComplianceAuditor`.
 * **Zero Proprietary APIs & 100% Autonomous Inference:** Strictly no external commercial APIs and no manual prompt/ranking intervention.
 * **PinPoint Anti-Leakage Lock:** `DatasetSplitGuard` enforces a hard runtime lock preventing any training or fine-tuning on the PinPoint benchmark.
 * **Multi-Image, Paraphrase & Hard-Negative Ready:** Natively handles `1..N` reference images, canonicalizes conversational/question queries, and suppresses reference clones & explicit hard negatives.
@@ -56,6 +56,12 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+> **Versions:** Qwen3-VL needs `transformers>=4.57` and `qwen-vl-utils>=0.0.14`. Verified on Windows with Python 3.13, `torch 2.14.1+cu126` (`pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126` before `requirements.txt`) and `transformers 5.24.1`. `BAAI/BGE-VL-large` ships remote CLIP code; the wrapper repairs its `position_ids` buffer, which transformers 5 leaves uninitialized.
+>
+> **Disk:** the models need ~7 GB in the Hugging Face cache, CIRR ~12 GB and PinPoint more. If the system drive is small, point the cache at a larger drive before the first download: `setx HF_HOME "D:\hf_cache"` (then reopen the terminal).
+>
+> **GPU memory:** both models together need ~5 GB of VRAM. On a 6 GB laptop GPU, Windows spills to shared memory above ~4.5 GB and latency becomes unstable, so measure the latency you report on a GPU with more headroom.
+>
 > **Note:** For instant CPU verification before downloading multi-GB HuggingFace checkpoints, the codebase works out-of-the-box with `numpy`, `Pillow`, `PyYAML`, `fastapi`, and `uvicorn`.
 
 ---
@@ -77,17 +83,34 @@ python scripts/run_demo_check.py
 > **Strict mode.** `build_index.py` and `run_retrieval.py` refuse to run unless the real models (and the DAG-CIR checkpoint) load, so every submission comes from the method in the report. `--allow-fallback` is for CPU debugging only: the output is flagged `model_mode.valid_for_submission: false` and the ZIP is renamed `*.FALLBACK_DO_NOT_SUBMIT.zip`.
 >
 > **PinPoint anti-leakage.** Right after downloading PinPoint, register it as evaluation-only once: `python -m src.data.pinpoint_dataset data/pinpoint`. Training then refuses that folder even after it is renamed or copied, and refuses any training corpus whose image IDs overlap it.
+>
+> **Traceability.** Every `pipeline_diagnostics.json` (and `stage1_meta.json` in two-phase runs) records `run_config`: the config path and its sha256 taken at the start of the run, the dataset/split, data and index dirs, `top_k`, `allow_fallback`, and the git commit with a dirty flag. Submit only outputs produced from a clean commit.
+
+### CIRR data layout
+
+`CIRRDataset` expects the official annotations directly under `data/CIRR` and the NLVR2 images in `dev/`, `train/` and `test1/` beside them:
+
+```
+data/CIRR/
+├── captions/cap.rc2.{train,val,test1}.json      # from github.com/Cuberick-Orion/CIRR (cirr/captions)
+├── image_splits/split.rc2.{train,val,test1}.json
+├── dev/  dev-*.png                              # NLVR2 images (request access at lil.nlp.cornell.edu/nlvr)
+├── test1/ test1-*.png
+└── train/<0..99>/train-*.png
+```
+
+Check: `CIRRDataset("data/CIRR", split="val")` must load 4,181 queries over 2,297 images (test1: 4,148 / 2,315; train: 28,225 queries over 16,939 images). The baseline configs `configs/p0_stage1_only.yaml` (backbone only) and `configs/p0_native_rerank.yaml` (backbone + reranker, no DAG head) are frozen snapshots for the P0 baseline runs in `docs/experiments/`.
 
 ### Step A — Train `DAG-CIR` Head on CIRR (`train` split ONLY)
 ```powershell
 python scripts/train_dag_head.py `
+  --config configs/default_4b_pipeline.yaml `
   --dataset-name CIRR `
   --data-dir data/CIRR `
-  --backbone BAAI/bge-vl-large `
   --epochs 10 `
-  --batch-size 64 `
-  --save-path checkpoints/dag_cir_best.pt
+  --batch-size 128
 ```
+The backbone, head size, blend weight and checkpoint path come from `--config`, so the head is trained for exactly the pipeline that will load it. Features are cached once; the head is selected on CIRR `val` by `(R@5 + R_subset@1) / 2` and saved to `retriever.dag_head.checkpoint_path`. The validation history, including the backbone-only baseline at epoch 0, is written next to it as `*.val.json`.
 
 ### Step B — Build Offline Vector Index (Logs Offline Indexing Cost Separately)
 ```powershell
@@ -114,7 +137,73 @@ This produces:
 * `outputs/cirr_test1_submission/codabench_submission.zip` (`results.json` & `results.jsonl`, validated for `1 <= K <= 50`)
 * `outputs/cirr_test1_submission/pipeline_diagnostics.json` (Exact parameter audit, hardware specs, offline indexing cost, average/P95 query latency, and peak RAM/VRAM).
 
+### Step C (alternative) — Two-phase run: small GPUs, resumable, offline tuning
+Produces the same ranking as Step C, but never holds both models in VRAM (stage 1: ~0.9 GB, reranker: ~4.2 GB). The reranker phase can be interrupted and re-run: it resumes where it stopped.
+```powershell
+$common = @("--config", "configs/default_4b_pipeline.yaml", "--dataset-type", "cirr",
+            "--data-dir", "data/CIRR", "--split", "val", "--top-k", "50",
+            "--index-dir", "artifacts/cirr_val_index", "--work-dir", "artifacts/cirr_val_work",
+            "--output-dir", "outputs/cirr_val")
+python scripts/run_retrieval.py --phase stage1 @common   # backbone + DAG head + index only
+python scripts/run_retrieval.py --phase rerank @common   # reranker only, appends cached P(yes)
+python scripts/run_retrieval.py --phase fuse   @common   # model-free: gate + fusion + export
+```
+* `--shard 0/2` and `--shard 1/2` split the rerank phase across two processes or GPUs (for example Kaggle 2xT4); `fuse` merges the shards.
+* Tuning on CIRR `val`: run the rerank phase once with `--score-full-pool`, then re-run only `--phase fuse` with different `reranker.adaptive_gate` / `fusion` values or `--top-k` (seconds per trial). `fuse` refuses cached outputs produced with a different retriever or reranker configuration.
+* Fixed CIRR subset (full val reranking takes ~16 h on a 6 GB laptop GPU): `--phase rerank --shard 0/14 --score-full-pool` scores every 14th query (299 of 4,181), and `--phase fuse --shard 0/14` evaluates only those queries. A subset export is flagged `SUBSET_DO_NOT_SUBMIT` and `valid_for_submission: false`; it is refused on PinPoint. Scoring the other shards later (e.g. on Kaggle) completes the full set without rescoring this one.
+* Grid search instead of one `fuse` per trial (same gate + fusion code, nothing exported):
+  ```powershell
+  python scripts/sweep_fusion.py --config configs/p0_native_rerank.yaml --data-dir data/CIRR --split val `
+    --output-dir outputs/p0_cirr_val_rerank --shard 0/14
+  ```
+  It sweeps `fusion.rerank_weight_alpha`, `fusion.tail_prior_scale` and the gate's `margin_threshold` / `entropy_threshold` / `min_rerank_k` (override with `--alphas`, `--tail-priors`, `--margins`, `--entropies`, `--min-ks`). It writes `<output-dir>/sweep/fusion_sweep.csv` plus a summary with the stage-1-only baseline, the best row, a 2-fold held-out estimate (the best in-sample row is optimistic), a paired bootstrap CI and the accuracy/latency Pareto front. Freeze the chosen values in a new config and log the result with `--phase fuse`. CIRR caches only.
+* Kaggle (2xT4) in one call: `scripts/kaggle_run.py` runs stage 1, one `--phase rerank` process per GPU (GPU j scores shard `(i + j*n)/(n*k)` of `--shard i/n`), then `--phase fuse`, each as a plain `run_retrieval.py` call. T4/P100 have no bf16 tensor cores, so it refuses bf16 configs there: use `configs/p1_rerank_gate_margin_fp16.yaml`, a separate method that must first be validated against the bf16 run on CIRR val shard 0/14. Build the private upload bundle (code dataset + kernel; no data, checkpoints or secrets) and print the `kaggle` upload commands with:
+  ```powershell
+  python scripts/kaggle_package.py --username <kaggle-user> --name p1fp16_val_shard0of14 `
+    --config configs/p1_rerank_gate_margin_fp16.yaml --split val --shard 0/14 --score-full-pool
+  ```
+  The kernel (`kaggle/kernel_entry.py`) installs the pinned `transformers`/`qwen-vl-utils` versions, finds the code and the CIRR mirror (`anhngzv/cirr-cir`) under `/kaggle/input`, downloads the models from Hugging Face, and writes everything to `/kaggle/working/out/<name>` (`kaggle_env.json` records the GPU, torch and transformers versions).
+* Per-query latency in two-phase diagnostics = stage-1 time + gate-selected candidates x measured reranker time per candidate + fusion time.
+* Cached files are bound to the exact stage-1 run (sha256) and configuration; scores from a fallback reranker, from another stage-1 run, or from an edited file are refused (strict mode) or flagged `FALLBACK_DO_NOT_SUBMIT`.
+* PinPoint (`--dataset-type pinpoint`): tune on CIRR `val` only. `--score-full-pool` is refused, and metrics on PinPoint labels are computed only with `--final-pinpoint-eval` (post-competition analysis; recorded in the diagnostics). Until the Codabench deadline (2026-12-23) that flag scores ONE method for the whole team, only from a git checkout with a clean tree, and never with `--allow-fallback`: the method fingerprint covers the models (and the DAG-head checkpoint's contents), prompt, gate, fusion, `--top-k` and the ranking code (`src/pipeline`, `src/models`, `src/indexing`, the query normalizer, `run_retrieval.py`). The first successful non-fallback run writes it to `docs/submissions/final_pinpoint_eval_lock.json` (commit that file); the same method can be re-scored and any other method is refused at the start of the phase, so the flag cannot become a tuning loop (DR-02). After the deadline every method can be scored for the report's analysis.
+
 ---
+
+### Grouped CIRR validation and full Top-50 control
+
+Generate query-ID lists before inspecting scores. The generator groups queries by shared `img_set` images, keeps the same gallery for both splits, and excludes the queries in the historical `0/14` and `7/14` shards from the holdout. Set sample sizes according to the measured GPU budget.
+
+```powershell
+python scripts/make_cirr_holdout.py --data-dir data/CIRR --output-dir artifacts/cirr_grouped_val `
+  --tune-count 64 --holdout-count 64
+$common = @('--dataset-type', 'cirr', '--data-dir', 'data/CIRR', '--split', 'val',
+            '--index-dir', 'artifacts/cirr_val_index', '--work-dir', 'artifacts/cirr_gate_work', '--top-k', '50')
+$full = 'configs/bge_qwen_full_top50.yaml'
+python scripts/run_retrieval.py --phase stage1 @common --config $full
+foreach ($setName in @('tune', 'holdout')) {
+  python scripts/run_retrieval.py --phase rerank @common --config $full --score-full-pool `
+    --query-ids "artifacts/cirr_grouped_val/$setName.json"
+}
+python scripts/sweep_fusion.py --config configs/p1_rerank_gate_margin.yaml --data-dir data/CIRR `
+  --work-dir artifacts/cirr_gate_work --output-dir outputs/gate_tune --query-ids artifacts/cirr_grouped_val/tune.json
+foreach ($name in @('bge_qwen_full_top50', 'p1_rerank_gate_margin')) {
+  python scripts/run_retrieval.py --phase fuse @common --config "configs/$name.yaml" `
+    --query-ids artifacts/cirr_grouped_val/holdout.json --output-dir "outputs/gate_holdout/$name"
+}
+```
+
+`--query-ids` applies before `--shard`, only to CIRR val rerank/fusion or tuning. Fused query subsets are always flagged `DO_NOT_SUBMIT`. The full Top-50 control and P1 share model and fusion settings, so their paired comparison isolates the gate. Freeze any selected settings before running on the holdout.
+
+For the multi-reference experiment, use `configs/bge_qwen_rrf_full_top50.yaml` with a labeled, non-PinPoint multi-image dev gallery. Run the full Top-50 control on the same queries and gallery. The prototype changes which candidates enter the pool and uses the original combined-vector cosine to order that pool. Give each pool a separate `--work-dir`, because reranker caches are tied to their stage-1 candidates.
+
+### Local export preflight
+
+Use an independent expected-query list and the corresponding gallery index to check a full export. This validates the repository's current ZIP format. Confirm the competition format and phase with the organizers before uploading.
+
+```powershell
+python scripts/check_retrieval_export.py --zip outputs/cirr_test1_submission/codabench_submission.zip `
+  --query-ids artifacts/cirr_test1_query_ids.json --index-dir artifacts/cirr_test1_index
+```
 
 ## 4. Launch Bonus (+20%) MVP Web App: ComposeSearch Studio
 

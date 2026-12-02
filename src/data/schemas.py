@@ -181,6 +181,7 @@ class QueryPrediction:
     candidates: list[RetrievalCandidate] = field(default_factory=list)
     reranked_count: int = 0
     latency_ms: float = 0.0
+    gate_reason: str | None = None  # why Stage 2 reranked `reranked_count` candidates
 
 
 @dataclass(slots=True)

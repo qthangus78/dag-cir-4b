@@ -11,7 +11,9 @@ Supports:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import os
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +24,63 @@ from PIL import Image
 def l2_normalize(vecs: np.ndarray, axis: int = -1, eps: float = 1e-8) -> np.ndarray:
     norms = np.linalg.norm(vecs, axis=axis, keepdims=True)
     return vecs / np.maximum(norms, eps)
+
+
+def _restore_checkpoint_weights(model: Any, model_name: str) -> int:
+    """Copies every checkpoint tensor back into `model`; returns how many were wrong.
+
+    Under transformers >= 5 the BGE-VL remote code's legacy `_init_weights` runs
+    AFTER loading and re-randomizes `text_model.embeddings.token_embedding` and
+    `position_embedding` (found by comparing state_dict to model.safetensors).
+    The text tower is then random and differs per process (stage-1 cosine moved
+    by ~0.05 between two runs). Restoring from the file is exact on any version.
+    """
+    import torch
+    from huggingface_hub import hf_hub_download
+    from safetensors.torch import load_file
+
+    local = Path(model_name)
+    weights = (
+        local / "model.safetensors"
+        if local.is_dir()
+        else Path(hf_hub_download(model_name, "model.safetensors"))
+    )
+    ckpt = load_file(str(weights))
+    state = model.state_dict()
+    unknown = [k for k in ckpt if k not in state]
+    if unknown:
+        raise RuntimeError(f"Checkpoint tensors not in the model: {unknown[:5]}")
+    fixed = 0
+    with torch.no_grad():
+        for key, value in ckpt.items():
+            target = state[key]
+            value = value.to(dtype=target.dtype, device=target.device)
+            if not torch.equal(target, value):
+                target.copy_(value)
+                fixed += 1
+    return fixed
+
+
+def _rebuild_position_ids(model: Any) -> int:
+    """Re-creates CLIP's non-persistent `position_ids` buffers.
+
+    The BGE-VL remote code registers `position_ids` with `persistent=False`, so
+    the checkpoint does not contain it. transformers >= 5 builds models on the
+    meta device and does not re-run that `__init__` code, leaving the buffer
+    uninitialized (garbage indices -> CUDA device-side assert in
+    `position_embedding`). Rebuilding it is a no-op on older transformers.
+    """
+    import torch
+
+    rebuilt = 0
+    for module in model.modules():
+        emb = getattr(module, "position_embedding", None)
+        if emb is not None and "position_ids" in getattr(module, "_buffers", {}):
+            module.position_ids = torch.arange(
+                emb.num_embeddings, device=emb.weight.device
+            ).expand((1, -1))
+            rebuilt += 1
+    return rebuilt
 
 
 class BaseMultimodalBackbone(ABC):
@@ -51,13 +110,24 @@ class BaseMultimodalBackbone(ABC):
 
 
 class BGEVLLargeBackbone(BaseMultimodalBackbone):
-    """HuggingFace wrapper for BAAI/bge-vl-large (MMRet-CLIP-L, ~0.428B, MIT)."""
+    """HuggingFace wrapper for BAAI/BGE-VL-large (MMRet-CLIP-L, ViT-L/14, ~0.428B, MIT).
+
+    The remote code's `model.encode` tokenizes text without truncation, so any
+    query longer than CLIP's 77-token window crashes. This wrapper calls the
+    processor and the projection heads directly instead, with truncation, and
+    reproduces the model's own composed-query fusion exactly:
+        q = normalize(text_features + image_features)   (both un-normalized)
+    The raw (un-normalized) features are also exposed so training can cache
+    them once and rebuild composed queries without re-running the towers.
+    """
 
     def __init__(
         self,
-        model_name: str = "BAAI/bge-vl-large",
+        model_name: str = "BAAI/BGE-VL-large",
         device: str = "cuda",
         dtype: str = "bfloat16",
+        text_max_length: int = 77,
+        image_workers: int | None = None,
     ) -> None:
         import torch
         from transformers import AutoModel
@@ -65,8 +135,9 @@ class BGEVLLargeBackbone(BaseMultimodalBackbone):
         self.model_name = model_name
         self.license_name = "MIT"
         self.declared_params = 428_000_000
+        self.text_max_length = int(text_max_length)
         self.device = device if (device == "cuda" and torch.cuda.is_available()) else "cpu"
-        torch_dtype = (
+        self._torch_dtype = (
             torch.bfloat16
             if (dtype == "bfloat16" and self.device == "cuda")
             else (torch.float16 if self.device == "cuda" else torch.float32)
@@ -75,48 +146,100 @@ class BGEVLLargeBackbone(BaseMultimodalBackbone):
         self.model = AutoModel.from_pretrained(
             model_name,
             trust_remote_code=True,
-            torch_dtype=torch_dtype,
+            torch_dtype=self._torch_dtype,
         )
+        self.restored_tensors = _restore_checkpoint_weights(self.model, model_name)
+        if self.restored_tensors:
+            print(
+                f"[Backbone] Restored {self.restored_tensors} tensors that the remote code "
+                f"re-initialized after loading (transformers {__import__('transformers').__version__})."
+            )
+        _rebuild_position_ids(self.model)
         self.model.set_processor(model_name)
         self.model.eval().to(self.device)
+        self.processor = self.model.processor
         self.torch_module = self.model
-        self.embed_dim = 768
+        workers = int(image_workers) if image_workers else min(8, os.cpu_count() or 1)
+        self._workers = ThreadPoolExecutor(max_workers=max(1, workers))
+        self._prefetch = ThreadPoolExecutor(max_workers=1)
+        self.embed_dim = int(getattr(self.model.config, "projection_dim", 768))
 
-    def encode_images(self, image_paths: list[str], batch_size: int = 64) -> np.ndarray:
+    # ---- image loading (CPU) ----------------------------------------------------
+    def _load_one(self, path: str) -> Any:
+        with Image.open(path) as im:
+            rgb = im.convert("RGB")
+        return self.processor(images=rgb, return_tensors="pt")["pixel_values"][0]
+
+    def _load_pixels(self, image_paths: list[str]) -> Any:
+        """Decode + preprocess a batch on the worker threads -> [B, 3, H, W] (CPU)."""
         import torch
 
-        outputs: list[np.ndarray] = []
-        with torch.inference_mode():
-            for i in range(0, len(image_paths), batch_size):
-                batch = image_paths[i : i + batch_size]
-                emb = self.model.encode(images=batch)
-                outputs.append(emb.detach().float().cpu().numpy())
-        return l2_normalize(np.concatenate(outputs, axis=0)).astype(np.float32)
+        return torch.stack(list(self._workers.map(self._load_one, image_paths)))
 
-    def encode_texts(self, texts: list[str], batch_size: int = 64) -> np.ndarray:
+    # ---- raw (un-normalized) projected features --------------------------------
+    def _raw_image_features(self, pixel_values: Any) -> Any:
+        pixel_values = pixel_values.to(self.device, dtype=self._torch_dtype)
+        return self.model.get_image_features(pixel_values)
+
+    def _raw_image_batch(self, image_paths: list[str]) -> Any:
+        return self._raw_image_features(self._load_pixels(image_paths))
+
+    def _raw_text_batch(self, texts: list[str]) -> Any:
+        tok = self.processor(
+            text=texts,
+            return_tensors="pt",
+            padding=True,
+            truncation=True,
+            max_length=self.text_max_length,
+        ).to(self.device)
+        return self.model.get_text_features(**tok)
+
+    def encode_images_raw(self, image_paths: list[str], batch_size: int = 64) -> np.ndarray:
+        """JPEG decoding is the bottleneck (measured ~38 img/s on one thread vs
+        ~74 img/s for the GPU forward), so batches are decoded on `image_workers`
+        threads and the next batch is prefetched while the GPU runs the current one."""
+        import torch
+
+        batches = [image_paths[i : i + batch_size] for i in range(0, len(image_paths), batch_size)]
+        if not batches:
+            return np.zeros((0, self.embed_dim), dtype=np.float32)
+        outputs: list[np.ndarray] = []
+        pending = self._prefetch.submit(self._load_pixels, batches[0])
+        with torch.inference_mode():
+            for bi in range(len(batches)):
+                pixels = pending.result()
+                if bi + 1 < len(batches):
+                    pending = self._prefetch.submit(self._load_pixels, batches[bi + 1])
+                outputs.append(self._raw_image_features(pixels).float().cpu().numpy())
+        return np.concatenate(outputs, axis=0).astype(np.float32)
+
+    def encode_texts_raw(self, texts: list[str], batch_size: int = 64) -> np.ndarray:
         import torch
 
         outputs: list[np.ndarray] = []
         with torch.inference_mode():
             for i in range(0, len(texts), batch_size):
-                batch = texts[i : i + batch_size]
-                emb = self.model.encode(text=batch)
-                outputs.append(emb.detach().float().cpu().numpy())
-        return l2_normalize(np.concatenate(outputs, axis=0)).astype(np.float32)
+                emb = self._raw_text_batch(texts[i : i + batch_size])
+                outputs.append(emb.float().cpu().numpy())
+        return np.concatenate(outputs, axis=0).astype(np.float32)
+
+    # ---- public normalized API ---------------------------------------------------
+    def encode_images(self, image_paths: list[str], batch_size: int = 64) -> np.ndarray:
+        return l2_normalize(self.encode_images_raw(image_paths, batch_size)).astype(np.float32)
+
+    def encode_texts(self, texts: list[str], batch_size: int = 64) -> np.ndarray:
+        return l2_normalize(self.encode_texts_raw(texts, batch_size)).astype(np.float32)
 
     def encode_native_composed(
         self, image_paths: list[str], texts: list[str], batch_size: int = 32
     ) -> np.ndarray | None:
-        import torch
-
-        outputs: list[np.ndarray] = []
-        with torch.inference_mode():
-            for i in range(0, len(image_paths), batch_size):
-                b_img = image_paths[i : i + batch_size]
-                b_txt = texts[i : i + batch_size]
-                emb = self.model.encode(images=b_img, text=b_txt)
-                outputs.append(emb.detach().float().cpu().numpy())
-        return l2_normalize(np.concatenate(outputs, axis=0)).astype(np.float32)
+        """MMRet-CLIP composed query: normalize(raw_text + raw_image), pairwise."""
+        if len(image_paths) != len(texts):
+            raise ValueError("image_paths and texts must have the same length.")
+        raw = self.encode_images_raw(image_paths, batch_size) + self.encode_texts_raw(
+            texts, batch_size
+        )
+        return l2_normalize(raw).astype(np.float32)
 
 
 class LightweightLocalVisualTextBackbone(BaseMultimodalBackbone):
@@ -271,16 +394,22 @@ class LightweightLocalVisualTextBackbone(BaseMultimodalBackbone):
 
 def build_backbone(cfg: dict[str, Any], allow_fallback: bool = True) -> BaseMultimodalBackbone:
     """Factory that loads the configured open-weight backbone or local fallback."""
-    name = str(cfg.get("backbone_name", "BAAI/bge-vl-large"))
+    name = str(cfg.get("backbone_name", "BAAI/BGE-VL-large"))
     embed_dim = int(cfg.get("embed_dim", 768))
     if name == "lightweight_local":
         return LightweightLocalVisualTextBackbone(embed_dim=embed_dim)
 
     try:
+        if not name.lower().startswith("baai/bge-vl"):
+            # Only the MMRet-CLIP wrapper is implemented; never load another
+            # checkpoint through it (it relies on `set_processor` + CLIP heads).
+            raise NotImplementedError(f"No backbone wrapper implemented for '{name}'.")
         return BGEVLLargeBackbone(
             model_name=name,
             device=str(cfg.get("device", "cuda")),
             dtype=str(cfg.get("dtype", "bfloat16")),
+            text_max_length=int(cfg.get("text_max_length", 77)),
+            image_workers=cfg.get("image_loader_workers"),
         )
     except Exception as exc:
         if not allow_fallback:

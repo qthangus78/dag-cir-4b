@@ -1,0 +1,80 @@
+# 2026-11-25 — Kiểm chứng P1 (gate chỉ dùng margin) trên shard CIRR val chưa dùng khi tune
+
+- **Người chạy:** TODO
+- **Câu hỏi / giả thuyết:** P1 được chọn in-sample trên shard 0/14, xem [P0 rerank + sweep](2026-11-25-p0-rerank-cirr-val-subset.md), Pareto #5. Trên truy vấn mới, P1 có giữ được độ chính xác của P0 với khoảng nửa chi phí rerank không? In-sample, P1 hơn P0 0,012 mAP@10.
+- **Commit:** `720b58b`, cây bẩn (code chưa commit, như log P0 rerank).
+- **Config:**
+  - `configs/p1_rerank_gate_margin.yaml` (mới): α 0,8; tail 0; margin 0,015; entropy `.inf`; min_k 15.
+  - So với `configs/p0_native_rerank.yaml` và `configs/p0_stage1_only.yaml`.
+  - Cả ba dùng chung cache tầng 1 và điểm reranker (fingerprint khớp). Compliance-auditor: PASS.
+- **Dữ liệu / split:** CIRR val, `--shard 7/14` (299/4.181 truy vấn), không giao với shard 0/14 dùng để tune. Reranker chấm toàn bộ pool top-50.
+- **Phần cứng:** RTX 4050 Laptop 6 GB, AMD 16 luồng, Windows 11, Python 3.13.5, bf16, reranker batch 4. Chạy với Chrome đã đóng, không có job nào khác trên GPU.
+- **Chế độ model:** `fallback_mode: false` ở cả ba. `valid_for_submission: false` chỉ vì đây là export tập con (`SUBSET_DO_NOT_SUBMIT`). Model thật, nên số liệu dùng được cho báo cáo.
+
+## Lệnh đã chạy
+
+```powershell
+$env:PYTHONIOENCODING = "utf-8"
+$W = "outputs/p0_cirr_val_rerank/work"   # cache tầng 1 từ log P0 rerank
+.\.venv\Scripts\python.exe scripts/run_retrieval.py --phase rerank --config configs/p1_rerank_gate_margin.yaml `
+  --output-dir outputs/p0_cirr_val_rerank --shard 7/14 --score-full-pool
+foreach ($c in "p0_stage1_only", "p0_native_rerank", "p1_rerank_gate_margin") {
+  .\.venv\Scripts\python.exe scripts/run_retrieval.py --phase fuse --config "configs/$c.yaml" --dataset-type cirr `
+    --data-dir data/CIRR --split val --work-dir $W --output-dir "outputs/heldout_shard7/$c" --shard 7/14 --top-k 50
+}
+```
+
+Bootstrap ghép cặp (2.000 lần, seed 42) tính trên `results.json` của các lần fuse.
+
+## Kết quả
+
+| Cấu hình | Rerank TB (ứng viên) | R@1 | R@5 | R@10 | R@25 | R@50 | mAP@10 | mAP@50 | NegRecall@10 | ΔmAP % |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chỉ tầng 1 | 0 | 0.4047 | 0.7458 | 0.8361 | 0.9164 | 0.9632 | 0.5467 | 0.5530 | 0.2692 | 6,12 |
+| P0 | 48,01 | 0.5418 | 0.8127 | 0.8863 | 0.9264 | 0.9632 | 0.6543 | 0.6581 | 0.3018 | 5,37 |
+| P1 | 21,56 | 0.5318 | 0.8094 | 0.8696 | 0.9231 | 0.9632 | 0.6459 | 0.6502 | 0.2851 | 5,84 |
+
+| So sánh (ghép cặp) | ΔmAP@10 | 95% CI | R@1 được / mất |
+| :--- | ---: | :--- | :--- |
+| P0 − tầng 1 | +0,1076 | [+0,0720; +0,1423] | 56 / 15 |
+| P1 − tầng 1 | +0,0991 | [+0,0630; +0,1351] | 58 / 20 |
+| **P1 − P0** | **−0,0085** | **[−0,0237; +0,0054]** | 4 / 7 |
+
+| Hiệu năng | P0 | P1 |
+| :--- | ---: | ---: |
+| Tổng tham số | 2.555.148.545 | 2.555.148.545 |
+| Độ trễ TB / truy vấn (ms) | 12.408 | 5.686 |
+| Độ trễ trung vị / truy vấn (ms) | 13.211 | 4.191 |
+| Độ trễ P95 / truy vấn (ms) | 16.199 | 13.984 |
+| RAM / VRAM đỉnh | 2.392 MB / 4.492 MB | 2.392 MB / 4.492 MB |
+| Gate | đường nhanh 17, margin 208, entropy 52, phủ định 22 | đường nhanh 243, margin 34, phủ định 22 |
+| Indexing offline | 31,42 s (2.297 ảnh) | như P0 |
+
+Tầng 1 cùng shard: TB 157 ms, P95 236 ms. Độ trễ two-phase = thời gian tầng 1 + số ứng viên gate chọn × ms/ứng viên đo được.
+
+## Nhận xét
+
+- **Reranker được xác nhận trên truy vấn mới.** P0 hơn tầng 1 +0,108 mAP@10, R@1 tăng từ 40,5 lên 54,2. Kết quả này khớp shard 0/14 (+0,113).
+- **Mức tăng độ chính xác in-sample của P1 không lặp lại.**
+  - Trên shard 0/14, P1 hơn P0 +0,012 mAP@10. Trên shard 7/14, P1 kém P0 0,0085, CI [−0,024; +0,005] có chứa 0.
+  - Vậy P1 **không chính xác hơn** P0. Nó chính xác ngang P0 trong mức nhiễu, có thể kém nhẹ khoảng 1 điểm.
+  - Mức lạc quan khi chọn trên 8.064 điểm grid đúng cỡ 2-fold đã ước lượng (0,011).
+- **Lợi ích thật của P1 là chi phí.** Số ứng viên rerank giảm từ 48,0 xuống 21,6 (−55%). Độ trễ trung bình giảm từ 12,4 s xuống 5,7 s (−54%), trung vị từ 13,2 s xuống 4,2 s.
+  - P95 gần như không đổi (14,0 s so với 16,2 s), vì truy vấn khó vẫn rerank đủ 50.
+  - 81% truy vấn (243/299) đi đường nhanh.
+  - Thật ra P1 làm được đúng điều masterplan hứa cho gate ("giảm ~55% độ trễ"), còn gate của P0 thì không.
+- **NegRecall@10** của P1 thấp hơn P0 (0,285 so với 0,302), nhưng đây không phải độ đo chính và chưa kiểm tra mức nhiễu.
+
+## Kết luận
+
+Chọn **P1 làm cấu hình reranker mặc định để nộp**: độ chính xác ngang P0 trong mức nhiễu (có thể kém khoảng 1 điểm mAP@10), độ trễ trung bình chỉ còn nửa. Hiệu năng là 60% điểm, gồm cả hiệu quả tính toán (RR-05). Trong báo cáo, phải mô tả P1 là **đánh đổi độ chính xác và độ trễ**, không phải cải thiện độ chính xác.
+
+Hai lưu ý trước khi dùng cho PinPoint:
+- Tham số được tune trên CIRR, nơi mỗi truy vấn chỉ có một ảnh đúng. PinPoint trung bình có 9,1 ảnh đúng và đo bằng mAP@25/50, nên `min_k` 15 có thể quá thấp.
+- Cần kiểm tra lại trên CIRCO val trước khi chốt cho PinPoint.
+
+## Bước tiếp theo
+
+- Kiểm tra P1 so với P0 trên CIRCO val (nhiều ảnh đúng), đặc biệt `min_rerank_k` ∈ {15, 25, 50}.
+- Gộp shard 0/14 và 7/14 (598 truy vấn) để thu hẹp CI khi viết báo cáo.
+- Sửa chú thích "~55%" trong `configs/default_4b_pipeline.yaml`, vì gate mặc định thực tế chỉ cắt khoảng 9%.

@@ -1,14 +1,16 @@
 """Contribution #2: Uncertainty-Gated Cross-Modal Pointwise Reranker.
 
 Implements:
-1. `AdaptiveRerankGate`: Inspects Stage-1 retrieval margin (s_1 - s_5), normalized
-   score entropy, multi-image status, and negation cues to decide dynamically how many
-   candidates M in [min_rerank_k, max_rerank_k] require expensive VLM cross-attention.
-2. `Qwen3VLCrossModalReranker`: Computes pointwise matching probability
+1. `AdaptiveRerankGate`: Inspects Stage-1 retrieval margin (s_1 - s_5), the entropy
+   of the temperature-softmaxed Stage-1 scores, multi-image status, and negation cues
+   to decide dynamically how many candidates M in [min_rerank_k, max_rerank_k]
+   require expensive VLM cross-attention.
+2. `CrossModalReranker`: Computes pointwise matching probability
        s_rerank(i) = P("yes" | Query, Candidate_i)
                    = exp(l_yes) / (exp(l_yes) + exp(l_no))
    following the PinPoint reranking formulation, using open-weight Apache-2.0
-   `Qwen/Qwen3-VL-Reranker-2B` (~2.128B params). Includes an automatic local
+   `Qwen/Qwen3-VL-Reranker-2B` (~2.128B params) with its official prompt layout
+   (system prompt + <Instruct>/<Query>/<Document>). Includes an automatic local
    fine-grained visual-attribute reranker fallback when running on CPU without weights.
 """
 
@@ -81,6 +83,21 @@ class AdaptiveRerankGate:
         return GateDecision(k_low, margin, entropy, False, "high_confidence_fast_path")
 
 
+# Prompt layout of Qwen3-VL-Reranker (QwenLM/Qwen3-VL-Embedding,
+# src/models/qwen3_vl_reranker.py). The model was trained on exactly this layout,
+# so its yes/no score is only calibrated when the layout is reproduced verbatim.
+QWEN3_VL_RERANKER_SYSTEM_PROMPT = (
+    "Judge whether the Document meets the requirements based on the Query and the "
+    'Instruct provided. Note that the answer can only be "yes" or "no".'
+)
+# Fixed task-level instruction: identical for every query, never edited per query (CR-05).
+DEFAULT_CIR_INSTRUCTION = (
+    "Given one or more reference images and a modification text, judge whether the "
+    "candidate image shows the reference content with the requested modification applied."
+)
+_IMAGE_FACTOR = 32  # Qwen3-VL: patch 16 x spatial merge 2
+
+
 class CrossModalReranker:
     """Pointwise Yes/No probability reranker backed by Qwen3-VL-Reranker-2B."""
 
@@ -92,15 +109,21 @@ class CrossModalReranker:
         device: str = "cuda",
         allow_fallback: bool = True,
         local_backbone: Any = None,
+        instruction: str = DEFAULT_CIR_INSTRUCTION,
+        min_pixels: int = 4 * _IMAGE_FACTOR * _IMAGE_FACTOR,
+        max_pixels: int = 1800 * _IMAGE_FACTOR * _IMAGE_FACTOR,
     ) -> None:
         self.model_name = model_name
         self.license_name = "Apache-2.0"
         self.declared_params = 2_128_000_000
-        self.batch_size = batch_size
+        self.batch_size = max(1, int(batch_size))
+        self.instruction = instruction
+        self.min_pixels = int(min_pixels)
+        self.max_pixels = int(max_pixels)
         self.torch_module: Any = None
+        self._base_model: Any = None
+        self._score_weight: Any = None
         self._processor: Any = None
-        self._yes_token_id: int | None = None
-        self._no_token_id: int | None = None
         self._local_backbone = local_backbone
         self._using_fallback = False
 
@@ -111,7 +134,7 @@ class CrossModalReranker:
 
         try:
             import torch
-            from transformers import AutoModelForVision2Seq, AutoProcessor
+            from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
 
             self.device = (
                 device if (device == "cuda" and torch.cuda.is_available()) else "cpu"
@@ -122,17 +145,19 @@ class CrossModalReranker:
                 else (torch.float16 if self.device == "cuda" else torch.float32)
             )
             self._processor = AutoProcessor.from_pretrained(
-                model_name, trust_remote_code=True
+                model_name, trust_remote_code=True, padding_side="left"
             )
-            self.torch_module = AutoModelForVision2Seq.from_pretrained(
-                model_name,
-                torch_dtype=torch_dtype,
-                trust_remote_code=True,
+            lm = Qwen3VLForConditionalGeneration.from_pretrained(
+                model_name, torch_dtype=torch_dtype, trust_remote_code=True
             ).eval().to(self.device)
+            # The full module is audited (CR-03); scoring only runs the decoder trunk.
+            self.torch_module = lm
+            self._base_model = lm.model
 
-            tok = self._processor.tokenizer
-            self._yes_token_id = tok.encode("yes", add_special_tokens=False)[0]
-            self._no_token_id = tok.encode("no", add_special_tokens=False)[0]
+            vocab = self._processor.tokenizer.get_vocab()
+            lm_head = lm.lm_head.weight.data
+            # sigmoid(h . (w_yes - w_no)) == two-way softmax over the {no, yes} logits.
+            self._score_weight = (lm_head[vocab["yes"]] - lm_head[vocab["no"]]).float()
         except Exception as exc:
             if not allow_fallback:
                 raise
@@ -167,6 +192,34 @@ class CrossModalReranker:
             removed_concepts=removed_concepts or [],
         )
 
+    def _image_item(self, path: str) -> dict[str, Any]:
+        return {
+            "type": "image",
+            "image": path,
+            "min_pixels": self.min_pixels,
+            "max_pixels": self.max_pixels,
+        }
+
+    def build_messages(
+        self, reference_paths: list[str], modification_text: str, candidate_path: str
+    ) -> list[dict[str, Any]]:
+        """Official layout: '<Instruct>: ...' '<Query>:' [ref images] text '\\n<Document>:' [image]."""
+        user_content: list[dict[str, Any]] = [
+            {"type": "text", "text": "<Instruct>: " + self.instruction},
+            {"type": "text", "text": "<Query>:"},
+            *(self._image_item(p) for p in reference_paths),
+            {"type": "text", "text": modification_text},
+            {"type": "text", "text": "\n<Document>:"},
+            self._image_item(candidate_path),
+        ]
+        return [
+            {
+                "role": "system",
+                "content": [{"type": "text", "text": QWEN3_VL_RERANKER_SYSTEM_PROMPT}],
+            },
+            {"role": "user", "content": user_content},
+        ]
+
     def _score_with_vlm(
         self,
         reference_paths: list[str],
@@ -174,62 +227,35 @@ class CrossModalReranker:
         candidate_paths: list[str],
     ) -> np.ndarray:
         import torch
-        from PIL import Image
+        from qwen_vl_utils import process_vision_info
 
-        ref_images = [Image.open(p).convert("RGB") for p in reference_paths]
         probs: list[float] = []
-
         with torch.inference_mode():
             for start in range(0, len(candidate_paths), self.batch_size):
-                batch_cands = candidate_paths[start : start + self.batch_size]
-                for cand_path in batch_cands:
-                    cand_img = Image.open(cand_path).convert("RGB")
-                    content: list[dict[str, Any]] = []
-                    for idx, _ in enumerate(ref_images):
-                        content.append({"type": "text", "text": f"Reference Image {idx + 1}:"})
-                        content.append({"type": "image"})
-                    content.append(
-                        {
-                            "type": "text",
-                            "text": (
-                                f"Modification Instruction: {modification_text}\n"
-                                f"Candidate Target Image:"
-                            ),
-                        }
+                conversations = [
+                    self.build_messages(reference_paths, modification_text, c)
+                    for c in candidate_paths[start : start + self.batch_size]
+                ]
+                texts = [
+                    self._processor.apply_chat_template(
+                        conv, tokenize=False, add_generation_prompt=True
                     )
-                    content.append({"type": "image"})
-                    content.append(
-                        {
-                            "type": "text",
-                            "text": (
-                                "Does the Candidate Target Image accurately satisfy the "
-                                "Modification Instruction applied to the Reference Image(s), "
-                                "without missing requested changes or retaining explicitly "
-                                "removed attributes? Answer strictly 'yes' or 'no'."
-                            ),
-                        }
-                    )
+                    for conv in conversations
+                ]
+                # Resizes each image to a multiple of 32 within [min_pixels, max_pixels].
+                images, _ = process_vision_info(conversations, image_patch_size=16)
+                inputs = self._processor(
+                    text=texts,
+                    images=images,
+                    padding=True,
+                    do_resize=False,
+                    return_tensors="pt",
+                ).to(self.device)
+                # Left padding: position -1 is the last prompt token of every row.
+                hidden = self._base_model(**inputs).last_hidden_state[:, -1]
+                logits = hidden.float() @ self._score_weight.to(hidden.device)
+                probs.extend(torch.sigmoid(logits).cpu().tolist())
 
-                    messages = [{"role": "user", "content": content}]
-                    prompt = self._processor.apply_chat_template(
-                        messages, tokenize=False, add_generation_prompt=True
-                    )
-                    inputs = self._processor(
-                        text=[prompt],
-                        images=[*ref_images, cand_img],
-                        return_tensors="pt",
-                    ).to(self.device)
-                    outputs = self.torch_module(**inputs)
-                    next_logits = outputs.logits[0, -1, :]
-                    l_yes = float(next_logits[self._yes_token_id].item())
-                    l_no = float(next_logits[self._no_token_id].item())
-                    m = max(l_yes, l_no)
-                    p_yes = math.exp(l_yes - m) / (math.exp(l_yes - m) + math.exp(l_no - m))
-                    probs.append(p_yes)
-                    cand_img.close()
-
-        for im in ref_images:
-            im.close()
         return np.asarray(probs, dtype=np.float32)
 
     def _score_with_local_verifier(

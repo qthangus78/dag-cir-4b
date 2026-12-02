@@ -189,14 +189,15 @@ PHẢI trình bày trong **báo cáo kỹ thuật** và có **demo** (video, web
 
 | # | Câu hỏi | Ảnh hưởng tới | Trả lời |
 | :---: | :--- | :--- | :--- |
-| Q1 | Định dạng file submission chính xác (tên file, JSON hay JSONL, khóa `query_id`, có cần nén zip không)? | SR-03, `src/submission/` | |
+| Q1 | Định dạng file submission chính xác (tên file, JSON hay JSONL, khóa `query_id`, có cần nén zip không)? | SR-03, `src/submission/` | Chưa có câu trả lời từ TA. Gợi ý (25/11/2026, `evaluate.py` của pinterest/pinpoint-dataset): `{"00001": {"retrieved_items": [...]}}`, khóa là ID 5 chữ số, tối đa 50 phần tử. Exporter hiện ghi `{query_id: [...]}`, nên phải đối chiếu với trang Codabench. |
 | Q2 | Công thức "aggregated score" cuối cùng là gì? | EV-05, ưu tiên tối ưu | |
-| Q3 | mAP@K chuẩn hóa mẫu số bằng `min(K, |positives|)` hay `|positives|`? | EV-04, `src/evaluation/metrics.py` | |
+| Q3 | mAP@K chuẩn hóa mẫu số bằng `min(K, |positives|)` hay `|positives|`? | EV-04, `src/evaluation/metrics.py` | Code chấm chính thức của PinPoint (`utils/metrics.py`) dùng `min(|positives|, K)`, trùng với mặc định hiện tại (25/11/2026). Vẫn cần TA xác nhận Codabench dùng cùng code. Cũng theo file đó: `NegRecall@K` chia cho `min(|neg|, K)` và ΔmAP% chia cho `mAP@10`; code đã sửa theo ADR 0003. |
 | Q4 | Giới hạn nộp cụ thể theo ngày / tổng là bao nhiêu? | SR-02, kế hoạch nộp | |
 | Q5 | Có tính vào 4B: mô hình chỉ dùng **offline** (encode corpus khi indexing), mô hình dùng để sinh dữ liệu train, tokenizer, model không phải neural? | CR-03 | |
 | Q6 | "Public test" của CIRR là `test1`, vốn không có nhãn công khai? Tập "dev" trên Codabench là tập nào? | DR-01, EV-02 | |
 | Q7 | Có được dùng dữ liệu train do LLM sinh ra (offline, bằng model open-weight) không? | DR-03, CR-02 | |
 | Q8 | Link "this retrieval challenge" ở Slide 6 trỏ tới đâu? | EV-05 | |
+| Q9 | Leaderboard cuối lấy submission nào: lần nộp cuối cùng hay lần có điểm cao nhất? Submission được tính phải là phương pháp chính trong báo cáo (CR-06), nên điều này quyết định có được nộp baseline/ablation lên Codabench hay không. | CR-06, SR-02, `docs/submissions/log.md` | |
 
 ---
 

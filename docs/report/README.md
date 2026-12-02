@@ -21,10 +21,12 @@ Hạn nộp **31/12/2026**, cùng với source code. Chiếm 40% điểm (tài l
 
 | Dataset | URL | License | Dùng cho | Người kiểm tra / ngày |
 | :--- | :--- | :--- | :--- | :--- |
-| CIRR | https://www.zheyuanliu.me/CIRR/ | | Train (môn học cung cấp) | |
+| CIRR | https://www.zheyuanliu.me/CIRR/ | Chú thích: MIT (repo CIRR). Ảnh: NLVR2, điều khoản nghiên cứu của NLVR2 (TODO: xác nhận) | Train, đánh giá val, nộp test1 (môn học cung cấp). Bản dùng trên máy tải ngày 25/11/2026 từ mirror Kaggle `anhngzv/cirr-cir`; nhãn "apache-2.0" của mirror không phải license của ảnh. Số lượng khớp bản chính thức: val 4.181 truy vấn / 2.297 ảnh, test1 4.148 / 2.315, train 28.225 truy vấn / 16.939 ảnh, không thiếu ảnh nào | TODO |
 
 ## Công cụ AI đã dùng (RR-08)
 
 | Công cụ | Dùng để làm gì | Ai dùng |
 | :--- | :--- | :--- |
 | Claude Code | Dựng cấu trúc tài liệu/agent, viết guard chống rò rỉ PinPoint và chế độ nghiêm ngặt cho fallback (24/11/2026) | |
+| Claude Code | Rà soát tài liệu SOTA, spike Qwen3.5-0.8B làm bộ viết lại, tải CIRR và chạy baseline P0 (25/11/2026) | |
+| Codex | Hỗ trợ phân công, thiết kế holdout theo cụm ảnh, triển khai prototype RRF và kiểm ZIP, chạy đối chứng gate và pilot CIRR (03/12/2026) | |

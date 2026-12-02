@@ -24,10 +24,12 @@ class NormalizedQuery:
 class QueryNormalizer:
     """Deterministic, zero-API query normalizer for CIR modification instructions."""
 
+    # Only the conversational wrapper and pure search verbs (find/show/get/give)
+    # are stripped. Modification verbs (make/put/change/add/...) carry the edit
+    # and are kept: "Can you make it red?" -> "Make it red", not "It red".
     _QUESTION_PREFIXES = (
-        r"^can you (?:please )?(?:find(?: me)?|show(?: me)?|get(?: me)?|make|put|give(?: me)?)\s+",
-        r"^could you (?:please )?(?:find(?: me)?|show(?: me)?|change|make|put)\s+",
-        r"^would you (?:please )?(?:find(?: me)?|show(?: me)?|make)\s+",
+        r"^(?:can|could|would|will) you (?:please )?(?:find|show|get|give)(?: me)?\s+",
+        r"^(?:can|could|would|will) you (?:please )?",
         r"^(?:please )?(?:find|show|get|search for|look for)(?: me)?\s+(?:this (?:same )?(?:item|product|one|image|object|piece)\s+(?:but\s+|with\s+)?)?",
         r"^i(?:'m| am)?\s+(?:looking for|searching for|wanting)\s+(?:this (?:item|one)\s+(?:but\s+)?)?",
         r"^i\s+(?:want|need|would like)\s+(?:the\s+|this\s+)?",
@@ -51,7 +53,7 @@ class QueryNormalizer:
     )
 
     _REMOVE_CONCEPT_REGEX = re.compile(
-        r"(?:without|remove|no|minus|instead of|rather than|bỏ|không có)\s+([a-zA-Z0-9\s\-]{2,30}?)(?:[,.]|$|\s+(?:and|with|but|in)\b)",
+        r"\b(?:without|remove|no|minus|instead of|rather than|bỏ|không có)\s+([a-zA-Z0-9\s\-]{2,30}?)(?=[,.?!]|$|\s+(?:and|with|but|in|instead|rather|or)\b)",
         flags=re.IGNORECASE,
     )
 
@@ -84,8 +86,8 @@ class QueryNormalizer:
         cleaned = re.sub(r"\s+", " ", raw)
         if self.strip_conversational_prefix:
             for rx in self._prefix_regexes:
-                updated = rx.sub("", cleaned)
-                if updated.strip():
+                updated, n_subs = rx.subn("", cleaned)
+                if n_subs and updated.strip():
                     cleaned = updated.strip()
                     break
             for rx in self._trailing_regexes:

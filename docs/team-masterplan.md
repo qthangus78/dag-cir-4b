@@ -69,7 +69,7 @@ flowchart LR
     end
 
     subgraph S1["Stage 1: DAG-CIR Fast Retriever (~0.438B)"]
-        BB["BAAI/bge-vl-large (0.428B, MIT)"]
+        BB["BAAI/BGE-VL-large (0.428B, MIT)"]
         DAG["DAG-CIR Head (0.010B): Multi-Ref Attention + Orthogonal Repulsion"]
         FAISS[("Offline FAISS FlatIP Index")]
     end
@@ -107,7 +107,7 @@ flowchart LR
 
 | Vai trò trong Pipeline | Model / Module | License | Độ chính xác | Số tham số | Tỷ lệ / Trần 4B |
 | :--- | :--- | :---: | :---: | ---: | ---: |
-| **Stage-1 Multimodal Backbone** | `BAAI/bge-vl-large` (`MMRet-CLIP-L`) | MIT | `bfloat16` | `428,000,000` (`0.428B`) | `10.7%` |
+| **Stage-1 Multimodal Backbone** | `BAAI/BGE-VL-large` (`MMRet-CLIP-L`) | MIT | `bfloat16` | `428,000,000` (`0.428B`) | `10.7%` |
 | **Stage-1 Multi-Image Fusion** | `DAG-CIR-MultiRef-Head` | MIT | `float32` | `10,429,952` (`0.010B`) | `0.3%` |
 | **Stage-2 Cross-Modal Reranker** | `Qwen/Qwen3-VL-Reranker-2B` | Apache-2.0 | `bfloat16` | `2,128,000,000` (`2.128B`) | `53.2%` |
 | **TỔNG CỘNG TOÀN PIPELINE** | **Open-Source & Open-Weight** | **MIT / Apache-2.0** | — | **`2,566,429,952` (`2.566B`)** | **`64.2%` (ĐẠT ≤ 4B)** |
@@ -154,7 +154,7 @@ flowchart LR
 
 ## 7. Hướng dẫn Chạy Thử Ngay Codebase Khởi đầu
 
-Codebase đã được thiết kế có **cơ chế tự động chuyển đổi thông minh**: trên máy GPU có cài PyTorch/HuggingFace sẽ tự nạp `BAAI/bge-vl-large` + `Qwen/Qwen3-VL-Reranker-2B`; trên máy cá nhân chưa tải model nặng vẫn chạy kiểm thử End-to-End và mở Web App ngay lập tức bằng bộ trích xuất đặc trưng thị giác nội bộ!
+Codebase đã được thiết kế có **cơ chế tự động chuyển đổi thông minh**: trên máy GPU có cài PyTorch/HuggingFace sẽ tự nạp `BAAI/BGE-VL-large` + `Qwen/Qwen3-VL-Reranker-2B`; trên máy cá nhân chưa tải model nặng vẫn chạy kiểm thử End-to-End và mở Web App ngay lập tức bằng bộ trích xuất đặc trưng thị giác nội bộ!
 
 ```powershell
 # 1. Chạy toàn bộ 7 Unit Tests kiểm chứng luật <=4B, khóa PinPoint, độ đo & format nộp bài

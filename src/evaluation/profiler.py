@@ -54,6 +54,15 @@ class SystemProfiler:
         return info
 
     @staticmethod
+    def _has_psutil() -> bool:
+        try:
+            import psutil  # type: ignore  # noqa: F401
+
+            return True
+        except ImportError:
+            return False
+
+    @staticmethod
     def _current_process_rss_mb() -> float:
         try:
             import psutil  # type: ignore
@@ -66,7 +75,9 @@ class SystemProfiler:
     def start_session(self) -> None:
         self.latencies_ms.clear()
         self.reranked_counts.clear()
-        if not tracemalloc.is_tracing():
+        # tracemalloc hooks every Python allocation and inflates the measured
+        # latency, so it is only a last resort when psutil is unavailable.
+        if not self._has_psutil() and not tracemalloc.is_tracing():
             tracemalloc.start()
         try:
             import torch

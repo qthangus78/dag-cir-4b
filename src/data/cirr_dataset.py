@@ -39,6 +39,8 @@ class CIRRDataset:
         self.corpus: list[CorpusItem] = []
         self.queries: list[CIRQuery] = []
         self.qrels: dict[str, RelevanceJudgment] = {}
+        # query_id -> the single annotated target (official CIRR) used for training.
+        self.target_hard: dict[str, str] = {}
         self._id_to_path: dict[str, str] = {}
         self._load()
         if for_training:
@@ -111,17 +113,24 @@ class CIRRDataset:
             # Ground truth is available on train and val splits
             if "target_hard" in item:
                 target_hard = str(item["target_hard"])
-                positives = {target_hard}
-                for soft_id, score in item.get("target_soft", {}).items():
-                    if float(score) >= 0.5:
-                        positives.add(str(soft_id))
-                # Group members excluding positives and reference act as explicit hard negatives!
+                self.target_hard[query_id] = target_hard
+                # Official CIRR protocol: only `target_hard` counts as the positive.
+                # `target_soft` 0.5 entries are "possibly correct": they are neither
+                # positives (keeps metrics comparable with the literature) nor
+                # hard negatives (would teach the model to push away plausible targets).
+                plausible = {
+                    str(soft_id)
+                    for soft_id, score in item.get("target_soft", {}).items()
+                    if float(score) >= 0.5
+                }
                 hard_negs = {
-                    m for m in members if m not in positives and m != ref_id
+                    m
+                    for m in members
+                    if m != target_hard and m not in plausible and m != ref_id
                 }
                 self.qrels[query_id] = RelevanceJudgment(
                     query_id=query_id,
-                    positive_ids=positives,
+                    positive_ids={target_hard},
                     hard_negative_ids=hard_negs,
                 )
 

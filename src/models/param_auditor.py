@@ -103,6 +103,27 @@ class PipelineComplianceAuditor:
         self.verify_all()
         return entry
 
+    def add_audited_component(self, component: dict[str, Any]) -> ComponentAuditEntry:
+        """Re-adds an entry produced by `to_dict()` in another process (two-phase runs).
+
+        Keeps the original `counted_mode` (e.g. `exact_pytorch` measured where the
+        model was actually loaded) and re-checks license + the 4B cap.
+        """
+        lic = str(component["license"])
+        if lic.strip().lower() not in APPROVED_OPEN_LICENSES:
+            raise ValueError(f"Component '{component['model_name']}' has unverified license '{lic}'.")
+        entry = ComponentAuditEntry(
+            role=str(component["role"]),
+            model_name=str(component["model_name"]),
+            license_name=lic,
+            param_count=int(component["parameters"]),
+            counted_mode=str(component["counted_mode"]),
+            dtype=str(component["dtype"]),
+        )
+        self.entries.append(entry)
+        self.verify_all()
+        return entry
+
     @property
     def total_parameters(self) -> int:
         return sum(e.param_count for e in self.entries)

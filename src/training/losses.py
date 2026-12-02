@@ -1,4 +1,4 @@
-"""Hard-Negative Margin InfoNCE + Reference-Clone Repulsion Loss (PyTorch).
+"""Hard-Negative InfoNCE + Margin + Reference-Clone Repulsion Loss (PyTorch).
 
 Designed specifically to leverage CIRR's `img_set` group members as explicit
 hard negatives during training so the model generalizes zero-shot to PinPoint's
@@ -15,38 +15,62 @@ def compute_hard_negative_cir_loss(
     target_pos: Any,
     ref_agg: Any,
     hard_negs: Any | None = None,
+    hard_neg_mask: Any | None = None,
+    target_ids: Any | None = None,
     temperature: float = 0.05,
     hn_margin: float = 0.12,
     clone_margin: float = 0.10,
     hn_weight: float = 0.5,
     clone_weight: float = 0.25,
 ) -> tuple[Any, dict[str, float]]:
-    """Computes total CIR training loss with in-batch InfoNCE + hard-negative margin.
+    """Computes the CIR training loss.
 
     Args:
-        composed_q: [B, D] L2-normalized composed query embeddings
-        target_pos: [B, D] L2-normalized positive target image embeddings
-        ref_agg:    [B, D] L2-normalized aggregated reference embeddings
-        hard_negs:  Optional [B, H, D] L2-normalized explicit group hard negatives
+        composed_q:    [B, D] L2-normalized composed query embeddings
+        target_pos:    [B, D] L2-normalized positive target image embeddings
+        ref_agg:       [B, D] L2-normalized aggregated reference embeddings
+        hard_negs:     optional [B, H, D] L2-normalized explicit group hard negatives
+        hard_neg_mask: optional [B, H] bool, True for real (non-padded) negatives
+        target_ids:    optional [B] long, image index of each target. Other rows
+                       sharing the same target are masked out of the in-batch
+                       negatives (CIRR reuses targets, so they are false negatives).
     """
     import torch
     import torch.nn.functional as F
 
-    # 1. Symmetric In-Batch InfoNCE Loss
-    logits = torch.matmul(composed_q, target_pos.T) / temperature
-    labels = torch.arange(composed_q.size(0), device=composed_q.device)
-    loss_infonce = F.cross_entropy(logits, labels)
+    batch = composed_q.size(0)
+    device = composed_q.device
 
-    # 2. Explicit Group Hard-Negative Margin Loss:
-    # Enforce cos(q, pos) >= cos(q, neg_h) + hn_margin for every group distractor!
-    pos_sim = (composed_q * target_pos).sum(dim=-1, keepdim=True)  # [B, 1]
-    loss_hn = torch.tensor(0.0, device=composed_q.device)
+    # 1. In-batch InfoNCE (query -> target), hard negatives added to the denominator
+    logits = torch.matmul(composed_q, target_pos.T) / temperature  # [B, B]
+    if target_ids is not None:
+        same_target = target_ids.unsqueeze(0) == target_ids.unsqueeze(1)
+        off_diag = ~torch.eye(batch, dtype=torch.bool, device=device)
+        logits = logits.masked_fill(same_target & off_diag, float("-inf"))
+
+    neg_sims = None
     if hard_negs is not None and hard_negs.numel() > 0:
         neg_sims = torch.bmm(hard_negs, composed_q.unsqueeze(-1)).squeeze(-1)  # [B, H]
-        loss_hn = F.relu(neg_sims - pos_sim + hn_margin).mean()
+        hn_logits = neg_sims / temperature
+        if hard_neg_mask is not None:
+            hn_logits = hn_logits.masked_fill(~hard_neg_mask, float("-inf"))
+        logits = torch.cat([logits, hn_logits], dim=1)
 
-    # 3. Anti-Clone Reference Repulsion Loss:
-    # Enforce cos(q, pos) >= cos(q, ref) + clone_margin so model moves away from ref!
+    labels = torch.arange(batch, device=device)
+    loss_infonce = F.cross_entropy(logits, labels)
+
+    # 2. Explicit group hard-negative margin: cos(q, pos) >= cos(q, neg) + margin
+    pos_sim = (composed_q * target_pos).sum(dim=-1, keepdim=True)  # [B, 1]
+    loss_hn = torch.zeros((), device=device)
+    if neg_sims is not None:
+        violation = F.relu(neg_sims - pos_sim + hn_margin)
+        if hard_neg_mask is not None:
+            mask_f = hard_neg_mask.to(violation.dtype)
+            loss_hn = (violation * mask_f).sum() / mask_f.sum().clamp_min(1.0)
+        else:
+            loss_hn = violation.mean()
+
+    # 3. Anti-clone reference repulsion: cos(q, pos) >= cos(q, ref) + clone_margin
     ref_sim = (composed_q * ref_agg).sum(dim=-1, keepdim=True)
     loss_clone = F.relu(ref_sim - pos_sim + clone_margin).mean()
 

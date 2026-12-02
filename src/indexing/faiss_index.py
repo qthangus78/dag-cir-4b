@@ -29,6 +29,7 @@ class OfflineVectorIndex:
         self.index_type = index_type
         self.prefer_faiss = prefer_faiss
         self.image_ids: list[str] = []
+        self._id_to_row: dict[str, int] = {}
         self.image_paths: dict[str, str] = {}
         self.embeddings: np.ndarray | None = None
         self._faiss_index: Any = None
@@ -68,6 +69,7 @@ class OfflineVectorIndex:
         normed = np.ascontiguousarray(l2_normalize(embeddings), dtype=np.float32)
         self.embed_dim = int(normed.shape[1])
         self.image_ids = [str(x) for x in image_ids]
+        self._id_to_row = {iid: row for row, iid in enumerate(self.image_ids)}
         self.image_paths = {
             str(iid): str(ipath) for iid, ipath in zip(image_ids, image_paths)
         }
@@ -93,11 +95,15 @@ class OfflineVectorIndex:
     def get_embedding_by_id(self, image_id: str) -> np.ndarray | None:
         if self.embeddings is None:
             return None
-        try:
-            idx = self.image_ids.index(image_id)
-            return self.embeddings[idx]
-        except ValueError:
-            return None
+        row = self._id_to_row.get(image_id)
+        return None if row is None else self.embeddings[row]
+
+    def get_embeddings_by_ids(self, image_ids: list[str]) -> np.ndarray:
+        """Stacks the stored vectors of `image_ids` (all must be indexed) -> [N, D]."""
+        if self.embeddings is None:
+            raise RuntimeError("Index is empty.")
+        rows = [self._id_to_row[i] for i in image_ids]
+        return self.embeddings[rows]
 
     def search(
         self, query_vec: np.ndarray, top_k: int = 50, exclude_ids: set[str] | None = None
@@ -174,6 +180,7 @@ class OfflineVectorIndex:
             prefer_faiss=prefer_faiss,
         )
         inst.image_ids = list(meta["image_ids"])
+        inst._id_to_row = {iid: row for row, iid in enumerate(inst.image_ids)}
         inst.image_paths = dict(meta.get("image_paths", {}))
         inst.indexing_stats = dict(meta.get("indexing_stats", {}))
         inst.embeddings = np.load(src / "embeddings.npy").astype(np.float32)
