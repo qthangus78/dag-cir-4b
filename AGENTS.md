@@ -60,6 +60,20 @@ Lệnh train, index, retrieval đầy đủ tham số: `README.md` §3.
 - **Đổi CLI hoặc cách cài đặt** → cập nhật `README.md` (TA tái lập kết quả từ đó, RR-10).
 - **Có câu trả lời cho câu hỏi mở** (`docs/requirements.md` §11) → ghi vào bảng đó.
 
+## Quy trình cho Codex
+
+Đọc rule tương ứng trong `.agents/rules/` trước khi sửa hoặc review phần liên quan.
+
+| Phạm vi | Rule |
+| --- | --- |
+| `src/training/`, `src/data/`, script train hoặc chọn tham số | [Train và dữ liệu](.agents/rules/training-data.md) |
+| `src/models/`, `src/pipeline/`, `configs/`, `requirements.txt`, script build index | [Model và ngân sách](.agents/rules/models-and-budget.md) |
+| `src/evaluation/`, `tests/`, script đo metric hoặc profiling | [Đánh giá và profiling](.agents/rules/evaluation.md) |
+| `src/submission/`, `scripts/run_retrieval.py`, `scripts/check_retrieval_export.py` | [Inference và submission](.agents/rules/submission.md) |
+
+- Sau mỗi lần chạy thí nghiệm, dùng [`$log-experiment`](.agents/skills/log-experiment/SKILL.md) để lưu kết quả. Khi được yêu cầu chuẩn bị nộp hoặc ghi nhận lần nộp Codabench, dùng [`$prepare-submission`](.agents/skills/prepare-submission/SKILL.md).
+- Giao cho subagent `compliance-auditor` rà luật trước khi bàn giao thay đổi trong `src/models/`, `src/training/`, `src/data/`, `src/pipeline/`, `src/submission/`, `configs/` hoặc `scripts/`. Nếu phiên hiện tại thiếu công cụ subagent, áp dụng [cùng checklist](.agents/agents/compliance-auditor.md) trực tiếp.
+
 ## Lưu ý dễ sai
 
 - **Model dự phòng (fallback):** khi thiếu `torch` hoặc weights, `AutonomousCIRPipeline` có thể chạy bằng `lightweight_local`.
