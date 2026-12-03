@@ -1,7 +1,7 @@
 {
   "embed_dim": 768,
   "index_type": "FlatIP",
-  "backend_used": "numpy_exact_ip",
+  "backend_used": "faiss_FlatIP",
   "image_ids": [
     "img_white_plain",
     "img_white_vblack_1",
@@ -53,13 +53,13 @@
   "indexing_stats": {
     "num_gallery_images": 22,
     "embed_dim": 768,
-    "backend": "numpy_exact_ip",
-    "feature_extraction_sec": 0.0813,
-    "index_construction_sec": 0.0005,
-    "total_offline_indexing_sec": 0.0818,
-    "images_per_sec": 268.94,
+    "backend": "faiss_FlatIP",
+    "feature_extraction_sec": 3.8562,
+    "index_construction_sec": 0.4844,
+    "total_offline_indexing_sec": 4.3406,
+    "images_per_sec": 5.07,
     "embedding_memory_mb": 0.064,
-    "backbone_model": "lightweight_local",
-    "backbone_is_fallback": true
+    "backbone_model": "BAAI/BGE-VL-large",
+    "backbone_is_fallback": false
   }
 }
