@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CIR Explorer · ComposeSearch</title>
+  <link rel="stylesheet" href="/explorer-assets/style.css">
+  <script src="/explorer-assets/explorer.js" defer></script>
+</head>
+<body>
+  <aside class="rail">
+    <a class="brand" href="/explorer"><span class="brand-icon" aria-hidden="true">◫</span><span>ComposeSearch<small>CS419 · CIR Explorer</small></span></a>
+    <nav aria-label="Dataset" class="dataset-nav">
+      <h2>Dataset</h2>
+      <div id="datasets"></div>
+    </nav>
+    <div class="eval-box">
+      <strong>PinPoint</strong>
+      <span id="pinpoint-status">Dành cho đánh giá cuối</span>
+    </div>
+    <a class="legacy" href="/">Thử truy vấn tự tạo <span aria-hidden="true">↗</span></a>
+  </aside>
+
+  <main id="workspace">
+    <header class="page-header">
+      <div>
+        <h1 id="dataset-title">CIR Explorer</h1>
+        <p id="dataset-description">Đang đọc dataset…</p>
+      </div>
+      <div class="mode" id="workspace-mode">Local workspace</div>
+    </header>
+
+    <section class="metrics" aria-label="Tổng quan dataset">
+      <div><span>Ảnh trong gallery</span><strong id="image-count">—</strong></div>
+      <div><span>Truy vấn</span><strong id="query-count">—</strong></div>
+      <div><span>Truy vấn có nhãn</span><strong id="label-count">—</strong></div>
+    </section>
+
+    <nav class="view-tabs" aria-label="Chế độ xem">
+      <button type="button" data-view="queries" aria-pressed="true">Truy vấn &amp; kết quả</button>
+      <button type="button" data-view="gallery" aria-pressed="false">Gallery gốc</button>
+    </nav>
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <div id="query-view" class="workbench">
+      <section class="panel query-sidebar" aria-label="Danh sách truy vấn">
+        <div class="panel-heading"><h2>Truy vấn</h2><span id="query-total" class="muted"></span></div>
+        <label class="field"><span>Tìm theo ID hoặc nội dung</span><input id="query-search" type="search" maxlength="200" placeholder="Tìm truy vấn…"></label>
+        <label class="field"><span>Kịch bản</span>
+          <select id="scenario">
+            <option value="all">Tất cả</option>
+            <option value="single">Một ảnh tham chiếu</option>
+            <option value="multi">Nhiều ảnh tham chiếu</option>
+            <option value="negation">Phủ định hoặc thay thế</option>
+            <option value="paraphrase">Câu diễn đạt lại</option>
+          </select>
+        </label>
+        <label class="field"><span>Lần chạy</span><select id="run"></select></label>
+        <label class="check" id="coverage-label" hidden><input id="covered" type="checkbox" checked> Chỉ query có kết quả đã lưu</label>
+        <div class="query-filters">
+          <label class="field"><span>Top K</span>
+            <select id="rank-limit">
+              <option value="1">Top 1</option><option value="5">Top 5</option>
+              <option value="8" selected>Top 8</option><option value="10">Top 10</option>
+              <option value="15">Top 15</option><option value="25">Top 25</option><option value="50">Top 50</option>
+            </select>
+          </label>
+          <label class="field"><span>Kết quả cuối</span>
+            <select id="query-outcome">
+              <option value="all">Tất cả</option><option value="hit">Có ảnh đúng</option><option value="miss">Bỏ sót ảnh đúng</option>
+            </select>
+          </label>
+        </div>
+        <div class="query-list" id="query-list" aria-label="Kết quả tìm truy vấn"></div>
+        <div id="query-pages" class="pager"></div>
+      </section>
+      <div class="inspection">
+        <section id="query-details" class="panel query-detail" aria-label="Chi tiết truy vấn" aria-live="polite"></section>
+        <section id="ranking" class="panel ranking" aria-label="Theo dõi thứ hạng" hidden>
+          <div class="panel-heading ranking-heading">
+            <div><h2>Theo dõi thứ hạng</h2><p id="trace-summary" class="muted"></p></div>
+            <div class="ranking-controls">
+              <label class="field compact"><span>Lọc kết quả</span>
+                <select id="rank-filter"><option value="all">Tất cả</option><option value="positive">Chỉ ảnh đúng</option><option value="negative">Chỉ ảnh âm khó</option><option value="changed">Chỉ đổi hạng</option></select>
+              </label>
+            </div>
+          </div>
+          <div id="query-outcomes" class="outcomes" aria-label="Ảnh đúng theo từng tầng"></div>
+          <div class="stages" id="stages" aria-label="Tầng truy hồi">
+            <button type="button" data-stage="compare" aria-pressed="true">So sánh</button>
+            <button type="button" data-stage="stage1" aria-pressed="false">Stage 1</button>
+            <button type="button" data-stage="rerank" aria-pressed="false">Stage 2</button>
+            <button type="button" data-stage="final" aria-pressed="false">Kết quả cuối</button>
+          </div>
+          <p id="trace-note" class="trace-note" hidden></p>
+          <div id="rank-results"></div>
+          <details id="trace-source" class="trace-source" hidden>
+            <summary>Nguồn kết quả</summary>
+            <dl id="trace-files"></dl>
+          </details>
+        </section>
+      </div>
+    </div>
+
+    <section id="gallery-view" class="panel gallery-panel" hidden aria-label="Gallery gốc">
+      <div class="panel-heading">
+        <div><h2>Gallery gốc</h2><p id="gallery-total" class="muted"></p></div>
+        <label class="field compact"><span>Tìm theo ID hoặc tên ảnh</span><input id="gallery-search" type="search" maxlength="200" placeholder="Tìm ảnh…"></label>
+      </div>
+      <div id="gallery-grid" class="gallery-grid"></div>
+      <div id="gallery-pages" class="pager"></div>
+    </section>
+  </main>
+
+  <dialog id="image-dialog">
+    <div class="dialog-head"><strong id="image-dialog-title"></strong><button type="button" id="image-close" aria-label="Đóng ảnh">×</button></div>
+    <img id="image-preview" alt="">
+  </dialog>
+</body>
+</html>

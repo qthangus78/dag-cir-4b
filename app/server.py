@@ -7,14 +7,17 @@ Launch locally:
 from __future__ import annotations
 
 import base64
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 import sys
 import tempfile
+from threading import Lock
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from PIL import Image
 
@@ -26,27 +29,49 @@ from scripts.run_demo_check import generate_demo_dataset
 from src.data.pinpoint_dataset import PinPointEvalDataset
 from src.data.schemas import CIRQuery
 from src.pipeline.cir_pipeline import AutonomousCIRPipeline
+from app.explorer import router as explorer_router
 
 app = FastAPI(
     title="ComposeSearch Studio — DAG-CIR-4B",
     description="CS419 Bonus (+20%) Interactive Multi-Image Composed Retrieval MVP",
     version="1.0.0",
 )
+app.include_router(explorer_router)
+app.mount("/explorer-assets", StaticFiles(directory=ROOT / "app" / "explorer_assets"))
 
 _STATE: dict[str, Any] = {}
+_ENGINE_LOCK = Lock()
+
+
+@lru_cache(maxsize=1)
+def _get_demo_dataset() -> PinPointEvalDataset:
+    demo_dir = ROOT / "data" / "demo_benchmark"
+    if not (demo_dir / "corpus.json").exists():
+        generate_demo_dataset(demo_dir)
+    return PinPointEvalDataset(demo_dir, for_training=False)
 
 
 def _get_engine() -> tuple[AutonomousCIRPipeline, PinPointEvalDataset]:
-    if "pipeline" not in _STATE:
-        demo_dir = ROOT / "data" / "demo_benchmark"
-        if not (demo_dir / "corpus.json").exists():
-            generate_demo_dataset(demo_dir)
-        ds = PinPointEvalDataset(demo_dir, for_training=False)
-        pipeline = AutonomousCIRPipeline(ROOT / "configs" / "default_4b_pipeline.yaml")
-        pipeline.build_gallery_index(ds.corpus)
-        _STATE["pipeline"] = pipeline
-        _STATE["dataset"] = ds
-    return _STATE["pipeline"], _STATE["dataset"]
+    with _ENGINE_LOCK:
+        ds = _get_demo_dataset()
+        if "pipeline" not in _STATE:
+            pipeline = AutonomousCIRPipeline(ROOT / "configs" / "default_4b_pipeline.yaml")
+            pipeline.build_gallery_index(ds.corpus)
+            _STATE["pipeline"] = pipeline
+        return _STATE["pipeline"], ds
+
+
+def _model_status(pipeline: AutonomousCIRPipeline | None) -> dict[str, Any]:
+    if pipeline is None:
+        return {"audit": None, "model_mode": None, "indexing_stats": {}}
+    return {
+        "audit": pipeline.auditor.to_dict(),
+        "model_mode": {
+            "fallback_mode": bool(pipeline.fallback_components),
+            "fallback_components": list(pipeline.fallback_components),
+        },
+        "indexing_stats": pipeline.index.indexing_stats,
+    }
 
 
 class SearchRequest(BaseModel):
@@ -57,8 +82,8 @@ class SearchRequest(BaseModel):
 
 
 @app.get("/api/gallery")
-def api_gallery() -> dict[str, Any]:
-    pipeline, ds = _get_engine()
+def api_gallery(include_model: bool = True) -> dict[str, Any]:
+    pipeline, ds = _get_engine() if include_model else (_STATE.get("pipeline"), _get_demo_dataset())
     items = [
         {
             "image_id": c.image_id,
@@ -70,31 +95,25 @@ def api_gallery() -> dict[str, Any]:
     ]
     return {
         "gallery": items,
-        "audit": pipeline.auditor.to_dict(),
-        "model_mode": {
-            "fallback_mode": bool(pipeline.fallback_components),
-            "fallback_components": list(pipeline.fallback_components),
-        },
-        "indexing_stats": pipeline.index.indexing_stats,
+        **_model_status(pipeline),
     }
 
 
 @app.get("/api/image/{image_id}")
 def api_image(image_id: str) -> FileResponse:
-    pipeline, _ = _get_engine()
-    img_path = pipeline.index.image_paths.get(image_id)
-    if not img_path or not Path(img_path).exists():
+    item = next((item for item in _get_demo_dataset().corpus if item.image_id == image_id), None)
+    if item is None or not Path(item.image_path).is_file():
         raise HTTPException(status_code=404, detail=f"Image '{image_id}' not found.")
-    return FileResponse(img_path)
+    return FileResponse(item.image_path)
 
 
 @app.post("/api/search")
 def api_search(req: SearchRequest) -> dict[str, Any]:
-    pipeline, ds = _get_engine()
     if not req.reference_ids and not req.uploaded_data_urls:
         raise HTTPException(
             status_code=400, detail="Select or upload at least one reference image."
         )
+    pipeline, ds = _get_engine()
 
     ref_ids: list[str] = []
     ref_paths: list[str] = []
@@ -155,6 +174,7 @@ def api_search(req: SearchRequest) -> dict[str, Any]:
                 "latency_ms": pred.latency_ms,
             },
             "results": results,
+            **_model_status(pipeline),
         }
     finally:
         for tf in temp_files:
@@ -198,6 +218,7 @@ def index_page() -> str:
     .preset-btn { background: #1e293b; border: 1px solid var(--border); color: #cbd5e1; font-size: 11px; padding: 5px 9px; border-radius: 8px; cursor: pointer; }
     .preset-btn:hover { border-color: var(--accent2); color: white; }
     .btn { width: 100%; background: linear-gradient(135deg, var(--accent), #0ea5e9); border: none; color: white; font-weight: 700; padding: 12px; border-radius: 10px; cursor: pointer; font-size: 14px; }
+    button:disabled { opacity: .55; cursor: default; }
     .diag-bar { display: flex; flex-wrap: wrap; gap: 10px; background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 12px; color: #cbd5e1; }
     .results-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 14px; }
     .res-card { background: #0f172a; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
@@ -215,7 +236,7 @@ def index_page() -> str:
       <h1 style="font-size:22px;">ComposeSearch Studio <span style="color:var(--accent2);font-size:15px;">DAG-CIR-4B</span></h1>
       <p style="color:var(--muted);font-size:13px;">Multi-Image Composed Retrieval &amp; Iterative Refinement MVP (CS419 Bonus +20%)</p>
     </div>
-    <div id="auditBadge" class="badge">Checking &le; 4B Budget...</div>
+    <div><a href="/explorer" style="color:#67e8f9;margin-right:12px;">Dataset Explorer</a><span id="auditBadge" class="badge">Loading gallery…</span></div>
   </div>
 
   <div class="grid">
@@ -233,12 +254,12 @@ def index_page() -> str:
         <button class="preset-btn" onclick="applyPreset(['img_blue_hwhite'], 'Find me this blue item without stripes, make it solid plain blue')">Negation: Remove Stripes</button>
         <button class="preset-btn" onclick="applyPreset(['img_red_plain','img_white_vblack_1'], 'Combine the red color with white vertical stripes')">Multi-Image Fusion (2 Refs)</button>
       </div>
-      <button class="btn" onclick="runSearch()">Retrieve Ranked Candidates</button>
+      <button id="retrieveBtn" class="btn" onclick="runSearch()" disabled>Retrieve Ranked Candidates</button>
     </div>
 
     <div class="card">
       <h2>Ranked Candidates &amp; Stage-1 / Stage-2 Diagnostics</h2>
-      <div id="diagBar" class="diag-bar">Select reference image(s) and click Retrieve.</div>
+      <div id="diagBar" class="diag-bar" role="status">Loading demo images…</div>
       <div id="resultsGrid" class="results-grid"></div>
     </div>
   </div>
@@ -246,6 +267,8 @@ def index_page() -> str:
   <script>
     let selectedIds = new Set(['img_white_plain']);
     let uploadedUrls = [];
+    let galleryReady = false;
+    let searching = false;
 
     document.getElementById('fileInput').addEventListener('change', async (e) => {
       uploadedUrls = [];
@@ -264,16 +287,47 @@ def index_page() -> str:
       return String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
 
-    async function init() {
-      const res = await fetch('/api/gallery');
-      const data = await res.json();
+    function renderAudit(data) {
+      const badge = document.getElementById('auditBadge');
+      if (!data.model_mode) {
+        badge.textContent = 'Model loads on first search';
+        return;
+      }
       const a = data.audit;
-      document.getElementById('auditBadge').textContent = data.model_mode.fallback_mode
-        ? `FALLBACK MODE (local stand-in models, not the reported system)`
-        : `Open-Weight: ${a.total_billions}B / 4.0B (${a.utilization_pct}%)`;
+      badge.textContent = data.model_mode.fallback_mode
+        ? 'Fallback mode · Demo only'
+        : 'Open-Weight: ' + a.total_billions + 'B / 4.0B (' + a.utilization_pct + '%)';
+    }
+
+    function updateButtons() {
+      document.getElementById('retrieveBtn').disabled = !galleryReady || searching;
+      document.querySelectorAll('.preset-btn').forEach(button => {
+        button.disabled = !galleryReady || searching;
+      });
+    }
+
+    async function init() {
+      updateButtons();
+      try {
+        const res = await fetch('/api/gallery?include_model=false');
+        if (!res.ok) throw new Error('Gallery request failed (' + res.status + ').');
+        const data = await res.json();
+        renderAudit(data);
+        renderGallery(data.gallery);
+        galleryReady = true;
+        document.getElementById('diagBar').textContent = 'Choose reference images and click Retrieve. The first search loads the models.';
+      } catch (error) {
+        document.getElementById('auditBadge').textContent = 'Gallery unavailable';
+        document.getElementById('diagBar').textContent = error.message + ' Refresh the page to try again.';
+      } finally {
+        updateButtons();
+      }
+    }
+
+    function renderGallery(gallery) {
       const box = document.getElementById('galleryPick');
       box.innerHTML = '';
-      for (const item of data.gallery) {
+      for (const item of gallery) {
         const div = document.createElement('div');
         div.className = 'thumb' + (selectedIds.has(item.image_id) ? ' selected' : '');
         div.dataset.id = item.image_id;
@@ -285,7 +339,6 @@ def index_page() -> str:
         };
         box.appendChild(div);
       }
-      runSearch();
     }
 
     function renderSelection() {
@@ -310,18 +363,41 @@ def index_page() -> str:
     }
 
     async function runSearch() {
-      const res = await fetch('/api/search', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          reference_ids: Array.from(selectedIds),
-          uploaded_data_urls: uploadedUrls,
-          modification_text: document.getElementById('modText').value,
-          top_k: 8
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) { alert(data.detail || 'Error'); return; }
+      if (!galleryReady || searching) return;
+      const diagnostics = document.getElementById('diagBar');
+      if (!selectedIds.size && !uploadedUrls.length) {
+        diagnostics.textContent = 'Select or upload at least one reference image.';
+        return;
+      }
+      searching = true;
+      updateButtons();
+      diagnostics.textContent = 'Searching gallery… The first search also loads model weights.';
+      try {
+        const res = await fetch('/api/search', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            reference_ids: Array.from(selectedIds),
+            uploaded_data_urls: uploadedUrls,
+            modification_text: document.getElementById('modText').value,
+            top_k: 8
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(typeof data.detail === 'string' ? data.detail : 'Search failed (' + res.status + ').');
+        }
+        renderAudit(data);
+        renderResults(data);
+      } catch (error) {
+        diagnostics.textContent = error.message;
+      } finally {
+        searching = false;
+        updateButtons();
+      }
+    }
+
+    function renderResults(data) {
       const d = data.query_diagnostics;
       document.getElementById('diagBar').innerHTML =
         `<span><b>Canonical:</b> "${esc(d.canonical_text)}"</span>` +

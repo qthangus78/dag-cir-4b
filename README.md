@@ -83,6 +83,59 @@ python scripts/run_demo_check.py
 > **Strict mode.** `build_index.py` and `run_retrieval.py` refuse to run unless the real models (and the DAG-CIR checkpoint) load, so every submission comes from the method in the report. `--allow-fallback` is for CPU debugging only: the output is flagged `model_mode.valid_for_submission: false` and the ZIP is renamed `*.FALLBACK_DO_NOT_SUBMIT.zip`.
 >
 > **PinPoint anti-leakage.** Right after downloading PinPoint, register it as evaluation-only once: `python -m src.data.pinpoint_dataset data/pinpoint`. Training then refuses that folder even after it is renamed or copied, and refuses any training corpus whose image IDs overlap it.
+
+### Dataset and retrieval explorer
+
+Run `python -m uvicorn app.server:app --host 127.0.0.1 --port 8000` and open
+[CIR Explorer](http://127.0.0.1:8000/explorer). Browse the synthetic demo or the
+local CIRR train, val, and test1 splits. The demo executes with lightweight CPU
+models. On CIRR, select a saved run to compare the Stage 1 pool, Stage 2 scores
+used by the gate, and the final ranking. The query list can filter by final
+Hit@K or Miss@K using the dataset's positive labels. Query details also show
+the first positive rank in Stage 1 and in the final results. If a ranking is
+shorter than the selected K, the badge shows the available depth. The run
+source panel shows its configuration, scope, results, and diagnostics.
+Missing trace files leave the saved final ranking available. The custom-query
+studio at the home page loads its model on the first retrieval request.
+
+PinPoint is reserved for final evaluation and its queries and labels are
+outside the explorer.
+
+To browse another dataset, add it to the untracked
+`data/explorer_datasets.local.json` and restart Uvicorn.
+
+```json
+{
+  "datasets": [
+    {
+      "id": "my-dev",
+      "label": "My dev dataset",
+      "root": "data/my-dev",
+      "split": "val",
+      "runs": [
+        {
+          "id": "my-dev-p1",
+          "label": "P1",
+          "output": "outputs/my-dev-p1",
+          "work": "artifacts/my-dev-work"
+        }
+      ]
+    }
+  ]
+}
+```
+
+- The dataset can use the official CIRR directory layout or the unified
+  `corpus.json` and `queries.json` schema shown in `data/demo_benchmark/`.
+  Gallery image paths are relative to the dataset root. Optional
+  `positive_ids` and `hard_negative_ids` enable the relevance labels.
+- Omit `runs` when you only want to browse images and queries. An optional run
+  reads `results.jsonl` from its `output` directory. To inspect both stages,
+  include `pipeline_diagnostics.json`, the matching `stage1.jsonl` and
+  `rerank_scores.*.jsonl` in the declared `work` directory, and keep the
+  original YAML under `configs/`.
+- Extra datasets use saved results. Use the benchmark CLI to generate them.
+  Evaluation-only datasets remain outside the explorer.
 >
 > **Traceability.** Every `pipeline_diagnostics.json` (and `stage1_meta.json` in two-phase runs) records `run_config`: the config path and its sha256 taken at the start of the run, the dataset/split, data and index dirs, `top_k`, `allow_fallback`, and the git commit with a dirty flag. Submit only outputs produced from a clean commit.
 
