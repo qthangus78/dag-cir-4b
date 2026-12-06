@@ -19,7 +19,8 @@ Official repository for **CS419 — Introduction to Information Retrieval (Fall 
 ├── .claude/                            # Claude Code: settings, path-scoped rules, subagents, skills
 ├── docs/
 │   ├── requirements.md                 # Requirement spec with IDs, open questions, traceability
-│   ├── team-masterplan.md              # Strategy, architecture, roles, timeline
+│   ├── team-masterplan.md              # Architecture, parameter budget, ablation ideas
+│   ├── three-week-execution-plan.md    # Assignments, experiment plan, milestones
 │   ├── decisions/                      # Architecture Decision Records (ADR)
 │   ├── experiments/                    # One record per experiment / ablation run
 │   ├── submissions/log.md              # Codabench submission log

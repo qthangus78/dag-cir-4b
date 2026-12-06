@@ -6,7 +6,7 @@ Tri thức dự án cho cả người và coding agent. Hướng dẫn cho agent
 | :--- | :--- | :--- |
 | [onboarding.md](onboarding.md) | Hướng dẫn đọc hiểu cho thành viên mới: lộ trình đọc, luồng xử lý một truy vấn, bản đồ code, trạng thái thật so với kế hoạch, việc cần làm, kiến thức cần học | Trạng thái dự án hoặc kiến trúc thay đổi đáng kể |
 | [requirements.md](requirements.md) | Đặc tả yêu cầu từ PDF của môn, có mã (FR/DR/CR/EV/SR/RR), câu hỏi mở và ma trận truy vết | TA trả lời câu hỏi, hoặc môn học thông báo thay đổi |
-| [team-masterplan.md](team-masterplan.md) | Chiến lược, kiến trúc `DAG-CIR-4B`, ngân sách tham số, phân công, kế hoạch theo tuần | Kiến trúc hoặc kế hoạch thay đổi |
+| [team-masterplan.md](team-masterplan.md) | Kiến trúc `DAG-CIR-4B`, ngân sách tham số và ý tưởng đối chứng | Kiến trúc hoặc ngân sách tham số thay đổi |
 | [three-week-execution-plan.md](three-week-execution-plan.md) | Phân công 5 người, kế hoạch thực nghiệm, kiểm chứng và các mốc nộp | Phân công hoặc mốc thực hiện thay đổi |
 | [decisions/](decisions/) | Architecture Decision Record (ADR): mỗi quyết định quan trọng một file | Thêm, đổi hay thay kích thước model; diễn giải lại một luật |
 | [research/](research/) | Rà soát tài liệu, paper, repo SOTA và đề xuất áp dụng (chưa phải quyết định) | Sau mỗi đợt research. Đề xuất được chọn thì chuyển thành ADR |

@@ -9,7 +9,7 @@ Tổng quan cho người đọc: `README.md`. Yêu cầu đầy đủ kèm mã y
 Input: 1..N ảnh tham chiếu + một câu mô tả thay đổi. Output: K ID ảnh (1 ≤ K ≤ 50), xếp giảm dần theo độ liên quan.
 Train và public test trên **CIRR**. Điểm chung cuộc chấm trên private test **PinPoint** (ẩn) qua Codabench.
 Hệ thống `DAG-CIR-4B`: backbone open-weight + DAG-CIR head tự train (stage 1, FAISS) → VLM reranker có cổng bất định (stage 2) → trộn điểm.
-Lý do thiết kế và phân công: `docs/team-masterplan.md`.
+Xem kiến trúc, lý do thiết kế và ngân sách tham số trong `docs/team-masterplan.md`. Xem phân công, lịch thí nghiệm và mốc nộp trong `docs/three-week-execution-plan.md`.
 
 ## Luật thi: tuyệt đối không vi phạm
 

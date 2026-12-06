@@ -1,21 +1,12 @@
-# KẾ HOẠCH CHIẾN LƯỢC & KIẾN TRÚC ĐỒ ÁN CUỐI KỲ CS419
-## Chủ đề: Composed Image Retrieval (CIR) — Hệ thống `DAG-CIR-4B`
+# Thiết kế và định hướng đồ án CS419 — `DAG-CIR-4B`
 
-> **Tài liệu nội bộ dành cho toàn nhóm** — Tổng hợp đầy đủ yêu cầu đề bài, các luật cấm dễ mất điểm oan, phân tích "bẫy" của tập Private Test **PinPoint**, kiến trúc vô địch dưới ngưỡng `4B` tham số, phân công công việc và hướng dẫn chạy bộ khung code đã dựng sẵn.
+Tài liệu ghi lý do thiết kế hệ thống Composed Image Retrieval (CIR), ngân sách tham số và các hướng đối chứng cho báo cáo. Xem [kế hoạch ba tuần](three-week-execution-plan.md) để theo dõi công việc và [nhật ký thí nghiệm](experiments/README.md) để tra số đo.
 
 ---
 
-## 1. Mốc thời gian quan trọng (Timeline)
+## 1. Mốc thời gian
 
-> [!IMPORTANT]
-> **HÔM NAY (18/11/2026)** là hạn đăng ký Nhóm trưởng (*Team Captain Registration*)! Nhóm chỉ được dùng **duy nhất 1 tài khoản Codabench của nhóm trưởng** trong suốt cuộc thi.
-
-| Mốc thời gian | Sự kiện / Hạn nộp | Việc nhóm cần chốt |
-| :---: | :--- | :--- |
-| **18/11/2026** | **Đăng ký Team Captain** | Chốt danh sách nhóm & tài khoản nhóm trưởng |
-| **23/11/2026** | **Mở server Codabench** | Nộp thử pipeline `DAG-CIR-4B` lấy điểm baseline đầu tiên |
-| **23/12/2026** | **Hạn chót nộp kết quả trên Codabench** | Chốt model mạnh nhất (kèm log latency & VRAM) |
-| **31/12/2026** | **Hạn chót nộp Báo cáo kỹ thuật & Source Code** | Hoàn thiện Report, `README.md` tái lập kết quả & Video Demo (+20% Bonus) |
+Theo dõi lịch chạy, mốc khóa cấu hình và ngày nộp trong [kế hoạch ba tuần §5](three-week-execution-plan.md#5-timeline-và-mốc-ra-quyết-định). Các hạn chính thức nằm trong [yêu cầu môn học §10](requirements.md#10-liêm-chính-học-thuật--mốc-thời-gian).
 
 ---
 
@@ -36,26 +27,15 @@
 
 ---
 
-## 3. Các Luật Cấm "Tử Hình" (Tuyệt đối không vi phạm)
+## 3. Ràng buộc của bài thi
 
-| Quy định bắt buộc | Chi tiết & Hậu quả nếu vi phạm | Giải pháp bảo vệ đã tích hợp trong Codebase |
-| :--- | :--- | :--- |
-| **1. Cấm đụng vào PinPoint khi Train** | **TUYỆT ĐỐI KHÔNG** dùng PinPoint để train/fine-tune. Dữ liệu ngoài (External data) được phép dùng nếu public, có license học thuật hợp lệ và khai báo trong Report. | Đã khóa cứng bằng `DatasetSplitGuard`: truyền nhầm đường dẫn PinPoint vào script train sẽ báo lỗi dừng ngay lập tức. |
-| **2. Tổng tham số `≤ 4 Tỷ (4B)`** | Tổng số tham số của **tất cả** mô hình neural trong pipeline cộng lại `≤ 4,000,000,000`. | Đã có `PipelineComplianceAuditor` tự động đếm tham số từng module và chặn chạy nếu vượt `4.000B`. |
-| **3. Cấm gọi API AI đóng** | Chỉ dùng mô hình **open-source & open-weight** có license chuẩn (MIT, Apache-2.0...). Cấm GPT, Gemini, Claude API... | Bộ kiểm toán quét `sys.modules` chặn toàn bộ SDK đóng (`openai`, `anthropic`, `google.generativeai`...). |
-| **4. Tự động 100% (*Autonomous*)** | Cấm chỉnh tay kết quả hoặc sửa prompt thủ công cho từng câu truy vấn khi chạy inference. | Toàn bộ luồng từ đọc câu hỏi đến xuất `codabench_submission.zip` chạy tự động bằng 1 lệnh CLI. |
-
-> [!WARNING]
-> **Phát hiện cực kỳ quan trọng về "Bẫy 4B Tham Số":**
-> * Trong bảng Baseline của đề (Trang 4), model mạnh nhất `MMRet-MLLM-S1` (`BAAI/bge-vl-MLLM-S1`) nặng **7.57B** tham số $\rightarrow$ **BỊ CẤM!**
-> * Reranker gốc của bài báo PinPoint dùng `Qwen2.5-VL-7B` (**7.6B**) $\rightarrow$ **BỊ CẤM!**
-> * Ngay cả khi ghép ngây thơ 2 model mang tên "2B" là `Qwen3-VL-Embedding-2B` (`2.128B`) + `Qwen3-VL-Reranker-2B` (`2.128B`), tổng thực tế là **`4.256B > 4.000B`** $\rightarrow$ **VẪN VƯỢT TRẦN & PHẠM QUY!**
+PinPoint chỉ dùng để đánh giá (DR-02). Pipeline cuối dùng mô hình open-source và open-weight, có tổng tham số neural tối đa 4B và chạy inference tự động (CR-01 đến CR-05). Xem chi tiết tại [yêu cầu dữ liệu §3](requirements.md#3-yêu-cầu-dữ-liệu-data-requirements) và [ràng buộc hệ thống §4](requirements.md#4-ràng-buộc-hệ-thống-constraint-requirements).
 
 ---
 
-## 4. Kiến trúc Chủ lực của Nhóm: `DAG-CIR-4B` (`2.566B / 4.000B`)
+## 4. Kiến trúc và ngân sách tham số
 
-Để vừa **hợp lệ tuyệt đối (`64.2%` trần 4B)**, vừa **chạy nhanh (Latency thấp)**, vừa có **đóng góp khoa học mới (ăn 40% điểm Report)**, hệ thống của nhóm được thiết kế theo kiến trúc **2 tầng thông minh**:
+Thiết kế dùng BGE-VL và FAISS để lấy tập ứng viên, sau đó dùng Qwen để chấm lại và trộn điểm. DAG head nằm trong thiết kế và được bật trong [`default_4b_pipeline.yaml`](../configs/default_4b_pipeline.yaml). Chế độ nghiêm ngặt của cấu hình này yêu cầu checkpoint đã train. Các lượt P0/P1 được ghi trong [onboarding](onboarding.md#63-những-chỗ-tài-liệu-hoặc-config-lệch-với-thực-tế) chạy với DAG head tắt.
 
 ```mermaid
 flowchart LR
@@ -70,7 +50,7 @@ flowchart LR
 
     subgraph S1["Stage 1: DAG-CIR Fast Retriever (~0.438B)"]
         BB["BAAI/BGE-VL-large (0.428B, MIT)"]
-        DAG["DAG-CIR Head (0.010B): Multi-Ref Attention + Orthogonal Repulsion"]
+        DAG["Optional DAG-CIR Head (0.010B): Multi-Ref Attention + Orthogonal Repulsion"]
         FAISS[("Offline FAISS FlatIP Index")]
     end
 
@@ -83,40 +63,46 @@ flowchart LR
     end
 
     subgraph S3["Stage 3: Calibrated Score Fusion"]
-        FUS["Log-Linear Fusion + Reference-Clone Penalty -> Top-50 IDs"]
+        FUS["Linear Score Fusion + Reference-Clone Penalty -> Ranked IDs"]
     end
 
     TXT --> NORM
     IMG --> BB
     NORM --> BB
-    BB --> DAG
+    BB -- "Head enabled" --> DAG
     DAG --> FAISS
-    FAISS --> Gate
+    BB -- "Head disabled" --> FAISS
+    FAISS --> GATE
+    FAISS -- "Stage 1 scores" --> FUS
     GATE -- "Confident: Top-15" --> VLM
     GATE -- "Ambiguous / Multi-Img / Negation: Top-50" --> VLM
     VLM --> FUS
 ```
 
-### 4 Đóng góp Kỹ thuật Độc quyền (*Originality* cho Báo cáo 40%)
-1. **Multi-Reference Text-Conditioned Attention (`DAG-CIR Head`):** Thay vì lấy trung bình cộng làm mờ đặc trưng khi gặp truy vấn nhiều ảnh (`13.4%` PinPoint), vector văn bản đóng vai trò *Query* để tính trọng số chú ý (*Attention*) lên từng ảnh tham chiếu.
-2. **Orthogonal Reference Repulsion & Hard-Negative Margin Loss:** Loại bỏ thành phần dư của ảnh gốc vuông góc với hướng sửa đổi văn bản, đồng thời huấn luyện trên các cụm 6 ảnh gây nhiễu (`img_set.members`) của CIRR để kháng lại `32.8` *hard negatives/query* của PinPoint.
-3. **Uncertainty-Gated Adaptive Reranking:** Dựa vào khoảng cách điểm `Top-1 - Top-5`, Entropy của phân phối điểm Tầng 1 và cờ phủ định/đa ảnh để tự động quyết định chỉ chấm lại `Top-15` (câu dễ) hay `Top-50` (câu khó) bằng `Qwen/Qwen3-VL-Reranker-2B`. Giúp **giảm ~55% độ trễ trung bình (*Query Latency*)** mà vẫn bảo toàn `mAP@10`!
-4. **Calibrated Fusion & Reference-Clone Suppression:** Kết hợp xác suất khớp tinh vi $P(\text{"yes"} \mid Q, C_i)$ của Reranker với điểm Tầng 1 đã chuẩn hóa, kèm bộ phạt trực tiếp các ảnh giống hệt ảnh tham chiếu (`cos > 0.965`) khi câu lệnh yêu cầu thay đổi/xóa bỏ thuộc tính.
+### Thành phần thiết kế và kết quả kiểm chứng
 
-### Bảng Kiểm toán Ngân sách Tham số & Bản quyền (Hợp lệ 100%)
+1. **Attention đa ảnh theo câu truy vấn.** DAG head dùng vector văn bản để tính trọng số cho từng ảnh tham chiếu. Mức cải thiện cần được đo bằng đối chứng bật và tắt head.
+2. **Orthogonal Repulsion và Hard-Negative Margin Loss.** Head điều chỉnh thành phần ảnh gốc vuông góc với hướng sửa đổi. Thiết kế huấn luyện dùng ảnh gây nhiễu trong `img_set.members` của CIRR.
+3. **Gate chọn độ sâu rerank.** Gate có thể dùng chênh lệch điểm top-1 và top-5, entropy và cờ phủ định hoặc đa ảnh. P1 tắt tiêu chí entropy. Trong đối chứng giữ nguyên fusion trên shard CIRR val `7/14` gồm 299 truy vấn, P1 chấm trung bình **21,56 thay cho 50 ứng viên** (giảm khoảng **57% lượt chấm**) và `mAP@10` giảm từ **0,6559 xuống 0,6459**. Độ trễ của phép so được ước tính từ cache. [Log đối chứng gate](experiments/2026-12-03-gate-full-top50-control.md#kết-quả)
+4. **Trộn điểm và phạt ảnh gần trùng tham chiếu.** Fusion kết hợp tuyến tính điểm tầng 1 đã hiệu chỉnh với xác suất `P(yes)` của reranker, sau đó áp mức phạt theo cấu hình.
 
-| Vai trò trong Pipeline | Model / Module | License | Độ chính xác | Số tham số | Tỷ lệ / Trần 4B |
-| :--- | :--- | :---: | :---: | ---: | ---: |
-| **Stage-1 Multimodal Backbone** | `BAAI/BGE-VL-large` (`MMRet-CLIP-L`) | MIT | `bfloat16` | `428,000,000` (`0.428B`) | `10.7%` |
-| **Stage-1 Multi-Image Fusion** | `DAG-CIR-MultiRef-Head` | MIT | `float32` | `10,429,952` (`0.010B`) | `0.3%` |
-| **Stage-2 Cross-Modal Reranker** | `Qwen/Qwen3-VL-Reranker-2B` | Apache-2.0 | `bfloat16` | `2,128,000,000` (`2.128B`) | `53.2%` |
-| **TỔNG CỘNG TOÀN PIPELINE** | **Open-Source & Open-Weight** | **MIT / Apache-2.0** | — | **`2,566,429,952` (`2.566B`)** | **`64.2%` (ĐẠT ≤ 4B)** |
+### Bảng ngân sách tham số
 
-> *Ghi chú mở rộng:* Nhóm vẫn còn dư **`1.433B` tham số**! Ở giai đoạn tối ưu cuối kỳ, chúng ta hoàn toàn có thể ghép thêm 1 nhánh `google/siglip2-so400m-patch14-384` (`0.88B`, Apache-2.0) vào Tầng 1 mà tổng vẫn chỉ là `3.446B < 4.000B`!
+| Vai trò | Model / module | License | Số tham số | Nguồn số liệu |
+| :--- | :--- | :--- | ---: | :--- |
+| Backbone tầng 1 | `BAAI/BGE-VL-large` (`MMRet-CLIP-L`) | MIT | 427.616.513 | Đếm bằng PyTorch |
+| Ghép nhiều ảnh tầng 1 | `DAG-CIR-MultiRef-Head` | MIT | 10.429.952 | Số khai báo trong ADR |
+| Reranker tầng 2 | `Qwen/Qwen3-VL-Reranker-2B` | Apache-2.0 | 2.127.532.032 | Đếm bằng PyTorch |
+| **Tổng hai tầng với head tắt** | | | **2.555.148.545** | **63,9%** trần 4B |
+| **Tổng hai tầng gồm head** | | | **2.565.578.497** | **64,1%** trần 4B |
+
+Nguồn số tham số và điều kiện kiểm chứng GPU nằm trong [ADR 0003](decisions/0003-model-integration-and-training-fixes.md).
 
 ---
 
 ## 5. Chiến lược Chinh phục Điểm Tối đa (`100% + 20% Bonus`)
+
+Xem [kế hoạch ba tuần §3](three-week-execution-plan.md#3-thí-nghiệm-và-điều-kiện-kết-luận) để biết các phép đối chứng được ưu tiên và tiêu chí kết luận.
 
 1. **60% System Performance (Chất lượng + Hiệu năng tính toán):**
    * Codebase đã tách riêng **Offline Indexing Cost** (`build_index.py` lưu vào `index_metadata.json`) và **Online Query Latency + Peak RAM/VRAM** (`SystemProfiler` trong `profiler.py`) đúng từng chữ theo yêu cầu trang 8 của đề bài.
@@ -134,35 +120,12 @@ flowchart LR
 
 ---
 
-## 6. Đề xuất Phân công Công việc (Nhóm 3–4 Thành viên) & Lộ trình 6 Tuần
+## 6. Phân công
 
-### Phân chia vai trò
-* **Thành viên 1 (Team Captain — Retrieval & Training Lead):** Quản lý tài khoản Codabench duy nhất; tải dữ liệu CIRR (+ tập ngoài hợp lệ như FashionIQ / MegaPairs subset); huấn luyện `DAG-CIR Head` (`scripts/train_dag_head.py`) và thử nghiệm ensemble Tầng 1.
-* **Thành viên 2 (VLM Reranking & Optimization Lead):** Tối ưu prompt & batching FP16/BF16 cho `Qwen3-VL-Reranker-2B` (`src/models/reranker.py`), tinh chỉnh ngưỡng `AdaptiveRerankGate` và hệ số trộn điểm `alpha`, `clone_penalty_gamma` trên tập `CIRR val`.
-* **Thành viên 3 (Evaluation, Profiling & Ablation Lead):** Vận hành hệ thống đánh giá (`mAP@K`, `Recall@K`, `NegRecall@10`, `Ling. Sens.`), đo đạc phần cứng/VRAM/Latency, chạy toàn bộ bảng Ablation Study và kiểm tra file nộp Codabench.
-* **Thành viên 4 (Product MVP Bonus +20% & Report Lead):** Nâng cấp giao diện Web App **ComposeSearch Studio** (`app/server.py`) trên tập ảnh thực tế, quay Video Demo sản phẩm, và biên tập Báo cáo Kỹ thuật chuẩn hội nghị (LaTeX/Overleaf). *(Nếu nhóm 3 người, phần này chia đều cho 3 thành viên vào tuần cuối).*
-
-### Lộ trình thực hiện theo tuần
-* **Tuần 1 (18/11 – 24/11):** Đăng ký nhóm trưởng (18/11); tải CIRR; chạy thông toàn bộ repo trên GPU/Colab; nộp bản baseline đầu tiên ngay khi Codabench mở (23/11).
-* **Tuần 2 (25/11 – 01/12):** Huấn luyện `DAG-CIR Head` với Hard-Negative Loss trên CIRR; đo hiệu quả giảm `NegRecall@10`.
-* **Tuần 3 (02/12 – 08/12):** Tích hợp và tinh chỉnh `Qwen3-VL-Reranker-2B` + `AdaptiveRerankGate`; tối ưu tốc độ truy vấn.
-* **Tuần 4 (09/12 – 16/12):** Thử nghiệm bổ sung dữ liệu train công khai hợp lệ (khai báo kỹ license) & ensemble Tầng 1 dưới trần `4B`.
-* **Tuần 5 (17/12 – 23/12):** Chốt các lần submit tốt nhất lên **Codabench** trước hạn **23/12/2026**.
-* **Tuần 6 (24/12 – 31/12):** Nhận kết quả Private Test, hoàn thành phân tích sâu trong Technical Report, quay Video Demo Web App **ComposeSearch Studio**, kiểm tra lần cuối `README.md` và nộp trước **31/12/2026**.
+[Kế hoạch ba tuần §4](three-week-execution-plan.md#4-phân-công-và-bàn-giao-song-song) ghi trách nhiệm và đầu ra bàn giao của năm thành viên.
 
 ---
 
-## 7. Hướng dẫn Chạy Thử Ngay Codebase Khởi đầu
+## 7. Chạy thử
 
-Codebase đã được thiết kế có **cơ chế tự động chuyển đổi thông minh**: trên máy GPU có cài PyTorch/HuggingFace sẽ tự nạp `BAAI/BGE-VL-large` + `Qwen/Qwen3-VL-Reranker-2B`; trên máy cá nhân chưa tải model nặng vẫn chạy kiểm thử End-to-End và mở Web App ngay lập tức bằng bộ trích xuất đặc trưng thị giác nội bộ!
-
-```powershell
-# 1. Chạy toàn bộ 7 Unit Tests kiểm chứng luật <=4B, khóa PinPoint, độ đo & format nộp bài
-python -m unittest discover -s tests -v
-
-# 2. Chạy kiểm tra End-to-End (Tạo benchmark mẫu -> Audit 4B -> Indexing -> Retrieval -> Xuất ZIP Codabench)
-python scripts/run_demo_check.py
-
-# 3. Khởi động Web App Demo (+20% Bonus) "ComposeSearch Studio" tại http://127.0.0.1:8000
-uvicorn app.server:app --host 127.0.0.1 --port 8000
-```
+Xem README để [chạy unit test và demo end-to-end](../README.md#2-quick-verification--unit-tests) hoặc [mở ComposeSearch Studio](../README.md#4-launch-bonus-20-mvp-web-app-composesearch-studio).

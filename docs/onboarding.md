@@ -4,8 +4,7 @@
 - **Dành cho:** thành viên nhóm muốn hiểu mọi phần đã làm, biết còn thiếu gì và cần học gì để làm tiếp.
 - **Cách đọc:** §1–2 đọc trước (khoảng 15 phút). §3–5 đọc khi ngồi cạnh code. §6–8 trước khi nhận việc. §9–11 là giáo trình tự học.
 
-Tài liệu này **không thay thế** các nguồn chuẩn. Khi có mâu thuẫn, thứ tự tin cậy là:
-`requirements.md` (luật) > ADR trong `decisions/` > `experiments/` (số đo thật) > code > `team-masterplan.md` (kế hoạch ban đầu, có số liệu đã cũ, xem §6).
+Tra luật trong [requirements.md](requirements.md), lý do thiết kế trong [ADR](decisions/README.md), và số đo trong [nhật ký thí nghiệm](experiments/README.md). Xem [masterplan](team-masterplan.md) để hiểu kiến trúc dự kiến và ngân sách tham số. Xem [kế hoạch ba tuần](three-week-execution-plan.md) để theo dõi phân công và mốc bàn giao.
 
 ---
 
@@ -76,7 +75,7 @@ Tổng tham số đo chính xác: **2.555.148.545** (không head) hoặc **2.565
 | 1 | [../AGENTS.md](../AGENTS.md) | Luật thi, lệnh chạy, cấu trúc repo, "lưu ý dễ sai" | Ngắn, đọc hết |
 | 2 | [requirements.md](requirements.md) | Mọi yêu cầu có mã (FR/DR/CR/EV/SR/RR), bảng baseline PinPoint, 9 câu hỏi mở cần hỏi TA | Đây là nguồn chuẩn. Học thuộc các mã DR-02, CR-03, CR-06, RR-05, RR-06 |
 | 3 | [reference/CS419-Project-Description.pdf](reference/CS419-Project-Description.pdf) | Đề gốc 11 slide | Đối chiếu với requirements.md |
-| 4 | [team-masterplan.md](team-masterplan.md) | Kiến trúc dự định, 4 "đóng góp", phân công, lịch tuần | **Một số số liệu đã cũ**, đọc kèm §6 của tài liệu này |
+| 4 | [team-masterplan.md](team-masterplan.md) và [three-week-execution-plan.md](three-week-execution-plan.md) | Thiết kế, ngân sách tham số, phân công và lịch thí nghiệm | Xem §6 của tài liệu này để đối chiếu thiết kế với các lượt đã chạy |
 
 ### Bước 2. Quyết định và nghiên cứu (khoảng 1,5 giờ)
 
@@ -315,18 +314,13 @@ Quy trình review: mọi thay đổi trong `src/models`, `src/training`, `src/da
 
 ### 6.3. Những chỗ tài liệu (hoặc config) lệch với thực tế
 
-Đọc masterplan hay README thì nhớ các điểm sau:
+Các điểm cần đối chiếu khi chọn cấu hình để chạy:
 
 | Tài liệu nói | Thực tế |
 | :--- | :--- |
-| Masterplan: hệ thống có DAG head 0,010B là đóng góp #1 và #2 | **Head chưa từng được train.** Thư mục `checkpoints/` không tồn tại. Mọi số đo thật đều chạy `dag_head.enabled: false` |
-| README Step C dùng `configs/default_4b_pipeline.yaml` | Config này bật head với `checkpoint_path: checkpoints/dag_cir_best.pt`. Ở chế độ nghiêm ngặt, thiếu checkpoint sẽ ném `FallbackModelError`. Hiện chỉ chạy được bằng `p0_*` hoặc `p1_*` |
-| Config/masterplan: gate "giảm ~55% độ trễ" | Gate mặc định chỉ cắt khoảng 9%. P1 mới đạt −54% |
-| Masterplan: "Log-Linear Fusion" | Trộn tuyến tính trên xác suất |
-| Masterplan: tổng 2,566B | Số đo `exact_pytorch`: 2.565.578.497 có head, 2.555.148.545 không head |
-| Masterplan: SigLIP2-so400m 0,88B | Khoảng 1,1B (vocab 256k). Không vừa ngân sách nếu đã có bộ viết lại |
-| Masterplan §7: "7 unit tests" | 47 test |
-| Masterplan §4 đóng góp #4: phạt bản sao rất quan trọng | Theo bài báo PinPoint, hard negative là "near-miss" theo thuộc tính, không phải bản sao. Đây chỉ là chi tiết phụ |
+| DAG head trong thiết kế | Các lượt P0/P1 ghi ở §2 chạy với `retriever.dag_head.enabled: false`. Xem [bảng ngân sách](team-masterplan.md#bảng-ngân-sách-tham-số) để đối chiếu hai cấu hình hai tầng có và không có head. |
+| README Step C dùng `configs/default_4b_pipeline.yaml` | Config bật head với `checkpoint_path: checkpoints/dag_cir_best.pt`. Chế độ nghiêm ngặt báo `FallbackModelError` khi thiếu checkpoint. Dùng config P0/P1 tương ứng khi tái lập các lượt baseline. |
+| Chú thích config ghi gate giảm khoảng 55% độ trễ | Gate mặc định giảm khoảng 9% lượt chấm trên shard tune. Kết quả P1 trên shard `7/14` phụ thuộc đối chứng. Khi giữ nguyên fusion, P1 giảm khoảng 57% lượt chấm và giảm 0,0100 mAP@10 so với rerank đủ top-50. Độ trễ của phép so này được ước tính từ cache. [Log đối chứng](experiments/2026-12-03-gate-full-top50-control.md#kết-quả) |
 | Web app (`app/server.py`) | Dùng `default_4b_pipeline.yaml` và cho phép fallback, nên head chạy bản giải tích chưa train. Nếu quay video demo bằng model thật, nên chuyển sang config P1 |
 
 ### 6.4. Trạng thái repo
@@ -357,12 +351,12 @@ Hôm nay là 26/11. Còn khoảng 27 ngày tới hạn Codabench. Xếp theo m�
    Cần xác nhận số dòng thật khi có dữ liệu, rồi chia shard trên Kaggle hoặc tối ưu reranker (prefix chung, giảm số token ảnh).
 7. **Thêm tập dev giống PinPoint**: CIRCO val (nhiều ảnh đúng, đo mAP) và FashionIQ val. Chỉ tune trên CIRR là rủi ro, vì CIRR có một ảnh đúng duy nhất. Đặc biệt cần quét lại `min_rerank_k` ∈ {15, 25, 50} trên CIRCO.
 8. **Quyết định số phận DAG head**: train (`scripts/train_dag_head.py`) và chỉ bật nếu thắng baseline trên **cả** CIRR val và CIRCO. Nếu không thắng, báo cáo nó như một ablation âm, đừng giấu.
-9. **Sửa tài liệu lệch** trong §6.3 (masterplan, chú thích "~55%" trong config, README Step C).
+9. **Đối chiếu hướng dẫn chạy** ở §6.3 khi chọn cấu hình, nhất là checkpoint trong README Step C và chú thích độ trễ trong config.
 
 ### Trước 23/12 và sau đó
 
 10. Chốt cấu hình cuối, nộp, ghi log từng lần.
-11. Chạy các ablation cho báo cáo: [team-masterplan.md](team-masterplan.md) §5 và [research](research/2026-11-25-sota-review.md) §5.
+11. Chạy các đối chứng được ưu tiên trong [kế hoạch ba tuần §3](three-week-execution-plan.md#3-thí-nghiệm-và-điều-kiện-kết-luận). Xem thêm các ý tưởng trong [masterplan §5](team-masterplan.md#5-chiến-lược-chinh-phục-điểm-tối-đa-100--20-bonus) và [research §5](research/2026-11-25-sota-review.md).
 12. Viết báo cáo theo checklist [report/README.md](report/README.md). Còn nhiều mục TODO: người chạy trong các log thí nghiệm, license ảnh CIRR/NLVR2, cột "Ai dùng" trong bảng công cụ AI.
 13. Video demo cho bonus.
 
