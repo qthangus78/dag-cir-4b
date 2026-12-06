@@ -1,10 +1,11 @@
 """Official CS419 & PinPoint Composed Image Retrieval Evaluation Metrics.
 
 Computes:
-- Primary Competition Metrics (Slide 6):
+- Primary Competition Metrics (Slide 7):
   - `mAP@K` for K in {1, 5, 10, 25, 50}
   - `Recall@K` for K in {1, 5, 10, 25, 50}
-- Deep Analysis / PinPoint Diagnostic Metrics (Slide 4 & Slide 8):
+  - `Overall_Score` as the harmonic mean of weighted mAP and weighted Recall
+- Deep Analysis / PinPoint Diagnostic Metrics:
   - `mAP@10_no_hn` (mAP@10 when explicit hard negatives are filtered out)
   - `Delta_mAP_pct` = 100 * (mAP@10_no_hn - mAP@10) / mAP@10 (lower is better)
   - `NegRecall@10` = |top-10 ∩ negatives| / min(|negatives|, 10) (lower is better)
@@ -24,6 +25,7 @@ from src.data.schemas import QueryPrediction, RelevanceJudgment
 
 
 AP_DENOMINATORS = ("min_k_positives", "positives")
+CS419_CUTOFF_WEIGHTS = {1: 0.30, 5: 0.20, 10: 0.20, 25: 0.15, 50: 0.15}
 
 
 def average_precision_at_k(
@@ -34,9 +36,8 @@ def average_precision_at_k(
 ) -> float:
     """Truncated AP@K.
 
-    `denominator="min_k_positives"` (default, current behavior) divides by
-    min(|positives|, K); `"positives"` divides by |positives|. Which one the
-    organizers use is still open (requirements §11 Q3).
+    The CS419 default divides by min(|positives|, K). Use `"positives"`
+    for comparisons that divide by |positives|.
     """
     if denominator not in AP_DENOMINATORS:
         raise ValueError(f"denominator must be one of {AP_DENOMINATORS}, got '{denominator}'")
@@ -82,31 +83,35 @@ def hit_rate_at_k(ranked_ids: list[str], positives: set[str], k: int) -> float:
 def evaluate_predictions(
     predictions: Iterable[QueryPrediction],
     qrels: dict[str, RelevanceJudgment],
-    ks: tuple[int, ...] = (1, 5, 10, 25, 50),
+    ks: tuple[int, ...] = tuple(CS419_CUTOFF_WEIGHTS),
     ap_denominator: str = "min_k_positives",
 ) -> dict[str, float]:
-    pred_map = {p.query_id: p.ranked_image_ids for p in predictions}
-    evaluated_qids = [qid for qid in qrels if qid in pred_map and qrels[qid].positive_ids]
-    if not evaluated_qids:
+    if not qrels:
         return {}
+    pred_map = {p.query_id: p.ranked_image_ids for p in predictions}
+    rankings = {qid: pred_map.get(qid, []) for qid in qrels}
 
-    metrics: dict[str, float] = {"num_evaluated_queries": float(len(evaluated_qids))}
+    metrics: dict[str, float] = {"num_evaluated_queries": float(len(qrels))}
+    mean_ap: dict[int, float] = {}
+    mean_recall: dict[int, float] = {}
 
     for k in ks:
         ap_scores = [
-            average_precision_at_k(pred_map[qid], qrels[qid].positive_ids, k, ap_denominator)
-            for qid in evaluated_qids
+            average_precision_at_k(ranked, qrels[qid].positive_ids, k, ap_denominator)
+            for qid, ranked in rankings.items()
         ]
         rec_scores = [
-            recall_at_k(pred_map[qid], qrels[qid].positive_ids, k)
-            for qid in evaluated_qids
+            recall_at_k(ranked, qrels[qid].positive_ids, k)
+            for qid, ranked in rankings.items()
         ]
         hit_scores = [
-            hit_rate_at_k(pred_map[qid], qrels[qid].positive_ids, k)
-            for qid in evaluated_qids
+            hit_rate_at_k(ranked, qrels[qid].positive_ids, k)
+            for qid, ranked in rankings.items()
         ]
-        metrics[f"mAP@{k}"] = round(float(np.mean(ap_scores)), 5)
-        metrics[f"Recall@{k}"] = round(float(np.mean(rec_scores)), 5)
+        mean_ap[k] = float(np.mean(ap_scores))
+        mean_recall[k] = float(np.mean(rec_scores))
+        metrics[f"mAP@{k}"] = round(mean_ap[k], 5)
+        metrics[f"Recall@{k}"] = round(mean_recall[k], 5)
         metrics[f"HitRate@{k}"] = round(float(np.mean(hit_scores)), 5)
 
     # PinPoint Explicit Hard-Negative Diagnostics (@10)
@@ -115,8 +120,7 @@ def evaluate_predictions(
     neg_rec10_list: list[float] = []
     paraphrase_buckets: dict[str, list[float]] = defaultdict(list)
 
-    for qid in evaluated_qids:
-        ranked = pred_map[qid]
+    for qid, ranked in rankings.items():
         rel = qrels[qid]
         ap10 = average_precision_at_k(ranked, rel.positive_ids, 10, ap_denominator)
         ap10_list.append(ap10)
@@ -145,7 +149,7 @@ def evaluate_predictions(
     else:
         metrics["Delta_mAP_pct"] = 0.0
 
-    if any(qrels[qid].hard_negative_ids for qid in evaluated_qids):
+    if any(rel.hard_negative_ids for rel in qrels.values()):
         metrics["NegRecall@10"] = round(float(np.mean(neg_rec10_list)), 5)
 
     multi_para_ranges = [
@@ -154,28 +158,32 @@ def evaluate_predictions(
     if multi_para_ranges:
         metrics["Ling_Sens"] = round(float(np.mean(multi_para_ranges)), 5)
 
-    # Composite reference score across K = {1, 5, 10, 25, 50}
-    mean_map = float(np.mean([metrics[f"mAP@{k}"] for k in ks]))
-    mean_rec = float(np.mean([metrics[f"Recall@{k}"] for k in ks]))
-    metrics["Composite_Score"] = round(0.5 * mean_map + 0.5 * mean_rec, 5)
+    if ap_denominator == "min_k_positives" and CS419_CUTOFF_WEIGHTS.keys() <= mean_ap.keys():
+        weighted_ap = sum(weight * mean_ap[k] for k, weight in CS419_CUTOFF_WEIGHTS.items())
+        weighted_recall = sum(weight * mean_recall[k] for k, weight in CS419_CUTOFF_WEIGHTS.items())
+        total = weighted_ap + weighted_recall
+        score = 2 * weighted_ap * weighted_recall / total if total else 0.0
+        metrics["Overall_Score"] = round(score, 5)
     return metrics
 
 
 def format_metrics_markdown(metrics: dict[str, float]) -> str:
     if not metrics:
         return "_No ground-truth qrels available for evaluation._"
-    ks = [1, 5, 10, 25, 50]
+    ks = CS419_CUTOFF_WEIGHTS
     header = "| Metric | " + " | ".join(f"@{k}" for k in ks) + " |"
     sep = "| :--- | " + " | ".join("---:" for _ in ks) + " |"
     map_row = "| **mAP@K** | " + " | ".join(f"{metrics.get(f'mAP@{k}', 0.0):.4f}" for k in ks) + " |"
     rec_row = "| **Recall@K** | " + " | ".join(f"{metrics.get(f'Recall@{k}', 0.0):.4f}" for k in ks) + " |"
     hit_row = "| **HitRate@K** | " + " | ".join(f"{metrics.get(f'HitRate@{k}', 0.0):.4f}" for k in ks) + " |"
 
-    extra = [
-        "",
-        f"- **Composite Score**: `{metrics.get('Composite_Score', 0.0):.4f}`",
-        f"- **mAP@10 (w/o Hard Negatives)**: `{metrics.get('mAP@10_no_hn', 0.0):.4f}` (`ΔmAP↓ = {metrics.get('Delta_mAP_pct', 0.0):.2f}%`)",
-    ]
+    extra = [""]
+    if "Overall_Score" in metrics:
+        extra.append(f"- **CS419 Overall Score**: `{metrics['Overall_Score']:.4f}`")
+    extra.append(
+        f"- **mAP@10 (w/o Hard Negatives)**: `{metrics.get('mAP@10_no_hn', 0.0):.4f}` "
+        f"(`ΔmAP↓ = {metrics.get('Delta_mAP_pct', 0.0):.2f}%`)"
+    )
     if "NegRecall@10" in metrics:
         extra.append(f"- **Explicit Negative Recall@10 (`NegRecall@10↓`)**: `{metrics['NegRecall@10']:.4f}`")
     if "Ling_Sens" in metrics:

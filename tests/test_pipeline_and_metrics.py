@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import csv
+from io import StringIO
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -41,6 +44,7 @@ from src.pipeline.cir_pipeline import AutonomousCIRPipeline, FallbackModelError
 from src.submission.codabench_exporter import (
     SubmissionFormatError,
     export_codabench_submission,
+    read_phase_query_ids,
     validate_predictions,
 )
 
@@ -126,6 +130,48 @@ class TestCS419CIRSystem(unittest.TestCase):
             with self.assertRaisesRegex(SubmissionFormatError, "invalid for submission"):
                 check_export(path, diagnostics, ["q"], ["a"])
 
+    def test_codabench_export_uses_phase_ids_and_csv_lists(self) -> None:
+        from scripts.check_retrieval_export import check_export
+        from scripts.run_retrieval import _submission_query_ids
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            queries = out / "queries.csv"
+            queries.write_text("input_id,text\n00001,change\n00002,change\n", encoding="utf-8-sig")
+            expected = read_phase_query_ids(queries)
+            self.assertEqual(expected, ["00001", "00002"])
+            self.assertEqual(_submission_query_ids(queries, ["00002", "00001"]), expected)
+            with self.assertRaisesRegex(SystemExit, "Phase input IDs do not match"):
+                _submission_query_ids(queries, ["1", "2"])
+
+            ranked = ["00092", "ảnh,có dấu"]
+            predictions = [QueryPrediction("00001", ranked), QueryPrediction("00002", [])]
+            exported = export_codabench_submission(predictions, out, expected_query_ids=expected)
+            path = Path(exported["zip"])
+            with ZipFile(path) as archive:
+                self.assertEqual(archive.namelist(), ["submission.csv"])
+                content = archive.read("submission.csv").decode("utf-8")
+                self.assertEqual(content.splitlines()[0], "input_id,image_ids")
+                rows = list(csv.DictReader(StringIO(content)))
+                self.assertEqual([row["input_id"] for row in rows], expected)
+                self.assertEqual([json.loads(row["image_ids"]) for row in rows], [ranked, []])
+            diagnostics = {
+                "model_mode": {"valid_for_submission": True, "fallback_mode": False},
+                "compliance_audit": {
+                    "compliant": True, "total_parameters": 42,
+                    "components": [{"counted_mode": "exact_pytorch"}],
+                },
+            }
+            self.assertEqual(check_export(path, diagnostics, expected, ranked), (2, 42))
+            with ZipFile(path, "w") as archive:
+                archive.writestr("submission.csv", "input_id,image_ids\n00001,[]\n00001,[]\n")
+            with self.assertRaisesRegex(SubmissionFormatError, "Duplicate query_id"):
+                check_export(path, diagnostics, expected, ranked)
+            with ZipFile(path, "w") as archive:
+                archive.writestr("results.json", "{}")
+            with self.assertRaisesRegex(SubmissionFormatError, "only submission.csv"):
+                check_export(path, diagnostics, expected, ranked)
+
     def test_4b_parameter_budget_enforced(self) -> None:
         auditor = PipelineComplianceAuditor(max_budget=4_000_000_000)
         auditor.register_component(
@@ -191,6 +237,26 @@ class TestCS419CIRSystem(unittest.TestCase):
         self.assertGreater(res["mAP@10_no_hn"], res["mAP@10"])
         self.assertIn("NegRecall@10", res)
         self.assertIn("Ling_Sens", res)
+
+    def test_cs419_overall_score_counts_missing_empty_and_repeated_results(self) -> None:
+        qrels = {
+            qid: RelevanceJudgment(query_id=qid, positive_ids={"a", "b"})
+            for qid in ("ranked", "omitted", "empty")
+        }
+        predictions = [QueryPrediction("ranked", ["a", "a", "b"]), QueryPrediction("empty", [])]
+        metrics = evaluate_predictions(predictions, qrels)
+        self.assertEqual(metrics["num_evaluated_queries"], 3)
+        self.assertAlmostEqual(metrics["mAP@1"], 1 / 3, places=5)
+        self.assertAlmostEqual(metrics["Recall@1"], 1 / 6, places=5)
+        self.assertAlmostEqual(metrics["mAP@5"], (1 + 2 / 3) / 6, places=5)
+        self.assertAlmostEqual(metrics["Recall@5"], 1 / 3, places=5)
+        weighted_ap = 0.30 / 3 + 0.70 * (1 + 2 / 3) / 6
+        weighted_recall = 0.30 / 6 + 0.70 / 3
+        self.assertAlmostEqual(
+            metrics["Overall_Score"], 2 * weighted_ap * weighted_recall / (weighted_ap + weighted_recall),
+            places=5,
+        )
+        self.assertEqual(evaluate_predictions([], qrels)["Overall_Score"], 0.0)
 
     def test_adaptive_rerank_gate(self) -> None:
         gate = AdaptiveRerankGate(min_rerank_k=15, max_rerank_k=50, margin_threshold=0.06)

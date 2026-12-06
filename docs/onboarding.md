@@ -33,7 +33,7 @@ Tra luật trong [requirements.md](requirements.md), lý do thiết kế trong [
 
 | Tập | Vai trò | Đặc điểm cần nhớ |
 | :--- | :--- | :--- |
-| CIRR | Train + đánh giá cục bộ (`val`) + public test (`test1`, không có nhãn) | Ảnh NLVR2. Mỗi truy vấn có **1 ảnh tham chiếu** và **1 ảnh đúng** (`target_hard`). Có nhóm 6 ảnh gần giống nhau (`img_set`) dùng làm hard negative. |
+| CIRR | Train, đánh giá cục bộ trên `val`, public test theo gói Codabench | Ảnh NLVR2. Mỗi truy vấn có **1 ảnh tham chiếu** và **1 ảnh đúng** (`target_hard`). Có nhóm 6 ảnh gần giống nhau (`img_set`) dùng làm hard negative. CIRR `test1` giữ kín nhãn. |
 | PinPoint | Private test, **chỉ chấm**, cấm train | 109.601 ảnh, trung bình **9,1 ảnh đúng** và **32,8 hard negative** mỗi truy vấn, **13,4% truy vấn 2 ảnh**, **16,7% dạng câu hỏi**, 6 paraphrase mỗi truy vấn. |
 
 Điểm mấu chốt: train trên CIRR (một ảnh đúng, ảnh tự nhiên) nhưng bị chấm trên PinPoint (nhiều ảnh đúng, ảnh Pinterest, nhiều bẫy). Mọi quyết định thiết kế xoay quanh khoảng cách này.
@@ -42,7 +42,7 @@ Tra luật trong [requirements.md](requirements.md), lý do thiết kế trong [
 
 **Luật "tử hình".** Không train trên PinPoint. Tổng tham số ≤ 4B. Chỉ model open-weight, không API đóng. Inference tự động 100%. Kết quả nộp phải đến từ đúng phương pháp trong báo cáo. Chi tiết: [requirements.md](requirements.md) §2–4.
 
-**Mốc thời gian.** Codabench mở 23/11. **Hạn nộp kết quả 23/12/2026** (còn khoảng 4 tuần). Hạn báo cáo + code 31/12/2026.
+**Mốc thời gian.** Codabench mở Training – Public Test ngày 04/12. Private Test dự kiến mở 18/12. **Hạn nộp kết quả 23/12/2026**. Hạn báo cáo + code 31/12/2026.
 
 **Hệ thống hiện tại** (bản thực sự chạy được, không phải bản trong kế hoạch):
 
@@ -220,7 +220,7 @@ File: [../src/evaluation/metrics.py](../src/evaluation/metrics.py).
 | `NegRecall@10` | `|top-10 ∩ neg| / min(|neg|, 10)` | Càng thấp càng tốt. Độ đo chẩn đoán, không chấm điểm |
 | `ΔmAP%` | `(mAP@10_không_neg − mAP@10) / mAP@10` | Mức bị hard negative lừa |
 | `Ling_Sens` | trung bình (max − min) AP@10 giữa các paraphrase | Độ nhạy với cách diễn đạt |
-| `Composite_Score` | trung bình mAP và Recall | **Tự đặt**, không phải điểm chính thức. Không trích dẫn |
+| `Overall_Score` | trung bình điều hòa của mAP và Recall sau khi áp dụng trọng số theo K | Điểm tổng theo Slide 7 |
 
 `train_dag_head.py` dùng thêm độ đo riêng của CIRR: `Recall_subset@K` (xếp hạng chỉ trong `img_set`).
 
@@ -253,7 +253,7 @@ File: [../src/evaluation/metrics.py](../src/evaluation/metrics.py).
 | [metrics.py](../src/evaluation/metrics.py) | `evaluate_predictions` | Theo `utils/metrics.py` chính thức của PinPoint |
 | [profiler.py](../src/evaluation/profiler.py) | `SystemProfiler` | Độ trễ TB/trung vị/P95, RAM/VRAM đỉnh, phần cứng |
 | [losses.py](../src/training/losses.py) | `compute_hard_negative_cir_loss` | InfoNCE có hard negative trong mẫu số + hinge với hard negative + hinge chống bản sao |
-| [codabench_exporter.py](../src/submission/codabench_exporter.py) | `validate_predictions`, `export_codabench_submission` | 1 ≤ K ≤ 50, không trùng ID, giảm dần, đủ query. Định dạng file **chưa xác nhận** (Q1) |
+| [codabench_exporter.py](../src/submission/codabench_exporter.py) | `validate_predictions`, `export_codabench_submission` | ZIP public test chứa `submission.csv` theo Slide 9. Mỗi dòng có 0–50 ID ảnh duy nhất theo thứ hạng và phải có đủ truy vấn. |
 | [run_retrieval.py](../scripts/run_retrieval.py) | `phase_all/stage1/rerank/fuse`, khóa `--final-pinpoint-eval` | File dài nhất (900 dòng), phần lớn là kiểm tra toàn vẹn cache |
 | [sweep_fusion.py](../scripts/sweep_fusion.py) | Quét grid + 2-fold + bootstrap + Pareto | Chỉ chạy trên cache CIRR |
 | [train_dag_head.py](../scripts/train_dag_head.py) | Cache feature một lần, train head, chọn epoch trên CIRR val | Augment thêm ảnh nhiễu làm tham chiếu thứ hai để attention có gradient |
@@ -332,14 +332,14 @@ Các điểm cần đối chiếu khi chọn cấu hình để chạy:
 
 ## 7. Việc cần làm tiếp
 
-Hôm nay là 26/11. Còn khoảng 27 ngày tới hạn Codabench. Xếp theo mức khẩn cấp:
+Xếp theo mức khẩn cấp:
 
 ### Ngay trong tuần này
 
 1. **Commit code hiện tại** sau khi `compliance-auditor` review (theo `CLAUDE.md`). Đây là điều kiện để mọi submission hợp lệ.
-2. **Xác nhận định dạng nộp trên trang Codabench** (Q1). Exporter đang ghi `{query_id: [ids]}`. File `evaluate.py` của PinPoint gợi ý `{"00001": {"retrieved_items": [...]}}`. Cũng cần biết Codabench đặt ID cho các paraphrase thế nào (loader đang thêm `_p<n>`).
-3. **Hỏi TA các câu hỏi mở**, ưu tiên Q1 (định dạng), Q4 (giới hạn nộp), Q5 (model offline có tính vào 4B không), Q6 (tập dev là gì), Q9 (leaderboard lấy lần nộp nào).
-4. **Nộp bản baseline đầu tiên** sau khi có định dạng: sinh lại test1 từ commit sạch, ghi `docs/submissions/log.md`.
+2. **Lấy gói phase Training – Public Test** từ Codabench bằng tài khoản nhóm trưởng đã được duyệt. Đối chiếu `queries.csv` và gallery với dữ liệu CIRR cục bộ, rồi kiểm ZIP theo README §3.
+3. **Hỏi TA các câu hỏi mở**, ưu tiên Q1 (quy cách Private Test), Q5 (model offline có tính vào 4B không), Q6 (dữ liệu phase) và Q9 (leaderboard lấy lần nộp nào).
+4. **Nộp kết quả public test** từ một commit sạch và một phương pháp được ghi trong báo cáo. Ghi lần nộp vào `docs/submissions/log.md`.
 5. **Tải PinPoint và chạy lệnh đăng ký ngay** (`python -m src.data.pinpoint_dataset data/pinpoint`). Phải tải 109.601 ảnh từ CDN Pinterest; cần kế hoạch dung lượng ổ đĩa (đừng để trên ổ C).
 
 ### Trước giữa tháng 12

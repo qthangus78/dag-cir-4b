@@ -83,7 +83,7 @@ Lệnh train, index, retrieval đầy đủ tham số: `README.md` §3.
 - **Index phải khớp backbone:** index ghi lại `backbone_model`. Nạp index build bằng backbone khác sẽ báo lỗi, khi đó cần build lại.
 - **Guard PinPoint có 3 lớp:** tên/đường dẫn, file đánh dấu `.cs419_eval_only`, registry ID ảnh trong `.cs419/`. Lớp 2 và 3 chỉ có hiệu lực **sau khi PinPoint được nạp ít nhất một lần** trên máy đó, nên phải chạy lệnh đăng ký ở trên ngay sau khi tải về.
 - CIRR `test1` không có nhãn công khai. Đo cục bộ trên `val`.
-- Định dạng submission Codabench chưa được xác nhận (requirements §11, Q1). Kiểm tra trang cuộc thi trước khi sửa `src/submission/`.
+- Slide 9 xác nhận định dạng Training – Public Test. Dùng `--queries-csv` với `queries.csv` của phase để preflight theo README §3. Hàng CSV có thể dùng `[]` khi danh sách ảnh trống. Xem `docs/requirements.md` §11, Q1 và Q6 về quy cách Private Test và cách đối chiếu ID của từng phase.
 - Báo cáo độ trễ và bộ nhớ đỉnh theo truy vấn **tách riêng** khỏi chi phí indexing offline (RR-05, RR-06). Dùng `SystemProfiler` và `index_metadata.json`.
 - Trên Windows, khi chuyển hướng output (`> log.txt`) cần đặt `$env:PYTHONIOENCODING = "utf-8"`. Nếu không, ký tự `≤` sẽ gây `UnicodeEncodeError`.
 

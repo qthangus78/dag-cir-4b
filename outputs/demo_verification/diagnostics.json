@@ -107,6 +107,6 @@
     "Delta_mAP_pct": 0.0,
     "NegRecall@10": 0.625,
     "Ling_Sens": 0.0,
-    "Composite_Score": 0.975
+    "Overall_Score": 0.96104
   }
 }

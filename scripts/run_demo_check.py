@@ -3,8 +3,8 @@
 Creates a realistic mini multi-modal CIR benchmark (complete with single-image queries,
 multi-image queries, question-format paraphrases, and explicit hard negatives),
 runs the full `AutonomousCIRPipeline`, verifies the `<= 4B` parameter audit,
-computes `mAP@K` / `Recall@K` / `NegRecall@10` / `Ling. Sens.`, and exports a
-validated `codabench_submission.zip`.
+computes retrieval metrics, and exports a sample public-test ZIP marked
+`DEMO_DO_NOT_SUBMIT`.
 """
 
 from __future__ import annotations
@@ -172,17 +172,18 @@ def main() -> None:
     metrics = evaluate_predictions(predictions, ds.qrels)
     print("\n" + format_metrics_markdown(metrics))
 
-    print("\n=== [4/4] Codabench Submission Export & Validation ===")
+    print("\n=== [4/4] Codabench Format Smoke Check ===")
     exported = export_codabench_submission(
         predictions=predictions,
         output_dir=out_dir,
         expected_query_ids=[q.query_id for q in ds.queries],
+        do_not_submit="DEMO",
     )
     diagnostics["evaluation_metrics"] = metrics
     (out_dir / "diagnostics.json").write_text(
         json.dumps(diagnostics, indent=2, ensure_ascii=False), encoding="utf-8"
     )
-    print(f"Verified Codabench ZIP: {exported['zip']}")
+    print(f"Verified demo ZIP (do not submit): {exported['zip']}")
 
 
 if __name__ == "__main__":

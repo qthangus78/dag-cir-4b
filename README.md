@@ -73,7 +73,7 @@ pip install -r requirements.txt
 # Run compliance, metrics, and submission format unit tests
 python -m unittest discover -s tests -v
 
-# Run self-contained end-to-end verification & generate sample Codabench submission ZIP
+# Run self-contained end-to-end verification and generate a demo ZIP marked DO_NOT_SUBMIT
 python scripts/run_demo_check.py
 ```
 
@@ -177,6 +177,9 @@ python scripts/build_index.py `
 ```
 
 ### Step C — Run Autonomous Inference & Export Codabench ZIP + Diagnostics
+
+The example uses the local CIRR `test1` split. For a public-test submission, get `cirr-public-data.zip` from [Codabench](https://www.codabench.org/competitions/18798/) with the approved captain account. Use the split and gallery that match the phase data. Add `--submission-queries <path-to-phase-queries.csv>` to the command to check the exact input IDs before inference. For a two-phase run, pass that option to `--phase fuse`.
+
 ```powershell
 python scripts/run_retrieval.py `
   --config configs/default_4b_pipeline.yaml `
@@ -188,8 +191,10 @@ python scripts/run_retrieval.py `
   --top-k 50
 ```
 This produces:
-* `outputs/cirr_test1_submission/codabench_submission.zip` (`results.json` & `results.jsonl`, validated for `1 <= K <= 50`)
+* `outputs/cirr_test1_submission/codabench_submission.zip`, containing only UTF-8 `submission.csv` at its root. The header is `input_id,image_ids` and the second column contains a JSON array of 0–50 ranked gallery IDs. `results.json` and `results.jsonl` are available alongside the ZIP for local analysis.
 * `outputs/cirr_test1_submission/pipeline_diagnostics.json` (Exact parameter audit, hardware specs, offline indexing cost, average/P95 query latency, and peak RAM/VRAM).
+
+On labeled data, diagnostics include `Overall_Score`, the harmonic mean of weighted mAP and Recall at K = 1, 5, 10, 25, 50. This score uses weights 30%, 20%, 20%, 15%, 15%, respectively.
 
 ### Step C (alternative) — Two-phase run: small GPUs, resumable, offline tuning
 Produces the same ranking as Step C, but never holds both models in VRAM (stage 1: ~0.9 GB, reranker: ~4.2 GB). The reranker phase can be interrupted and re-run: it resumes where it stopped.
@@ -252,11 +257,11 @@ For the multi-reference experiment, use `configs/bge_qwen_rrf_full_top50.yaml` w
 
 ### Local export preflight
 
-Use an independent expected-query list and the corresponding gallery index to check a full export. This validates the repository's current ZIP format. Confirm the competition format and phase with the organizers before uploading.
+Use the phase's original `queries.csv` and an index built from its gallery to check a full public-test export. The checker compares the original `input_id` strings and verifies candidate IDs against the gallery. The private-test packaging will need to be checked against that phase's instructions when it opens.
 
 ```powershell
 python scripts/check_retrieval_export.py --zip outputs/cirr_test1_submission/codabench_submission.zip `
-  --query-ids artifacts/cirr_test1_query_ids.json --index-dir artifacts/cirr_test1_index
+  --queries-csv artifacts/codabench_public/queries.csv --index-dir artifacts/cirr_test1_index
 ```
 
 ## 4. Launch Bonus (+20%) MVP Web App: ComposeSearch Studio

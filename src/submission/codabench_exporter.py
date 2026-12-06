@@ -1,15 +1,8 @@
-"""Codabench Submission Exporter & Strict Validator (CS419 Slide 5 & Slide 7).
-
-Validates every required submission invariant before writing files:
-1. Every expected `query_id` is present.
-2. Each query maps to a list of K candidate image IDs with `1 <= K <= 50`.
-3. Candidate IDs per query contain zero duplicates and preserve descending priority.
-4. Supports both JSON dict (`{query_id: [id1, id2, ...]}` — standard CIRR/Codabench)
-   and JSONL (`{"query_id": ..., "candidate_ids": [...]}`).
-"""
+"""Validate rankings and export the CS419 training/public-test CSV and ZIP."""
 
 from __future__ import annotations
 
+import csv
 import json
 import math
 from pathlib import Path
@@ -18,8 +11,29 @@ import zipfile
 from src.data.schemas import QueryPrediction
 
 
+SUBMISSION_CSV = "submission.csv"
+SUBMISSION_HEADER = ("input_id", "image_ids")
+
+
 class SubmissionFormatError(ValueError):
     """Raised when predictions violate CS419 / Codabench submission conventions."""
+
+
+def read_phase_query_ids(queries_csv: Path) -> list[str]:
+    """Read input IDs verbatim from the phase's queries.csv."""
+    with queries_csv.open(encoding="utf-8-sig", newline="") as fh:
+        reader = csv.DictReader(fh, strict=True)
+        if (reader.fieldnames or []).count("input_id") != 1:
+            raise SubmissionFormatError("queries.csv must have exactly one input_id column.")
+        ids: list[str] = []
+        for row in reader:
+            input_id = row["input_id"]
+            if not input_id:
+                raise SubmissionFormatError(f"queries.csv row {reader.line_num} has an empty input_id.")
+            ids.append(input_id)
+    if not ids or len(ids) != len(set(ids)):
+        raise SubmissionFormatError("queries.csv must contain nonempty and unique input IDs.")
+    return ids
 
 
 def validate_predictions(
@@ -33,8 +47,8 @@ def validate_predictions(
 
     seen_qids: set[str] = set()
     for pred in predictions:
-        if not pred.query_id:
-            raise SubmissionFormatError("Found empty query_id in predictions.")
+        if not isinstance(pred.query_id, str) or not pred.query_id:
+            raise SubmissionFormatError("Prediction query IDs must be nonempty strings.")
         if pred.query_id in seen_qids:
             raise SubmissionFormatError(f"Duplicate query_id '{pred.query_id}'.")
         seen_qids.add(pred.query_id)
@@ -45,6 +59,8 @@ def validate_predictions(
                 f"Query '{pred.query_id}' has {k} candidate IDs; "
                 f"CS419 requires {min_k} <= K <= {max_k}."
             )
+        if any(not isinstance(image_id, str) or not image_id for image_id in pred.ranked_image_ids):
+            raise SubmissionFormatError(f"Query '{pred.query_id}' has an invalid image ID.")
         if len(set(pred.ranked_image_ids)) != k:
             raise SubmissionFormatError(
                 f"Query '{pred.query_id}' contains duplicate candidate image IDs!"
@@ -78,33 +94,41 @@ def export_codabench_submission(
     output_dir: str | Path,
     expected_query_ids: list[str] | None = None,
     create_zip: bool = True,
+    *,
+    do_not_submit: str | None = None,
 ) -> dict[str, str]:
-    validate_predictions(predictions, expected_query_ids=expected_query_ids)
+    validate_predictions(predictions, expected_query_ids=expected_query_ids, min_k=0)
 
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    # 1. Standard dictionary JSON format (CIRR / Codabench standard)
+    # Keep the JSON sidecars available to the local explorer and analysis tools.
     dict_payload = {p.query_id: p.ranked_image_ids for p in predictions}
     json_path = out / "results.json"
     json_path.write_text(
         json.dumps(dict_payload, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
-    # 2. JSONL format (for line-oriented evaluators)
     jsonl_path = out / "results.jsonl"
     with jsonl_path.open("w", encoding="utf-8") as fh:
         for p in predictions:
             row = {"query_id": p.query_id, "candidate_ids": p.ranked_image_ids}
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
-    paths = {"json": str(json_path), "jsonl": str(jsonl_path)}
+    csv_path = out / SUBMISSION_CSV
+    with csv_path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(SUBMISSION_HEADER)
+        for prediction in predictions:
+            writer.writerow((prediction.query_id, json.dumps(prediction.ranked_image_ids, ensure_ascii=False)))
+
+    paths = {"json": str(json_path), "jsonl": str(jsonl_path), "csv": str(csv_path)}
 
     if create_zip:
-        zip_path = out / "codabench_submission.zip"
+        suffix = f".{do_not_submit}_DO_NOT_SUBMIT" if do_not_submit else ""
+        zip_path = out / f"codabench_submission{suffix}.zip"
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            zf.write(json_path, arcname="results.json")
-            zf.write(jsonl_path, arcname="results.jsonl")
+            zf.write(csv_path, arcname=SUBMISSION_CSV)
         paths["zip"] = str(zip_path)
 
     return paths

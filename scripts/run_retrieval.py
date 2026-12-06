@@ -75,7 +75,7 @@ from src.pipeline.stages import (
     rerank_fingerprint,
     stage1_fingerprint,
 )
-from src.submission.codabench_exporter import export_codabench_submission
+from src.submission.codabench_exporter import export_codabench_submission, read_phase_query_ids
 
 STAGE1_FILE = "stage1.jsonl"
 STAGE1_META = "stage1_meta.json"
@@ -93,6 +93,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--split", default="val", choices=["train", "val", "test1"])
     parser.add_argument("--index-dir", default=None, help="Optional prebuilt index dir.")
     parser.add_argument("--output-dir", default="outputs/submission")
+    parser.add_argument(
+        "--submission-queries", type=Path,
+        help="Official phase queries.csv. Require its input IDs to match the full CIRR export.",
+    )
     parser.add_argument("--work-dir", default=None, help="Two-phase cache dir (default: <output-dir>/work).")
     parser.add_argument("--top-k", type=int, default=50)
     parser.add_argument(
@@ -128,6 +132,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         args.phase not in ("rerank", "fuse") or args.dataset_type != "cirr" or args.split != "val"
     ):
         parser.error("--query-ids is only supported for CIRR val in --phase rerank or fuse")
+    if args.submission_queries is not None and (
+        args.phase not in ("all", "fuse") or args.dataset_type != "cirr"
+        or args.query_ids is not None or args.shard != "0/1"
+    ):
+        parser.error("--submission-queries requires a full CIRR run in --phase all or fuse")
     return args
 
 
@@ -157,6 +166,18 @@ def _load_dataset(args: argparse.Namespace) -> CIRRDataset | PinPointEvalDataset
     if args.dataset_type == "cirr":
         return _load_cirr_guarded(args.data_dir, args.split)
     return PinPointEvalDataset(args.data_dir, for_training=False)
+
+
+def _submission_query_ids(queries_csv: Path | None, query_ids: list[str]) -> list[str]:
+    if queries_csv is None:
+        return query_ids
+    phase_ids = read_phase_query_ids(queries_csv)
+    if set(phase_ids) != set(query_ids):
+        raise SystemExit(
+            "Phase input IDs do not match the loaded queries. Use the dataset and split "
+            "corresponding to the official queries.csv."
+        )
+    return phase_ids
 
 
 # Code that decides the exported ranking; part of the method fingerprint, so editing
@@ -495,23 +516,18 @@ def _finalize(
     out_dir: Path,
     do_not_submit: str | None,
 ) -> Path:
-    """Export, score and write diagnostics. `do_not_submit` ("FALLBACK" / "SUBSET")
-    renames the zip so that output can never be uploaded by mistake."""
+    """Export, score and write diagnostics. Name invalid ZIPs at creation."""
     diag_file = out_dir / "pipeline_diagnostics.json"
     # Never leave an earlier run's zip or diagnostics beside this export (e.g. if validation fails).
     for old in (diag_file, out_dir / "codabench_submission.zip"):
         old.unlink(missing_ok=True)
+    for stale in out_dir.glob("codabench_submission.*_DO_NOT_SUBMIT.zip"):
+        stale.unlink()
     sub_paths = export_codabench_submission(
-        predictions=predictions, output_dir=out_dir, expected_query_ids=expected_ids
+        predictions=predictions, output_dir=out_dir, expected_query_ids=expected_ids,
+        do_not_submit=do_not_submit,
     )
-    # Flag the zip before anything else can fail, so an unflagged one never survives a crash.
     zip_path = Path(sub_paths["zip"])
-    for stale in out_dir.glob(zip_path.stem + ".*_DO_NOT_SUBMIT.zip"):
-        stale.unlink()  # a flagged zip from an earlier run must not sit beside this one
-    if do_not_submit:
-        flagged = zip_path.with_name(f"{zip_path.stem}.{do_not_submit}_DO_NOT_SUBMIT.zip")
-        zip_path.replace(flagged)
-        zip_path = flagged
 
     if qrels:
         metrics = evaluate_predictions(predictions, qrels)
@@ -546,6 +562,7 @@ def phase_all(args: argparse.Namespace) -> Path:
     run_cfg = _run_config(args)
     final_eval = _final_eval_claim(args, args.dataset_type, _load_cfg(args.config))
     ds = _load_dataset(args)
+    expected_ids = _submission_query_ids(args.submission_queries, [q.query_id for q in ds.queries])
     # Strict by default: fail instead of silently using stand-in models (REQ CR-06).
     pipeline = AutonomousCIRPipeline(args.config, allow_local_fallback=args.allow_fallback)
     print("\n=== Parameter & License Compliance Audit (<= 4B Cap) ===")
@@ -560,7 +577,7 @@ def phase_all(args: argparse.Namespace) -> Path:
     zip_path = _finalize(
         predictions,
         diagnostics,
-        [q.query_id for q in ds.queries],
+        expected_ids,
         _eval_qrels(args, args.dataset_type, ds),
         Path(args.output_dir),
         "FALLBACK" if pipeline.fallback_components else None,
@@ -784,6 +801,7 @@ def phase_fuse(args: argparse.Namespace) -> Path:
         records = [r for i, r in enumerate(records) if i % shard_n == shard_i]
         if not records:
             raise SystemExit("The selected query subset is empty.")
+    expected_ids = _submission_query_ids(args.submission_queries, [r.query_id for r in records])
     # One-pass searches max(top_k, stage1_pool_size) candidates: same pool or refuse.
     pool = int(cfg.get("reranker", {}).get("adaptive_gate", {}).get("stage1_pool_size", 50))
     if max(int(args.top_k), pool) != max(int(meta1["top_k"]), pool):
@@ -915,11 +933,14 @@ def phase_fuse(args: argparse.Namespace) -> Path:
         "pinpoint_labels_scored": bool(meta1["dataset_type"] == "pinpoint" and args.final_pinpoint_eval),
         "final_pinpoint_eval": final_eval,
     }
+    qrels = _eval_qrels(args, meta1["dataset_type"], ds)
+    if subset:
+        qrels = {qid: qrels[qid] for qid in expected_ids if qid in qrels}
     zip_path = _finalize(
         predictions,
         diagnostics,
-        [r.query_id for r in records],
-        _eval_qrels(args, meta1["dataset_type"], ds),
+        expected_ids,
+        qrels,
         Path(args.output_dir),
         "FALLBACK" if fallbacks else ("SUBSET" if subset else None),
     )
