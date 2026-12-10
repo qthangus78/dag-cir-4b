@@ -59,6 +59,8 @@ pip install -r requirements.txt
 
 > **Versions:** Qwen3-VL needs `transformers>=4.57` and `qwen-vl-utils>=0.0.14`. Verified on Windows with Python 3.13, `torch 2.14.1+cu126` (`pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126` before `requirements.txt`) and `transformers 5.24.1`. `BAAI/BGE-VL-large` ships remote CLIP code; the wrapper repairs its `position_ids` buffer, which transformers 5 leaves uninitialized.
 >
+> **RTX 5060:** the P0 public baseline was also verified with Python 3.13.17, `torch 2.11.0+cu128`, `torchvision 0.26.0+cu128`, and `transformers 5.26.0`. Check `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"`; a `+cpu` build cannot use the GPU. The [run record](docs/experiments/2026-12-09-public-p0-rtx5060.md) includes a separate CUDA environment setup that preserves the existing `.venv`. This verification covers the stage-1 baseline, not the Qwen reranker.
+>
 > **Disk:** the models need ~7 GB in the Hugging Face cache, CIRR ~12 GB and PinPoint more. If the system drive is small, point the cache at a larger drive before the first download: `setx HF_HOME "D:\hf_cache"` (then reopen the terminal).
 >
 > **GPU memory:** both models together need ~5 GB of VRAM. On a 6 GB laptop GPU, Windows spills to shared memory above ~4.5 GB and latency becomes unstable, so measure the latency you report on a GPU with more headroom.
@@ -264,9 +266,96 @@ python scripts/check_retrieval_export.py --zip outputs/cirr_test1_submission/cod
   --queries-csv artifacts/codabench_public/queries.csv --index-dir artifacts/cirr_test1_index
 ```
 
-## 4. Launch Bonus (+20%) MVP Web App: ComposeSearch Studio
+## 4. Offline teachers for CIRR data preparation
+
+Offline labeling/augmentation teachers may exceed 4B parameters following the lecturer's
+clarification reported by Bảo. The submitted retrieval pipeline still has a total 4B cap.
+Use CIRR train only for generated training data; PinPoint is excluded from this workflow.
+
+The former 2B auto-label runners and experimental notebooks have been retired.
+The new [teacher benchmark](docs/teacher-benchmark.md) tests pinned Qwen3-VL teachers
+on annotated CIRR train pairs: 8B NF4 locally, 8B FP16 across two T4s, or 32B BF16 on
+the 96 GB GPU. This is a benchmark CLI, not a full pseudo-label export or training workflow.
+See the [model and validation plan](docs/offline-teacher-plan.md) and
+[ADR 0008](docs/decisions/0008-pinned-generative-teacher-benchmark.md).
+
+Keep the already uploaded CIRR Dataset separate from frequently updated source:
+
+```powershell
+python scripts/package_kaggle_components.py --component code --output-dir outputs/kaggle_code_teacher_plan
+# Only when preparing a new data upload:
+python scripts/package_kaggle_components.py --component data --data-dir data/CIRR --output-dir outputs/kaggle_data_new
+```
+
+Each archive includes a SHA-256 manifest. Existing output components are never overwritten.
+The code manifest explicitly records the benchmark-only entry point.
+Teacher weights and compatible offline dependencies will need separate model/runtime
+Datasets; the old 2B runtime does not supply the proposed large teachers.
+See [Kaggle component instructions](docs/kaggle-components.md).
+
+Prepared notebooks: [RTX 6000 offline](kaggle/cirr_teacher_rtx6000_offline.ipynb) and
+[T4 x2 online](kaggle/cirr_teacher_t4x2_online.ipynb). Follow the
+[two-hardware upload and execution guide](docs/kaggle-teacher-runbook.md).
+The RTX path needs a separate pinned 32B snapshot and Linux dependency Dataset;
+the T4 path downloads the 8B model online. Existing CIRR data is reused.
+
+The [32B Kaggle pilot review](docs/experiments/2026-12-10-qwen32b-kaggle-result-review.md)
+reports agreement with CIRR's single-target protocol. Group distractors are not independently
+verified semantic negatives. Updated notebooks retain v1 by default. For an experimental
+development run, set `CONFIG_NAME = 'configs/offline_teacher_benchmark_v2.yaml'`;
+it keeps the same weights, seed and resolution, uses prompt v2 and allows 512 output tokens.
+V2 has no validated quality gain yet. Both configurations can also be selected with
+the benchmark CLI's `--config` option. Only code/notebooks need updating.
+
+The [v2 Kaggle review](docs/experiments/2026-12-10-qwen32b-v2-kaggle-review.md)
+found 49/64 protocol agreement and one malformed JSON output. Defaults remain unchanged.
+An optional `configs/offline_teacher_benchmark_v2_retry.yaml` permits one validation retry,
+records all attempts and total cost, and never retries valid unknowns or protocol disagreements.
+The [Kaggle retry review](docs/experiments/2026-12-10-qwen32b-retry-kaggle-review.md)
+found one retry, zero recoveries and unchanged 49/64 agreement. No runtime code change
+or re-upload is needed after this review. Retry stays opt-in; prefer plain v2 for further
+evaluation. Do not treat repeated development pilots as independent quality validation.
+
+For the frozen 512-group independent teacher audit and memory-calibrated batches on RTX6000,
+use [the group audit guide](docs/teacher-group-audit.md) and
+[`cirr_teacher_group_audit_rtx6000.ipynb`](kaggle/cirr_teacher_group_audit_rtx6000.ipynb).
+The manifest is bundled with source; existing CIRR/model/dependency uploads are reused.
+This is CIRR train protocol agreement on groups disjoint from recorded development, not semantic ground truth.
+
+To test whether teacher data improves the student, use
+[`cirr_student_teacher_ablation_rtx6000.ipynb`](kaggle/cirr_student_teacher_ablation_rtx6000.ipynb)
+and the [student ablation guide](docs/student-teacher-ablation.md). It reserves the audit groups,
+mines new CIRR train candidates, accepts only valid teacher positives, and compares original/teacher
+students using three paired seeds and a fixed final epoch on full CIRR val. This is a stage1 validation
+experiment, not a submission or evidence of hidden-test improvement.
+
+The [completed Kaggle review](docs/experiments/2026-12-10-student-teacher-kaggle-review.md)
+found mean Overall scores of 0.57996 (original student) and 0.58168 (teacher student),
+with the paired group confidence interval still including zero. Both remain below native BGE
+(0.60033). Keep these as validation results; do not promote the trained head from this pilot.
+The runtime checks passed, so no code re-upload or repeat of the same notebook is needed.
+
+Update only `cirr-code` using `outputs/kaggle_student_ablation_v1/cirr_code.zip`; add the separate
+`outputs/kaggle_student_assets/student_backbone.zip` Dataset (BGE only). Reuse existing CIRR,
+teacher32B and teacher-deps Datasets. Select RTX PRO6000 96GB with Internet OFF.
+
+```powershell
+python scripts/prepare_student_backbone.py
+python kaggle/build_student_notebook.py
+python scripts/package_kaggle_components.py --component code --output-dir outputs/kaggle_student_ablation_v1
+```
+
+The guide documents the prepare/teacher/train CLI phases and the fixed protocol in
+`configs/student_teacher_ablation.yaml`. Strict backbone loading supports an optional
+`retriever.model_path` for a local BGE snapshot while retaining the configured model family.
+
+## 5. Launch Bonus (+20%) MVP Web App: ComposeSearch Studio
 
 ```powershell
 uvicorn app.server:app --host 127.0.0.1 --port 8000
 ```
 Open `http://127.0.0.1:8000` in your browser to test multi-image reference selection, custom image uploads, live Stage-1 vs Stage-2 `P("yes" | Q, C)` scoring breakdown, and multi-turn iterative refinement.
+
+### So sánh các backbone retrieval mới trên local
+
+Bộ benchmark độc lập: [pipeline_lab/README.md](pipeline_lab/README.md). Chạy `.\pipeline_lab\run_local.ps1` trong môi trường CUDA đã có; so BGE, Clipstral, SigLIP2 và ensemble trên cùng CIRR val. Không tạo output nộp bài.

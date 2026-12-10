@@ -1,0 +1,78 @@
+ M .agents/rules/models-and-budget.md
+ M .gitignore
+ M README.md
+ M docs/README.md
+ M docs/decisions/README.md
+ M docs/experiments/README.md
+ M docs/requirements.md
+ M docs/team-masterplan.md
+ M src/data/cirr_dataset.py
+ M src/models/backbones.py
+?? configs/audits/
+?? configs/offline_teacher_benchmark.yaml
+?? configs/offline_teacher_benchmark_v2.yaml
+?? configs/offline_teacher_benchmark_v2_retry.yaml
+?? configs/student_teacher_ablation.yaml
+?? configs/student_teacher_labeling.yaml
+?? configs/teacher_group_audit.yaml
+?? docs/decisions/0005-cirr-offline-pseudo-labels.md
+?? docs/decisions/0006-independent-kaggle-components.md
+?? docs/decisions/0007-unrestricted-offline-teachers.md
+?? docs/decisions/0008-pinned-generative-teacher-benchmark.md
+?? docs/decisions/0009-teacher-protocol-agreement-and-versioned-prompts.md
+?? docs/decisions/0010-bounded-teacher-schema-retry.md
+?? docs/decisions/0011-image-group-audit-and-batched-teacher.md
+?? docs/decisions/0012-paired-teacher-student-validation.md
+?? docs/decisions/0013-local-retrieval-pipeline-lab.md
+?? docs/experiments/2026-12-09-cirr-autolabel-offline-rtx5060.md
+?? docs/experiments/2026-12-09-cirr-metadata-lookup-diagnostics.md
+?? docs/experiments/2026-12-09-generative-teacher-8b-nf4-local.md
+?? docs/experiments/2026-12-09-kaggle-rtx6000-autolabel-pilot.md
+?? docs/experiments/2026-12-09-public-p0-rtx5060.md
+?? docs/experiments/2026-12-10-group-audit-preparation-batch-smoke.md
+?? docs/experiments/2026-12-10-local-pipeline-lab-128-review.md
+?? docs/experiments/2026-12-10-local-pipeline-lab-smoke.md
+?? docs/experiments/2026-12-10-qwen32b-group-audit-review.md
+?? docs/experiments/2026-12-10-qwen32b-kaggle-result-review.md
+?? docs/experiments/2026-12-10-qwen32b-retry-kaggle-review.md
+?? docs/experiments/2026-12-10-qwen32b-v2-kaggle-review.md
+?? docs/experiments/2026-12-10-student-ablation-preparation.md
+?? docs/experiments/2026-12-10-student-teacher-kaggle-review.md
+?? docs/handoffs/
+?? docs/kaggle-components.md
+?? docs/kaggle-teacher-runbook.md
+?? docs/offline-teacher-plan.md
+?? docs/student-teacher-ablation.md
+?? docs/teacher-benchmark.md
+?? docs/teacher-group-audit.md
+?? kaggle/build_student_notebook.py
+?? kaggle/build_teacher_notebooks.py
+?? kaggle/cirr_student_teacher_ablation_rtx6000.ipynb
+?? kaggle/cirr_teacher_group_audit_rtx6000.ipynb
+?? kaggle/cirr_teacher_rtx6000_offline.ipynb
+?? kaggle/cirr_teacher_t4x2_online.ipynb
+?? kaggle/offline_assets.py
+?? kaggle/process_monitor.py
+?? kaggle/teacher-requirements.txt
+?? kaggle/teacher_notebook_runtime.py
+?? pipeline_lab/
+?? scripts/benchmark_cirr_teacher.py
+?? scripts/package_kaggle_components.py
+?? scripts/prepare_student_backbone.py
+?? scripts/prepare_teacher_dependencies.py
+?? scripts/prepare_teacher_group_audit.py
+?? scripts/run_student_ablation.py
+?? scripts/teacher_batching.py
+?? scripts/verify_teacher_snapshot.py
+?? src/data/group_holdout.py
+?? src/data/pseudo_labels.py
+?? src/data/student_ablation.py
+?? src/training/student_ablation.py
+?? tests/test_cirr_diagnostics.py
+?? tests/test_group_holdout_and_batches.py
+?? tests/test_kaggle_components.py
+?? tests/test_pipeline_lab.py
+?? tests/test_pseudo_labels.py
+?? tests/test_student_ablation.py
+?? tests/test_teacher_benchmark.py
+?? tests/test_teacher_notebooks.py

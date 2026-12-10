@@ -405,7 +405,7 @@ def build_backbone(cfg: dict[str, Any], allow_fallback: bool = True) -> BaseMult
             # checkpoint through it (it relies on `set_processor` + CLIP heads).
             raise NotImplementedError(f"No backbone wrapper implemented for '{name}'.")
         return BGEVLLargeBackbone(
-            model_name=name,
+            model_name=str(cfg.get("model_path") or name),
             device=str(cfg.get("device", "cuda")),
             dtype=str(cfg.get("dtype", "bfloat16")),
             text_max_length=int(cfg.get("text_max_length", 77)),

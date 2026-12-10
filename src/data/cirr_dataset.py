@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Literal
+from typing import Callable, Literal
 
 from src.data.schemas import (
     CIRQuery,
@@ -30,9 +30,11 @@ class CIRRDataset:
         root_dir: str | Path,
         split: CIRRSplit = "val",
         for_training: bool = False,
+        progress_callback: Callable[[str, int, int], None] | None = None,
     ) -> None:
         self.root_dir = Path(root_dir)
         self.split = split
+        self._progress_callback = progress_callback
         if for_training:
             DatasetSplitGuard.assert_trainable("CIRR", self.root_dir)
 
@@ -87,16 +89,20 @@ class CIRRDataset:
 
     def _load_official_cirr(self, cap_file: Path, split_file: Path) -> None:
         split_map: dict[str, str] = json.loads(split_file.read_text(encoding="utf-8"))
-        for img_id, rel_path in split_map.items():
+        for index, (img_id, rel_path) in enumerate(split_map.items(), 1):
             abs_path = self._resolve_image_path(rel_path)
             self._id_to_path[img_id] = abs_path
             self.corpus.append(CorpusItem(image_id=str(img_id), image_path=abs_path))
+            if self._progress_callback and (index % 1000 == 0 or index == len(split_map)):
+                self._progress_callback("corpus paths", index, len(split_map))
 
         annotations = json.loads(cap_file.read_text(encoding="utf-8"))
-        for item in annotations:
+        for index, item in enumerate(annotations, 1):
             query_id = str(item["pairid"])
             ref_id = str(item["reference"])
-            ref_path = self._id_to_path.get(ref_id, self._resolve_image_path(ref_id))
+            # dict.get(default=resolver(...)) eagerly calls the expensive resolver
+            # even on a hit. On remote mounts that meant many pointless stat calls.
+            ref_path = self._id_to_path.get(ref_id) or self._resolve_image_path(ref_id)
             caption = str(item["caption"])
             members = [str(m) for m in item.get("img_set", {}).get("members", [])]
 
@@ -133,6 +139,8 @@ class CIRRDataset:
                     positive_ids={target_hard},
                     hard_negative_ids=hard_negs,
                 )
+            if self._progress_callback and (index % 1000 == 0 or index == len(annotations)):
+                self._progress_callback("query annotations", index, len(annotations))
 
     def _load_unified_json(self, corpus_file: Path, queries_file: Path) -> None:
         raw_corpus = json.loads(corpus_file.read_text(encoding="utf-8"))
@@ -159,7 +167,7 @@ class CIRRDataset:
                 )
             ]
             ref_paths = [
-                self._id_to_path.get(rid, self._resolve_image_path(rid))
+                self._id_to_path.get(rid) or self._resolve_image_path(rid)
                 for rid in ref_ids
             ]
             if "reference_paths" in entry and not ref_paths:

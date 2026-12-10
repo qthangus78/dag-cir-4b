@@ -35,6 +35,8 @@ PinPoint chỉ dùng để đánh giá (DR-02). Pipeline cuối dùng mô hình 
 
 ## 4. Kiến trúc và ngân sách tham số
 
+Teacher chỉ sinh dữ liệu CIRR train offline được miễn giới hạn tham số theo [ADR 0007](decisions/0007-unrestricted-offline-teachers.md). Bảng dưới vẫn là ngân sách pipeline cuối, gồm model indexing; chưa thay model hoặc giới hạn auditor. [Model teacher lớn đang đề xuất](offline-teacher-plan.md), chưa được chạy.
+
 Thiết kế dùng BGE-VL và FAISS để lấy tập ứng viên, sau đó dùng Qwen để chấm lại và trộn điểm. DAG head nằm trong thiết kế và được bật trong [`default_4b_pipeline.yaml`](../configs/default_4b_pipeline.yaml). Chế độ nghiêm ngặt của cấu hình này yêu cầu checkpoint đã train. Các lượt P0/P1 được ghi trong [onboarding](onboarding.md#63-những-chỗ-tài-liệu-hoặc-config-lệch-với-thực-tế) chạy với DAG head tắt.
 
 ```mermaid
@@ -129,3 +131,7 @@ Xem [kế hoạch ba tuần §3](three-week-execution-plan.md#3-thí-nghiệm-v�
 ## 7. Chạy thử
 
 Xem README để [chạy unit test và demo end-to-end](../README.md#2-quick-verification--unit-tests) hoặc [mở ComposeSearch Studio](../README.md#4-launch-bonus-20-mvp-web-app-composesearch-studio).
+
+## Các tổ hợp thử nghiệm local (chưa thay pipeline chính)
+
+Xem [ADR0013](decisions/0013-local-retrieval-pipeline-lab.md) và [hướng dẫn lab](../pipeline_lab/README.md). Ngân sách chưa head: Clipstral+Qwen2B **3.369.152.257**; SigLIP2+Qwen2B **3.264.087.730**; BGE+Clipstral+Qwen2B **3.796.768.770**. Model mới Apache2.0, revision cố định trong `pipeline_lab/suite.yaml`; phải đếm thực khi load. Đây là cấu hình thí nghiệm, chưa có bằng chứng thay baseline.

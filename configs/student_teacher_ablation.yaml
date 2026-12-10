@@ -1,0 +1,33 @@
+# Fixed pilot protocol. No checkpoint or hyperparameter selection using PinPoint.
+scope: cirr_student_teacher_ablation
+audit_manifest: configs/audits/cirr_train_group_audit_v1.json
+audit_manifest_sha256: 88239cf079846e34fd8a30ddfceb3eab45c8255e39a701e90df2003def9f85c4
+backbone:
+  backbone_name: BAAI/BGE-VL-large
+  revision: 40fb48217f521df22a2a5bf15edd52ed1146ef05
+  backbone_license: MIT
+  device: cuda
+  dtype: bfloat16
+  text_max_length: 77
+  image_loader_workers: 8
+encode_batch_size: 64
+teacher_config: configs/student_teacher_labeling.yaml
+teacher_profile: rtx6000_32b_bf16
+mining_seed: 20261210
+teacher_queries: 1024
+candidates_per_query: 3
+teacher_positive_weight: 0.25
+seeds: [42, 43, 44]
+epochs: 8
+batch_size: 256
+learning_rate: 0.0002
+weight_decay: 0.01
+temperature: 0.05
+hidden_dim: 1024
+dropout: 0.1
+native_blend_weight: 0.55
+ortho_repulsion_beta: 0.22
+eval_batch_size: 128
+bootstrap_samples: 2000
+bootstrap_seed: 419
+primary_metric: Overall_Score

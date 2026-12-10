@@ -1,0 +1,48 @@
+scope: offline_data_preparation
+seed: 419
+query_limit: 8
+max_new_tokens: 512
+min_pixels: 16384
+max_pixels: 200704
+prompt_version: cir-condition-judge-v2
+profiles:
+  local_8b_nf4:
+    model: Qwen/Qwen3-VL-8B-Instruct
+    revision: 0c351dd01ed87e9c1b53cbc748cba10e6187ff3b
+    license: Apache-2.0
+    architecture_parameters: 8767123696
+    dtype: bfloat16
+    quantization: nf4
+    skip_quantization_modules: []
+    gpu_memory_gib:
+    - 6
+  t4_8b_fp16:
+    model: Qwen/Qwen3-VL-8B-Instruct
+    revision: 0c351dd01ed87e9c1b53cbc748cba10e6187ff3b
+    license: Apache-2.0
+    architecture_parameters: 8767123696
+    dtype: float16
+    quantization: none
+    gpu_memory_gib:
+    - 12
+    - 12
+  rtx6000_32b_bf16:
+    model: Qwen/Qwen3-VL-32B-Instruct
+    revision: 0cfaf48183f594c314753d30a4c4974bc75f3ccb
+    license: Apache-2.0
+    architecture_parameters: 33357390064
+    dtype: bfloat16
+    quantization: none
+    gpu_memory_gib:
+    - 82
+selection_manifest: configs/audits/cirr_train_group_audit_v1.json
+selection_manifest_sha256: 88239cf079846e34fd8a30ddfceb3eab45c8255e39a701e90df2003def9f85c4
+schema_retries: 0
+batch_policy:
+  candidates:
+  - 2
+  - 4
+  - 8
+  - 16
+  target_allocated_gib: 86
+  min_free_gib: 6

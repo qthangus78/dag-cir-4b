@@ -1,0 +1,37 @@
+seed: 419
+query_limit: 128
+pool_size: 50
+image_batch_size: 2
+text_weight: 0.5
+rrf_constant: 60
+fusion_alpha: 0.68
+dtype: bfloat16
+models:
+  bge:
+    id: BAAI/BGE-VL-large
+    revision: 40fb48217f521df22a2a5bf15edd52ed1146ef05
+    license: MIT
+    parameters: 427616513
+  clipstral:
+    id: mistralai/Mistral-Multimodal-Embed-1B
+    revision: bfdaf7bd6fd65a1c3c5cbb3cecf884ce153751ff
+    license: Apache-2.0
+    parameters: 1241620225
+  siglip2:
+    id: google/siglip2-so400m-patch16-512
+    revision: ceea1cba8130d8271436da4828633198c176a775
+    license: Apache-2.0
+    parameters: 1136555698
+reranker:
+  id: Qwen/Qwen3-VL-Reranker-2B
+  revision: 4bd860ac4f15ad1897a214615cccc700f8f71818
+  license: Apache-2.0
+  parameters: 2127532032
+  batch_size: 1
+  min_pixels: 4096
+  max_pixels: 262144
+pipelines:
+  bge: [bge]
+  clipstral: [clipstral]
+  siglip2: [siglip2]
+  bge_clipstral: [bge, clipstral]

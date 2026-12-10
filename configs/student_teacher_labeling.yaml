@@ -1,0 +1,22 @@
+# New training candidates only. This is not a repeat of the frozen group audit.
+scope: offline_data_preparation
+seed: 419
+query_limit: 8
+max_new_tokens: 512
+min_pixels: 16384
+max_pixels: 200704
+prompt_version: cir-condition-judge-v2
+schema_retries: 0
+profiles:
+  rtx6000_32b_bf16:
+    model: Qwen/Qwen3-VL-32B-Instruct
+    revision: 0cfaf48183f594c314753d30a4c4974bc75f3ccb
+    license: Apache-2.0
+    architecture_parameters: 33357390064
+    dtype: bfloat16
+    quantization: none
+    gpu_memory_gib: [82]
+batch_policy:
+  candidates: [4, 8, 16, 32, 48]
+  target_allocated_gib: 86
+  min_free_gib: 6
