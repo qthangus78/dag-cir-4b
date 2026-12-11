@@ -178,13 +178,21 @@ class CrossModalReranker:
         modification_text: str,
         candidate_paths: list[str],
         removed_concepts: list[str] | None = None,
+        instruction: str | None = None,
     ) -> np.ndarray:
-        """Returns P('yes' | Query, Candidate_i) in [0, 1] for each candidate path."""
+        """Returns P('yes' | Query, Candidate_i) in [0, 1] for each candidate path.
+
+        `instruction` replaces the task instruction for this call only. It must be a
+        fixed template from the config (CR-05), never text written for one query.
+        `reference_paths` may be empty: the query is then text only.
+        """
         if not candidate_paths:
             return np.zeros(0, dtype=np.float32)
 
         if not self._using_fallback and self.torch_module is not None:
-            return self._score_with_vlm(reference_paths, modification_text, candidate_paths)
+            return self._score_with_vlm(
+                reference_paths, modification_text, candidate_paths, instruction=instruction
+            )
         return self._score_with_local_verifier(
             reference_paths,
             modification_text,
@@ -201,11 +209,15 @@ class CrossModalReranker:
         }
 
     def build_messages(
-        self, reference_paths: list[str], modification_text: str, candidate_path: str
+        self,
+        reference_paths: list[str],
+        modification_text: str,
+        candidate_path: str,
+        instruction: str | None = None,
     ) -> list[dict[str, Any]]:
         """Official layout: '<Instruct>: ...' '<Query>:' [ref images] text '\\n<Document>:' [image]."""
         user_content: list[dict[str, Any]] = [
-            {"type": "text", "text": "<Instruct>: " + self.instruction},
+            {"type": "text", "text": "<Instruct>: " + (instruction or self.instruction)},
             {"type": "text", "text": "<Query>:"},
             *(self._image_item(p) for p in reference_paths),
             {"type": "text", "text": modification_text},
@@ -225,6 +237,7 @@ class CrossModalReranker:
         reference_paths: list[str],
         modification_text: str,
         candidate_paths: list[str],
+        instruction: str | None = None,
     ) -> np.ndarray:
         import torch
         from qwen_vl_utils import process_vision_info
@@ -233,7 +246,7 @@ class CrossModalReranker:
         with torch.inference_mode():
             for start in range(0, len(candidate_paths), self.batch_size):
                 conversations = [
-                    self.build_messages(reference_paths, modification_text, c)
+                    self.build_messages(reference_paths, modification_text, c, instruction)
                     for c in candidate_paths[start : start + self.batch_size]
                 ]
                 texts = [
@@ -273,8 +286,11 @@ class CrossModalReranker:
             if isinstance(self._local_backbone, LightweightLocalVisualTextBackbone)
             else LightweightLocalVisualTextBackbone()
         )
-        ref_slots = np.mean([helper._extract_image_slots(p) for p in reference_paths], axis=0)
         txt_slots = helper._extract_text_slots(modification_text)
+        if reference_paths:
+            ref_slots = np.mean([helper._extract_image_slots(p) for p in reference_paths], axis=0)
+        else:  # text-only query (e.g. a condition tied to no reference image)
+            ref_slots = np.zeros_like(txt_slots)
 
         # Desired target profile preserves unmodified reference traits while enforcing text deltas
         active_mask = (np.abs(txt_slots) > 0.2).astype(np.float32)
