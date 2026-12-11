@@ -221,7 +221,7 @@ python scripts/run_retrieval.py --phase fuse   @common   # model-free: gate + fu
   python scripts/kaggle_package.py --username <kaggle-user> --name p1fp16_val_shard0of14 `
     --config configs/p1_rerank_gate_margin_fp16.yaml --split val --shard 0/14 --score-full-pool
   ```
-  The kernel (`kaggle/kernel_entry.py`) installs the pinned `transformers`/`qwen-vl-utils` versions, finds the code and the CIRR mirror (`anhngzv/cirr-cir`) under `/kaggle/input`, downloads the models from Hugging Face, and writes everything to `/kaggle/working/out/<name>` (`kaggle_env.json` records the GPU, torch and transformers versions).
+  The kernel (`kaggle/kernel_entry.py`) installs the pinned `transformers`/`qwen-vl-utils` versions, finds the code and the CIRR mirror (`anhngzv/cirr-cir`) under `/kaggle/input`, downloads the models from Hugging Face, and writes everything to `/kaggle/working/out/<name>` (`kaggle_env.json` records the GPU, torch and transformers versions). The job settings are embedded in the kernel script, because a script kernel uploads only its code file. Internet-off accelerators (for example `--machine-shape NvidiaRtxPro6000 --competition <slug>`, bf16 configs) need a one-time `--job deps` kernel. That kernel downloads the pinned wheels and the config's Hugging Face weights. Pass it to the GPU job as `--offline-deps <user>/<slug>`, and the GPU kernel then installs and loads from that kernel's output with `HF_HUB_OFFLINE=1` (`docs/handoff/verifier-gpu-runbook.md`).
 * Per-query latency in two-phase diagnostics = stage-1 time + gate-selected candidates x measured reranker time per candidate + fusion time.
 * Cached files are bound to the exact stage-1 run (sha256) and configuration; scores from a fallback reranker, from another stage-1 run, or from an edited file are refused (strict mode) or flagged `FALLBACK_DO_NOT_SUBMIT`.
 * PinPoint (`--dataset-type pinpoint`): tune on CIRR `val` only. `--score-full-pool` is refused, and metrics on PinPoint labels are computed only with `--final-pinpoint-eval` (post-competition analysis; recorded in the diagnostics). Until the Codabench deadline (2026-12-23) that flag scores ONE method for the whole team, only from a git checkout with a clean tree, and never with `--allow-fallback`: the method fingerprint covers the models (and the DAG-head checkpoint's contents), prompt, gate, fusion, `--top-k` and the ranking code (`src/pipeline`, `src/models`, `src/indexing`, the query normalizer, `run_retrieval.py`). The first successful non-fallback run writes it to `docs/submissions/final_pinpoint_eval_lock.json` (commit that file); the same method can be re-scored and any other method is refused at the start of the phase, so the flag cannot become a tuning loop (DR-02). After the deadline every method can be scored for the report's analysis.
@@ -254,6 +254,29 @@ foreach ($name in @('bge_qwen_full_top50', 'p1_rerank_gate_margin')) {
 `--query-ids` applies before `--shard`, only to CIRR val rerank/fusion or tuning. Fused query subsets are always flagged `DO_NOT_SUBMIT`. The full Top-50 control and P1 share model and fusion settings, so their paired comparison isolates the gate. Freeze any selected settings before running on the holdout.
 
 For the multi-reference experiment, use `configs/bge_qwen_rrf_full_top50.yaml` with a labeled, non-PinPoint multi-image dev gallery. Run the full Top-50 control on the same queries and gallery. The prototype changes which candidates enter the pool and uses the original combined-vector cosine to order that pool. Give each pool a separate `--work-dir`, because reranker caches are tied to their stage-1 candidates.
+
+### Verifier comparison: holistic vs per-condition (H2)
+
+Scores one locked shortlist with the Stage-2 reranker, holistically and once per automatically split condition, then compares the two on CPU. Hand-off formats: `docs/handoff/handoff-schemas.md`. Running the GPU step on Kaggle: `docs/handoff/verifier-gpu-runbook.md`.
+
+```powershell
+# CPU: stage-1 cache -> A0 shortlist (schema v1)
+python scripts/stage1_to_shortlist.py --work-dir artifacts/cirr_gate_work --pool-id a0_cirrval_tune `
+  --query-ids artifacts/cirr_grouped_val/tune.json --data-dir data/CIRR --split val `
+  --out outputs/handoff/shortlist__a0_cirrval_tune.jsonl
+# GPU: full-pool verifier cache (resumable; --shard i/n for several GPUs; PinPoint refused)
+python scripts/score_verifier_cache.py --config configs/verifier_per_condition_fp16.yaml `
+  --shortlist outputs/handoff/shortlist__a0_cirrval_tune.jsonl --conditions <conditions.jsonl> `
+  --data-dir data/CIRR --split val --scoring both --batch a0_cirrval_tune --out-dir outputs/verifier
+# CPU: pairwise win/tie, mAP/Recall before and after fusion, paired ΔmAP@10, aggregation sweep (tune only)
+python scripts/eval_verifier.py --config configs/verifier_per_condition_fp16.yaml `
+  --shortlist outputs/handoff/shortlist__a0_cirrval_tune.jsonl `
+  --verifier (Get-ChildItem outputs/verifier/verifier__a0_cirrval_tune_*.jsonl).FullName `
+  --data-dir data/CIRR --split val --query-ids artifacts/cirr_grouped_val/tune.json --sweep `
+  --out-dir outputs/verifier_eval/a0_cirrval_tune
+```
+
+Every input passes the three PinPoint guard layers before it is read (DR-02). `--sweep` runs on tune queries only, and annotator-written (`gold`) conditions need `--gold-diagnostic` and never enter a sweep. On Kaggle, `scripts/kaggle_package.py --job verifier` bundles the same steps (it builds the A0 shortlist itself on CIRR when `--shortlist` is omitted).
 
 ### Local export preflight
 

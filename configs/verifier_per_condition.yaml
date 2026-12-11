@@ -1,0 +1,119 @@
+# ==============================================================================
+# CS419 CIR — Verifier comparison (holistic vs per-condition), bfloat16 for GPUs
+# with bf16 tensor cores (Kaggle RTX Pro 6000, RTX 4050). Copy of
+# verifier_per_condition_fp16.yaml; only the two dtype lines differ, so it matches
+# the bf16 P1 config (p1_rerank_gate_margin.yaml) plus `condition_scoring`.
+# Used by scripts/score_verifier_cache.py and scripts/eval_verifier.py.
+# Same models as P1: BAAI/BGE-VL-large + Qwen/Qwen3-VL-Reranker-2B
+# (2,555,148,545 params, exact_pytorch, ADR 0003). No new model: per-condition
+# scoring reuses the reranker weights with two fixed instruction templates.
+# bf16 and fp16 caches have different fingerprints: never mix them in one report.
+# Do not edit after a logged run: copy to a new file (CR-06).
+# ==============================================================================
+project:
+  name: "DAG-CIR-4B"
+  seed: 42
+  autonomous_mode: true          # Strictly no human-in-the-loop during inference
+  max_parameter_budget: 4000000000
+
+# Stage 0: Linguistic & Question Canonicalization (handles PinPoint 16.7% questions)
+query_normalizer:
+  enabled: true
+  strip_conversational_prefix: true
+  detect_negation_and_swap: true
+
+# Stage 1: Fast Offline Indexing + Difference-Aware Multi-Image Composed Retriever
+retriever:
+  # Primary choice: "BAAI/BGE-VL-large" (~0.428B params, MIT License — MMRet-CLIP-L).
+  # Exact HF repo id casing; the index records this string as its backbone signature.
+  # Only the BGE-VL wrapper is implemented (other names fail / fall back).
+  # Local testing fallback when PyTorch/HF weights aren't downloaded: "lightweight_local"
+  backbone_name: "BAAI/BGE-VL-large"
+  backbone_license: "MIT"
+  expected_backbone_params: 428000000
+  embed_dim: 768
+  device: "cuda"                 # Automatically falls back to "cpu" if CUDA unavailable
+  dtype: "bfloat16"
+  text_max_length: 77            # CLIP text window; longer queries are truncated (not crashed)
+  image_loader_workers: 8        # CPU threads decoding images for the backbone (JPEG decode is the bottleneck)
+
+  # Contribution #1: Difference-Aware Gated Multi-Image Combiner (DAG-CIR Head)
+  dag_head:
+    enabled: false               # P0 baseline: BGE-VL native composed query (head not trained yet)
+    hidden_dim: 1024
+    num_attention_heads: 8
+    dropout: 0.1
+    # Orthogonal reference subtraction weight (suppresses unchanged-reference false positives)
+    ortho_repulsion_beta: 0.22
+    # Final query = normalize(w * native_composed + (1 - w) * head). Training uses the
+    # same w; a trained checkpoint stores and overrides it.
+    native_blend_weight: 0.55
+    # Strict mode requires this trained checkpoint. `checkpoint_path: null` runs the
+    # training-free analytic composition instead (untested on CIRR so far). If the
+    # trained head does not beat the epoch-0 backbone-only baseline printed by
+    # train_dag_head.py on CIRR val, use `enabled: false`.
+    checkpoint_path: "checkpoints/dag_cir_best.pt"
+
+# Offline Vector Index (reported separately from online query latency per Slide 8)
+index:
+  backend: "faiss"               # Falls back to vectorized numpy if faiss unavailable
+  index_type: "FlatIP"           # Options: "FlatIP" (exact, ideal for ~110K corpus), "HNSW32"
+  normalize_l2: true
+  batch_size: 128
+
+# Stage 2: Uncertainty-Gated Cross-Modal MLLM Reranker
+reranker:
+  enabled: true
+  # Primary choice: "Qwen/Qwen3-VL-Reranker-2B" (~2.128B params, Apache-2.0 License)
+  model_name: "Qwen/Qwen3-VL-Reranker-2B"
+  model_license: "Apache-2.0"
+  expected_params: 2128000000
+  dtype: "bfloat16"
+  # Candidates per forward pass (left-padded). Measured on an RTX 4050 6 GB (ADR 0003):
+  # batching gives no speed-up once the GPU is compute-bound, and above ~4.5 GB VRAM
+  # Windows spills to shared memory (5-7x slower). Raise it only on larger GPUs.
+  batch_size: 4
+  # Fixed task instruction in the reranker's official <Instruct> slot (same for every query).
+  instruction: "Given one or more reference images and a modification text, judge whether the candidate image shows the reference content with the requested modification applied."
+  # Per-image resolution bounds (pixels; 1 visual token = 32 x 32 px). The official
+  # default (1800 tokens = 1843200) costs ~0.8 s per candidate on a 736x1104 PinPoint
+  # image (RTX 4050): ~40 s per 50-candidate query. 256 tokens: ~0.28 s per candidate.
+  # Accuracy impact must be measured on CIRR val before changing it.
+  min_pixels: 4096
+  max_pixels: 262144
+
+  # Contribution #2: Dynamic Uncertainty Gate (cuts average latency by ~55%)
+  adaptive_gate:
+    enabled: true
+    stage1_pool_size: 50         # Retrieve Top-50 from FAISS
+    min_rerank_k: 15             # Confident queries only rerank Top-15
+    max_rerank_k: 50             # Ambiguous / multi-image / negation queries rerank Top-50
+    margin_threshold: 0.015      # P1: Top1 - Top5 cosine margin threshold
+    entropy_threshold: .inf      # P1: entropy criterion off (median entropy 3.74 on CIRR val sent ~all queries to Top-50)
+
+# Stage 3: Calibrated Score Fusion & Reference-Clone Suppression
+fusion:
+  rerank_weight_alpha: 0.8       # P1: weight on calibrated Stage-2 P("yes" | Q, C_i)
+  clone_similarity_threshold: 0.965
+  clone_penalty_gamma: 0.25      # Penalize near-identical copies of reference image
+  negation_boost_penalty: 0.15   # Extra penalty when explicit negation cue is present
+  tail_prior_scale: 0.0          # P1: non-reranked tail uses P(yes) ~= tail_prior_scale * stage1_norm
+
+# Submission & Evaluation Settings
+submission:
+  top_k: 50                      # Must satisfy 1 <= K <= 50, descending order
+  eval_ks: [1, 5, 10, 25, 50]
+
+# Per-condition verification (H2). Templates are fixed for every query (CR-05);
+# the condition texts come from the automatic splitter (CR-04). The aggregation
+# is replayed offline from raw scores: these values are only the default stored
+# in the cache's `score` field, chosen on the tune split (docs/handoff/handoff-schemas.md).
+condition_scoring:
+  instruction_with_reference: "Given a reference image and one requirement, judge whether the candidate image satisfies the requirement with respect to the reference image."
+  instruction_global: "Judge whether the candidate image satisfies the requirement."
+  aggregation:
+    method: "geomean"            # min | geomean | mean
+    include_holistic: true       # holistic P(yes) counts as one more required term
+    soft_weight: 0.5             # weight of a non-required condition (required = 1)
+    uncertainty_band: 0.1        # |P - 0.5| < band -> recorded in uncertain_conds
+    uncertain_floor: null        # null: uncertain conditions are only recorded, not softened
