@@ -18,8 +18,10 @@ không head/gate/teacher/train/clone penalty. Models/revisions/licenses giữ ng
 **2.555.148.545param** gồm indexing; exact audit trước export, không fallback.
 
 Tái dùng4Input: code public mới + CIRR + teacher-deps + cirr-runtime cũ. Code Input
-`cirr_code.zip` version2 chứa public_inputs.zip/source/public_origin; notebook khóa hash
-origin để không ghép nhầm code validation. Toàn bộ pip offline no-index, HF offline và
+`cirr_code.zip` version2 chứa public_inputs.b64/source/public_origin; notebook khóa hash
+origin để không ghép nhầm code validation. ZIP CSV gốc được bọc base64 để không bị import
+Dataset xử lý như archive lồng; runtime giải mã nguyên byte và kiểm SHA256 trước đọc,
+không repack CSV hoặc bỏ kiểm integrity. Toàn bộ pip offline no-index, HF offline và
 weights từ manifest runtime; không Clipstral/vLLM/SDK inference service.
 
 Runner public hỗ trợ1device RTX; T4 mặc định giữ2device. BGE gallerybatch128, CPUthreads8

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import io
+import base64
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -14,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'kaggle'), str(ROOT / 'kaggle/shared')]
 
 from build_public_rtx6000_notebook import notebook, package_source, source_payload
-from public_rtx6000_runtime import execute, offline_config
+from public_rtx6000_runtime import execute, offline_config, restore_public_inputs
 from run_public_pretrained import score_devices, shard_positions
 from pipeline_lab.batching import probe_items
 
@@ -26,6 +28,31 @@ class TestPublicRtx6000(unittest.TestCase):
             extras = {p.relative_to(ROOT).as_posix() for p in build.call_args.args[2]}
             self.assertTrue({'kaggle/retrieval_notebook_runtime.py', 'kaggle/shared/public_rtx6000_runtime.py',
                              'configs/kaggle/public_bge100_rtx6000.yaml'} <= extras)
+            self.assertTrue(build.call_args.kwargs['encode_public_inputs'])
+
+    def test_public_inputs_restore_exact_zip_bytes_and_detect_corruption(self) -> None:
+        raw = io.BytesIO()
+        with zipfile.ZipFile(raw, 'w') as stream:
+            stream.writestr('queries.csv', 'input_id,instruction\nq,change\n')
+            stream.writestr('images.csv', 'image_id,location\ni,dev/i.png\n')
+        blob = raw.getvalue()
+        origin = {'public_inputs_member': 'public_inputs.b64', 'public_inputs_encoding': 'base64',
+                  'public_inputs_sha256': hashlib.sha256(blob).hexdigest()}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'input'; root.mkdir()
+            work = Path(tmp) / 'work'; work.mkdir()
+            (root / 'public_inputs.b64').write_bytes(base64.b64encode(blob))
+            path = restore_public_inputs(root, work, origin)
+            self.assertEqual(path.read_bytes(), blob)
+            self.assertFalse((root / 'public_inputs.zip').exists())
+            (root / 'public_inputs.b64').write_bytes(base64.b64encode(b'corrupt'))
+            with self.assertRaises(ValueError):
+                restore_public_inputs(root, work, origin)
+            self.assertEqual(path.read_bytes(), blob)
+            (root / 'public_inputs.b64').write_bytes(base64.b64encode(blob))
+            path.write_bytes(b'previous-run')
+            with self.assertRaises(FileExistsError):
+                restore_public_inputs(root, work, origin)
 
     def test_representative_calibration_covers_range_without_changing_inference_inputs(self) -> None:
         items = list(range(10))
@@ -88,7 +115,7 @@ class TestPublicRtx6000(unittest.TestCase):
         blob = io.BytesIO()
         with zipfile.ZipFile(blob, 'w') as stream:
             stream.writestr('public_origin.json', '{"git_dirty":false}')
-            stream.writestr('public_inputs.zip', b'public-csv-placeholder')
+            stream.writestr('public_inputs.b64', base64.b64encode(b'public-csv-placeholder'))
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             mount = root / 'input/code'
@@ -98,6 +125,9 @@ class TestPublicRtx6000(unittest.TestCase):
                 package_source(blob.getvalue(), {'git_dirty': True}, target)
             self.assertFalse(target.exists())
             package_source(blob.getvalue(), {'git_dirty': False, 'git_commit': 'abc'}, target)
+            with zipfile.ZipFile(target) as packaged:
+                self.assertIn('public_inputs.b64', packaged.namelist())
+                self.assertFalse(any(name.endswith('.zip') for name in packaged.namelist()))
             component = locate_component(root / 'input', root / 'work', 'cirr-code')
             self.assertEqual(verify_component(component, 'cirr-code')['kind'], 'cirr-code')
             with self.assertRaises(FileExistsError):

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,6 +17,22 @@ from offline_assets import file_hash, locate_component, read_manifest, verify_co
 from pipeline_lab.progress import run_streamed
 from retrieval_notebook_runtime import install_retrieval_overlay
 from teacher_notebook_runtime import preflight
+
+
+def restore_public_inputs(root: Path, work: Path, origin: dict[str, Any]) -> Path:
+    """Decode original ZIP bytes into writable storage, without repacking the CSVs."""
+    if (origin.get('public_inputs_member') != 'public_inputs.b64'
+            or origin.get('public_inputs_encoding') != 'base64'):
+        raise ValueError('Attach the updated public code Dataset with base64-protected public inputs')
+    blob = base64.b64decode((root / 'public_inputs.b64').read_bytes(), validate=True)
+    if hashlib.sha256(blob).hexdigest() != origin['public_inputs_sha256']:
+        raise ValueError('Decoded public CSV archive checksum mismatch')
+    path = work / 'public_inputs.zip'
+    if path.exists() and path.read_bytes() != blob:
+        raise FileExistsError('Preserve previous public inputs; use a new run directory')
+    path.write_bytes(blob)
+    print('[public-input] restored original ZIP bytes from base64; SHA256 PASS', flush=True)
+    return path
 
 
 def offline_config(catalog: Path, settings: Path, runtime: Path) -> dict[str, Any]:
@@ -38,8 +56,7 @@ def execute(work: Path, logs: Path) -> None:
     for name, sha in origin['source_sha256'].items():
         if file_hash(ROOT / name) != sha:
             raise ValueError('Public source differs from frozen origin')
-    if file_hash(ROOT / 'public_inputs.zip') != origin['public_inputs_sha256']:
-        raise ValueError('Public CSV checksum mismatch')
+    public_zip = restore_public_inputs(ROOT, work, origin)
     # Force HF offline; all package/model resolution below uses local Input components.
     os.environ.update(HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', HF_HUB_DISABLE_TELEMETRY='1')
     inputs = Path('/kaggle/input')
@@ -68,7 +85,7 @@ def execute(work: Path, logs: Path) -> None:
     phase, receipt = work / 'public_phase', work / 'public_phase_receipt.json'
     child([sys.executable, '-u', '-c',
            'import json; from pathlib import Path; from pipeline_lab.public_phase import prepare_phase; '
-           f'r=prepare_phase(Path({str(ROOT / "public_inputs.zip")!r}),Path({str(component / "CIRR")!r}),'
+           f'r=prepare_phase(Path({str(public_zip)!r}),Path({str(component / "CIRR")!r}),'
            f'json.loads(Path({str(component / "component_manifest.json")!r}).read_text(encoding="utf-8-sig")),'
            f'Path({str(phase)!r}),4181,2297); Path({str(receipt)!r}).write_text(json.dumps(r))'], env, logs / 'public_inputs')
     child([sys.executable, '-m', 'pip', 'freeze'], env, logs / 'pip_freeze')

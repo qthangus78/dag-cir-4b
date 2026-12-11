@@ -21,7 +21,7 @@ def source_payload(public_archive: Path) -> tuple[bytes, dict[str, Any]]:
     extras = [ROOT / n for n in ('kaggle/shared/public_rtx6000_runtime.py',
         'kaggle/shared/build_public_rtx6000_notebook.py', 'kaggle/retrieval_notebook_runtime.py',
         'configs/kaggle/public_bge100_rtx6000.yaml')]
-    return payload(public_archive, 'submission', extras)
+    return payload(public_archive, 'submission', extras, encode_public_inputs=True)
 
 
 def notebook(origin: dict[str, Any]) -> dict[str, Any]:
@@ -67,7 +67,8 @@ for path in sorted((RUN_WORK / 'results/submissions').glob('*/codabench_submissi
         title += '**PREVIEW: source chưa commit sạch. Chưa chạy GPU; tạo lại bằng Stage Package sau commit.**\n\n'
     title += ('Gắn4Input: public code mới, cirr-dataset, teacher-deps, cirr-runtime cũ. '
               'Internet **OFF**. Không cần Clipstral, không tải package/weights online, không vLLM. '
-              'CSV official public-inputs.zip nằm trong code Dataset, chỉ gallery từ CIRR Input; không train/PinPoint.\n\n'
+              'CSV official public-inputs.zip được bọc base64 trong code Dataset để Kaggle không tự giải nén ZIP lồng. '
+              'Giải mã/kiểm SHA256 ở thư mục working; gallery từ CIRR Input, không train/PinPoint.\n\n'
               'Full4181query/2297ảnh, BF16, BGE Top100 → Qwen HF → '
               '0,32minmax(cosine)+0,68Pyes → output50. Ngân sách2.555.148.545param gồm indexing. '
               'Không dùng lại prediction validation RTX cũ để nộp; inference mới trên đúng ID public.\n')

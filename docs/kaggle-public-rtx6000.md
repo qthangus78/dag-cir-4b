@@ -49,7 +49,15 @@ Nếu chưa commit sạch, script dừng trước đóng gói; không cần bậ
    Gỡ code validation cũ khỏi Inputs để locator chỉ thấy một component cirr-code.
    Không cần Clipstral extra hoặc weights/deps mới; không tải gì trên RTX.
 4. Run All. Public CSV chính thức nằm trong code ZIP, không chứa ảnh/train-data.zip.
+   Public ZIP được lưu dạng **public_inputs.b64** trong code Dataset để tránh bị xử lý
+   như ZIP lồng khi import Dataset. Runtime giải mã nguyên byte vào thư mục writable,
+   kiểm SHA256 ZIP gốc rồi mới đọc CSV. Không repack hoặc bỏ checksum.
    Ảnh đọc từ CIRR Input theo location public và kiểm checksum; không tái sử dụng ranking RTX cũ.
+
+Nếu bundle cũ báo thiếu `public_inputs.zip` ngay trong cell verify, chưa có model chạy.
+Không bỏ verify hoặc sửa manifest trong Kaggle. Chạy lại Stage Test với bản sửa,
+chốt source sạch rồi Stage Package, cập nhật code Dataset bằng ZIP mới và import đúng
+notebook cùng thư mục upload. Giữ3Input CIRR/deps/runtime cũ; chỉ thay code/metadata.
 
 ## 4. Hiệu năng
 

@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def payload(public_archive: Path, run_mode: str = 'experiment',
-            extra_files: list[Path] | None = None) -> tuple[bytes, dict[str, Any]]:
+            extra_files: list[Path] | None = None, *,
+            encode_public_inputs: bool = False) -> tuple[bytes, dict[str, Any]]:
     if run_mode not in {'experiment', 'submission'}:
         raise ValueError('Unknown public run mode')
     digest = hashlib.sha256(public_archive.read_bytes()).hexdigest()
@@ -45,7 +46,14 @@ def payload(public_archive: Path, run_mode: str = 'experiment',
     origin = {'git_commit': commit, 'git_dirty': dirty, 'run_mode': run_mode, 'public_archive_sha256': digest,
               'public_inputs_sha256': hashlib.sha256(public).hexdigest(),
               'source_sha256': {n: hashlib.sha256(b).hexdigest() for n, b in blobs.items()}}
-    blobs.update({'public_inputs.zip': public, 'public_origin.json': json.dumps(origin, indent=2).encode()})
+    if encode_public_inputs:
+        # Dataset importers may recursively unpack ZIPs. Text preserves the original
+        # ZIP bytes without exposing another archive to automatic extraction.
+        origin.update(public_inputs_member='public_inputs.b64', public_inputs_encoding='base64')
+        blobs['public_inputs.b64'] = base64.b64encode(public)
+    else:
+        blobs['public_inputs.zip'] = public
+    blobs['public_origin.json'] = json.dumps(origin, indent=2).encode()
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, 'w', zipfile.ZIP_DEFLATED) as archive:
         for name, blob in sorted(blobs.items()):
