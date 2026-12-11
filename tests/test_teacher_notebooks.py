@@ -10,20 +10,19 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "kaggle"))
 sys.path.insert(0, str(ROOT / "scripts"))
-from build_teacher_notebooks import notebook
+from build_teacher_notebooks import audit_notebook, notebook
 from teacher_notebook_runtime import find_model, install_overlay, preflight, results_zip, run_benchmark
 from prepare_teacher_dependencies import validate_wheels
 
 
 class TestTeacherNotebooks(unittest.TestCase):
     def test_independent_audit_notebook_cannot_subset_manifest(self) -> None:
-        path = ROOT / 'kaggle/cirr_teacher_group_audit_rtx6000.ipynb'
-        nb = json.loads(path.read_text(encoding='utf-8'))
+        nb = audit_notebook()
         settings = ''.join(nb['cells'][1]['source'])
         self.assertIn("configs/teacher_group_audit.yaml", settings)
         self.assertIn('LIMIT_QUERIES = None', settings)
         for item in nb['cells']:
-            if item['cell_type']=='code': compile(''.join(item['source']),path.name,'exec')
+            if item['cell_type']=='code': compile(''.join(item['source']),'generated-audit','exec')
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             with patch('teacher_notebook_runtime.run_monitored') as run:
@@ -46,8 +45,6 @@ class TestTeacherNotebooks(unittest.TestCase):
     def test_both_generated_notebooks_compile_and_embed_current_bootstrap(self) -> None:
         for offline, name in ((True, "cirr_teacher_rtx6000_offline.ipynb"), (False, "cirr_teacher_t4x2_online.ipynb")):
             generated = notebook(offline)
-            saved = json.loads((ROOT / "kaggle" / name).read_text(encoding="utf-8"))
-            self.assertEqual(generated, saved)
             for item in generated["cells"]:
                 if item["cell_type"] == "code":
                     compile("".join(item["source"]), name, "exec")

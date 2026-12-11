@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from PIL import Image
@@ -194,7 +194,8 @@ class BGEVLLargeBackbone(BaseMultimodalBackbone):
         ).to(self.device)
         return self.model.get_text_features(**tok)
 
-    def encode_images_raw(self, image_paths: list[str], batch_size: int = 64) -> np.ndarray:
+    def encode_images_raw(self, image_paths: list[str], batch_size: int = 64,
+                          progress_callback: Callable[[int, int], None] | None = None) -> np.ndarray:
         """JPEG decoding is the bottleneck (measured ~38 img/s on one thread vs
         ~74 img/s for the GPU forward), so batches are decoded on `image_workers`
         threads and the next batch is prefetched while the GPU runs the current one."""
@@ -211,6 +212,8 @@ class BGEVLLargeBackbone(BaseMultimodalBackbone):
                 if bi + 1 < len(batches):
                     pending = self._prefetch.submit(self._load_pixels, batches[bi + 1])
                 outputs.append(self._raw_image_features(pixels).float().cpu().numpy())
+                if progress_callback is not None:
+                    progress_callback(min((bi + 1) * batch_size, len(image_paths)), len(image_paths))
         return np.concatenate(outputs, axis=0).astype(np.float32)
 
     def encode_texts_raw(self, texts: list[str], batch_size: int = 64) -> np.ndarray:
@@ -224,8 +227,9 @@ class BGEVLLargeBackbone(BaseMultimodalBackbone):
         return np.concatenate(outputs, axis=0).astype(np.float32)
 
     # ---- public normalized API ---------------------------------------------------
-    def encode_images(self, image_paths: list[str], batch_size: int = 64) -> np.ndarray:
-        return l2_normalize(self.encode_images_raw(image_paths, batch_size)).astype(np.float32)
+    def encode_images(self, image_paths: list[str], batch_size: int = 64,
+                      progress_callback: Callable[[int, int], None] | None = None) -> np.ndarray:
+        return l2_normalize(self.encode_images_raw(image_paths, batch_size, progress_callback)).astype(np.float32)
 
     def encode_texts(self, texts: list[str], batch_size: int = 64) -> np.ndarray:
         return l2_normalize(self.encode_texts_raw(texts, batch_size)).astype(np.float32)

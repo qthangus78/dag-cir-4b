@@ -81,12 +81,30 @@ def code_files() -> list[tuple[Path, str]]:
     """Explicit source allowlist; no weights, data, credentials or local environments."""
     files = []
     for folder, pattern in (("src", "*.py"), ("scripts", "*.py"), ("configs", "*.yaml"),
-                            ("kaggle", "*.py"), ("kaggle", "*.ipynb"), ("tests", "*.py")):
+                            ("kaggle", "*.py"), ("kaggle", "*.ipynb"), ("tests", "*.py"),
+                            ("pipeline_lab", "*.py"), ("pipeline_lab", "*.yaml")):
         files.extend(p for p in (ROOT / folder).rglob(pattern) if "__pycache__" not in p.parts)
     files += [ROOT / "README.md", ROOT / "requirements.txt", ROOT / "kaggle/teacher-requirements.txt",
+              ROOT / "kaggle/retrieval-extra-requirements.txt",
+              ROOT / "kaggle/vllm-requirements.txt",
+              ROOT / "kaggle/shared/ensemble-extra-requirements.txt",
+              ROOT / "kaggle/README.md",
+              ROOT / "kaggle/rtx6000_offline/README.md",
+              ROOT / "kaggle/t4x2_online/README.md",
+              ROOT / "docs/kaggle-ensemble.md",
+              ROOT / "docs/kaggle-native-residual.md",
+              ROOT / "docs/kaggle-next-runs.md",
+              ROOT / "docs/decisions/0021-next-depth-and-residual-rerank.md",
+              ROOT / "docs/decisions/0019-t4-native-preserving-dag.md",
+              ROOT / "docs/decisions/0020-shared-candidate-pool-ablation.md",
+              ROOT / "docs/research/2026-12-11-new-ideas-review.md",
+              ROOT / "docs/workspace-layout.md",
               ROOT / "configs/audits/cirr_train_group_audit_v1.json",
               ROOT / "docs/teacher-group-audit.md",
               ROOT / "docs/student-teacher-ablation.md",
+              ROOT / "docs/kaggle-full-val.md",
+              ROOT / "docs/kaggle-vllm.md",
+              ROOT / "docs/research/vllm-compatibility-2026-12-10.md",
               ROOT / "docs/decisions/0012-paired-teacher-student-validation.md",
               ROOT / "docs/offline-teacher-plan.md", ROOT / "docs/kaggle-components.md",
               ROOT / "docs/teacher-benchmark.md",

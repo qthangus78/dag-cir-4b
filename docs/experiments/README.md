@@ -9,6 +9,13 @@ Các ablation dự kiến: `team-masterplan.md` §5.
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
+| 2026-12-11 | [BGE50/100 + Qwen HF fullval RTX](2026-12-11-bge-depth-fullval-kaggle-review.md) | CIRR val4181query/2297ảnh | 0,65125 /0,65721 | 0,88615 /0,89357 | Overall+0,006503 nhưng CI chứa0;418.100cặp,27,779cặp/s,0OOM; kiểm nhanh receipt/source/per-query, chưa tái chấm qrels độc lập. |
+| 2026-12-11 | [Candidate pools RTX6000, shared HF](2026-12-11-candidate-pools-rtx6000-review.md) | CIRR val128query/2297ảnh | 0,61671 /0,61785 | 0,84375 /0,84375 | BGE50/BGE100 α0,68; ensemble tăng pool recall nhưng giảm Overall; 16replay verified, CI chứa0. |
+| 2026-12-11 | [Native residual DAG T4x2,3seed](2026-12-11-native-residual-t4x2-review.md) | CIRR train5432 / full val4181 | 0,55758 /0,56101 | 0,83050 /0,83369 | λ0/λ1 mean3seed; native0,55498, λ1 Overall+0,006296 nhưng CI chứa0; 6checkpoint verified, không promote. |
+| 2026-12-10 | [Log trực tiếp v3 và smoke](2026-12-10-live-progress-v3-smoke.md) | CIRR val2query/2297ảnh | — | — | Tee stdout/counters/VRAM PASS,118test; không chạy lại fullval, vLLM chưa cài. |
+| 2026-12-10 | [BGE+Qwen fullval v2 Kaggle](2026-12-10-bge-qwen-full-val-v2-kaggle-review.md) | CIRR val4181query/2297ảnh | 0,64888 | 0,88615 | Batch512,27,642cặp/s,49,609GiBallocated,0OOM; fullresult verified. |
+| 2026-12-10 | [Fullval Kaggle lỗi dependency và bản sửa96GB](2026-12-10-full-val-kaggle-dependency-fix.md) | BGEfullval4181; rerank0query | — | — | Thiếu qwen_vl_utils; sửa extrasoffline, mixed-querycalibration; chưa có điểm cuối. |
+| 2026-12-10 | [Chuẩn bị BGE+Qwen fullval, smoke offline](2026-12-10-full-val-notebook-offline-smoke.md) | CIRR val2query/2297ảnh | — | — | Batch32/8 chạy GPU local,108test PASS; chưa chạy4181query trên Kaggle. |
 | 2026-12-10 | [Student + teacher,3 seed Kaggle](2026-12-10-student-teacher-kaggle-review.md) | CIRR train5432 / full val4181 | 0,53291 /0,53474 | 0,81815 /0,81823 | Overall +0,00172 nhưng CI qua0; hai student vẫn thấp hơn BGE native0,60033; không promote checkpoint. |
 | 2026-12-10 | [So4pipeline local128query](2026-12-10-local-pipeline-lab-128-review.md) | CIRR val128query/toàn2297ảnh | — | — | BGE+Qwen mAP@10=0,62886 tốt nhất lượt này; ensemble Recall@50=0,92969 nhưng mAP@10 thấp hơn. |
 | 2026-12-10 | [Smoke pipeline lab local](2026-12-10-local-pipeline-lab-smoke.md) | CIRR val, 2 query/2297 ảnh | — | — | BGE+Qwen thật; chưa so4pipeline, không chọn winner. |

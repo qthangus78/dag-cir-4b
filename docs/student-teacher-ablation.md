@@ -1,6 +1,8 @@
 # Teacher có giúp student trên CIRR val?
 
-Notebook: `kaggle/cirr_student_teacher_ablation_rtx6000.ipynb`. Dùng RTX PRO6000 96GB, Internet OFF. Đây là pilot retrieval **stage1, một reference**, chưa chạy reranker, chưa sinh submission và chưa đo khả năng nhiều reference/PinPoint.
+> Workflow l?ch s?: t?o notebook theo l?nh generator trong t?i li?u n?y khi c?n; file sinh ra ? `outputs/legacy_notebooks/`. Hai notebook hi?n h?nh xem [b? c?c workspace](workspace-layout.md).
+
+Notebook: `outputs/legacy_notebooks/cirr_student_teacher_ablation_rtx6000.ipynb`. Dùng RTX PRO6000 96GB, Internet OFF. Đây là pilot retrieval **stage1, một reference**, chưa chạy reranker, chưa sinh submission và chưa đo khả năng nhiều reference/PinPoint.
 
 ## Kết quả đã kiểm ngày10/12
 

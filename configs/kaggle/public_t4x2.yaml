@@ -1,0 +1,75 @@
+# Independent pretrained-only public submissions; never combine the three profiles.
+run_mode: experiment
+seed: 419
+dtype: float16
+query_limit: 0
+require_full_val: true
+require_exact_public_models: true
+expected_queries: 4181
+expected_images: 2297
+public_archive_sha256: 02c82c2a1987563af45570bd9077e92f2fbdb24cfe86dc8c267d6bac81558795
+pool_size: 100
+output_k: 50
+image_batch_size: 32
+text_weight: 0.5
+rrf_constant: 60
+fusion_alpha: 0.68
+replay_alphas: [0.68]
+progress_interval_queries: 25
+models:
+  bge:
+    id: BAAI/BGE-VL-large
+    revision: 40fb48217f521df22a2a5bf15edd52ed1146ef05
+    license: MIT
+    parameters: 427616513
+    image_batch_size: 32
+  clipstral:
+    id: mistralai/Mistral-Multimodal-Embed-1B
+    revision: bfdaf7bd6fd65a1c3c5cbb3cecf884ce153751ff
+    license: Apache-2.0
+    parameters: 1241620225
+    image_batch_size: 2
+  siglip2:
+    id: google/siglip2-so400m-patch16-512
+    revision: ceea1cba8130d8271436da4828633198c176a775
+    license: Apache-2.0
+    parameters: 1136555698
+    image_batch_size: 2
+reranker:
+  id: Qwen/Qwen3-VL-Reranker-2B
+  revision: 4bd860ac4f15ad1897a214615cccc700f8f71818
+  license: Apache-2.0
+  parameters: 2127532032
+  batch_size: 4
+  batch_policy:
+    candidates: [4, 8, 16, 32]
+    target_allocated_gib: 12
+    min_free_gib: 2
+  min_pixels: 4096
+  max_pixels: 262144
+experiments:
+  bge100:
+    models: [bge]
+    stage1_exports: []
+    candidate_arms:
+      bge100: {models: [bge], per_model_k: 100, mode: single, max_candidates: 100}
+  bge:
+    models: [bge]
+    stage1_exports: [bge50]
+    candidate_arms:
+      bge50: {models: [bge], per_model_k: 50, mode: single, max_candidates: 50}
+      bge100: {models: [bge], per_model_k: 100, mode: single, max_candidates: 100}
+  clipstral:
+    models: [bge, clipstral]
+    stage1_exports: [clipstral50]
+    candidate_arms:
+      clipstral50: {models: [clipstral], per_model_k: 50, mode: single, max_candidates: 50}
+      rrf50: {models: [bge, clipstral], per_model_k: 50, mode: rrf, max_candidates: 50}
+      union100: {models: [bge, clipstral], per_model_k: 50, mode: union, max_candidates: 100}
+  siglip2:
+    models: [bge, siglip2]
+    stage1_exports: [siglip2_top50]
+    candidate_arms:
+      siglip2_top50: {models: [siglip2], per_model_k: 50, mode: single, max_candidates: 50}
+      rrf50: {models: [bge, siglip2], per_model_k: 50, mode: rrf, max_candidates: 50}
+      union100: {models: [bge, siglip2], per_model_k: 50, mode: union, max_candidates: 100}

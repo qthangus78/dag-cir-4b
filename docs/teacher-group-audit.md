@@ -1,5 +1,7 @@
 # Tập kiểm chứng theo nhóm ảnh và batch cho RTX6000
 
+> Workflow l?ch s?: t?o notebook theo l?nh generator trong t?i li?u n?y khi c?n; file sinh ra ? `outputs/legacy_notebooks/`. Hai notebook hi?n h?nh xem [b? c?c workspace](workspace-layout.md).
+
 Tập mới chỉ CIRR **train**, không dùng PinPoint. Mục tiêu đo khả năng khớp protocol trên các thành phần ảnh không giao với development có log; không chứng minh nhãn semantic đúng tuyệt đối. Không thay model, prompt v2, độ phân giải hoặc trần512 token sau khi xem kết quả.
 
 ## Kết quả đã kiểm ngày10/12
@@ -34,7 +36,7 @@ Report ghi batch thực được chọn, bảng calibration/VRAM, từng batch t
 ## Chạy trên Kaggle
 
 1. Cập nhật `cirr-code` bằng `outputs/kaggle_teacher_group_audit_v5/cirr_code.zip`.
-2. Import `kaggle/cirr_teacher_group_audit_rtx6000.ipynb`, chọn RTX PRO6000 96GB, Internet OFF.
+2. Import `outputs/legacy_notebooks/cirr_teacher_group_audit_rtx6000.ipynb`, chọn RTX PRO6000 96GB, Internet OFF.
 3. Giữ4 Dataset cũ: CIRR, code, teacher-deps và weights32B. **Không upload lại ảnh, weights hoặc wheelhouse**; manifest nhỏ đã có trong ZIP code.
 4. Giữ `CONFIG_NAME='configs/teacher_group_audit.yaml'`, `LIMIT_QUERIES=None`, `MODEL_PATH=None` (auto-detect). Không dùng `--limit-queries` để cắt manifest.
 5. Run All. Kiểm manifest → preflight → checksum model → batch calibration/warmup bằng development → audit512 nhóm. Tải ZIP kết quả cuối, gồm cả bản manifest để truy vết.

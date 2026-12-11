@@ -117,6 +117,7 @@ display(FileLink(str(archive)))
 
 
 if __name__=='__main__':
-    target=ROOT/'kaggle/cirr_student_teacher_ablation_rtx6000.ipynb'
+    target=ROOT/'outputs/legacy_notebooks/cirr_student_teacher_ablation_rtx6000.ipynb'
+    target.parent.mkdir(parents=True,exist_ok=True)
     target.write_text(json.dumps(notebook(),ensure_ascii=False,indent=1),encoding='utf-8')
     print(target)

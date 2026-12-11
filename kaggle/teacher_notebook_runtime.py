@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from typing import Any
+from typing import Any, Callable
 
 from offline_assets import component_roots, file_hash, locate_component, verify_component
 from process_monitor import run_monitored
@@ -36,7 +36,8 @@ def find_model(inputs: Path, model_name: str, explicit: str | None = None) -> Pa
     return found.pop()
 
 
-def install_overlay(code: Path, inputs: Path, work: Path, offline: bool, logs: Path) -> dict[str, str]:
+def install_overlay(code: Path, inputs: Path, work: Path, offline: bool, logs: Path,
+                    runner: Callable[..., None] | None = None) -> dict[str, str]:
     """Install a complete pinned non-torch overlay for child processes only."""
     lock = code / "kaggle/teacher-requirements.txt"
     tag = f"cp{sys.version_info.major}{sys.version_info.minor}"
@@ -56,7 +57,7 @@ def install_overlay(code: Path, inputs: Path, work: Path, offline: bool, logs: P
     if not marker.exists():
         # A prior interrupted install must not be treated as complete. --upgrade
         # replaces its partial files within this dedicated overlay only.
-        run_monitored(command + ["--upgrade"], dict(os.environ, PYTHONIOENCODING="utf-8"), logs / "install")
+        (runner or run_monitored)(command + ["--upgrade"], dict(os.environ, PYTHONIOENCODING="utf-8"), logs / "install")
         marker.write_text(file_hash(lock), encoding="ascii")
     env = dict(os.environ, PYTHONIOENCODING="utf-8", TOKENIZERS_PARALLELISM="false", USE_HUB_KERNELS="NO")
     env["PYTHONPATH"] = os.pathsep.join([str(destination), str(code), str(code / "kaggle")])
@@ -69,12 +70,13 @@ def install_overlay(code: Path, inputs: Path, work: Path, offline: bool, logs: P
 
 
 def preflight(code: Path, profile: str, env: dict[str, str], logs: Path,
-              config_name: str = "configs/offline_teacher_benchmark.yaml") -> dict[str, Any]:
+              config_name: str = "configs/offline_teacher_benchmark.yaml",
+              runner: Callable[..., None] | None = None) -> dict[str, Any]:
     report = logs / "preflight.json"
     command = [sys.executable, "-B", "-u", str(code / "kaggle/teacher_notebook_runtime.py"),
                "--config", str(code / config_name),
                "--profile", profile, "--report", str(report)]
-    run_monitored(command, env, logs / "preflight_console")
+    (runner or run_monitored)(command, env, logs / "preflight_console")
     return json.loads(report.read_text(encoding="utf-8"))
 
 

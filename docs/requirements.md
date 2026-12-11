@@ -63,6 +63,7 @@ Hệ quả trực tiếp cho thiết kế: hệ thống phải nhận **1..N ả
 | :--- | :--- | :---: |
 | **CR-01** | CHỈ dùng mô hình **công khai, open-source và open-weight**, có license phù hợp. | 6 |
 | **CR-02** | **Cấm** mọi việc gọi API của dịch vụ AI độc quyền (proprietary). | 6 |
+| **Diễn giải CR-02 trong repo** | Theo yêu cầu người dùng10/12/2026, cho phép vLLM local và SDK được cài/import như dependency hoặc client tương thích; cấm gọi dịch vụ AI độc quyền thực tế/cloudfallback. Endpointclient phải loopback và được kiểm trước dùng; auditor không phải network sandbox. Xem [ADR0016](decisions/0016-local-vllm-and-sdk-policy.md). Không đổi yêu cầu môn. | Quy ước triển khai |
 | **CR-03** | **Tổng số tham số của tất cả mô hình neural** trong pipeline truy hồi cuối cùng **KHÔNG ĐƯỢC vượt quá 4 tỉ (4B)**. | 6 |
 | **CR-04** | Mọi submission PHẢI sinh ra bởi một **hệ thống tự động (autonomous)**, chỉ dùng mô hình và thuật toán do nhóm triển khai. | 6 |
 | **CR-05** | **Cấm can thiệp của con người** trong lúc inference, gồm (không giới hạn ở): sửa tay kết quả, viết prompt hay phản hồi thủ công về kết quả cho mô hình. | 6 |

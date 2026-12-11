@@ -1,0 +1,41 @@
+# Separate, predeclared backend pilot; never overwrite the measured full-val configuration.
+seed: 419
+query_limit: 32
+expected_queries: 4181
+expected_images: 2297
+progress_interval_queries: 50
+pool_size: 50
+image_batch_size: 256
+text_weight: 0.5
+rrf_constant: 60
+fusion_alpha: 0.68
+dtype: bfloat16
+models:
+  bge:
+    id: BAAI/BGE-VL-large
+    revision: 40fb48217f521df22a2a5bf15edd52ed1146ef05
+    license: MIT
+    parameters: 427616513
+reranker:
+  id: Qwen/Qwen3-VL-Reranker-2B
+  revision: 4bd860ac4f15ad1897a214615cccc700f8f71818
+  license: Apache-2.0
+  parameters: 2127532032
+  batch_size: 8
+  min_pixels: 4096
+  max_pixels: 262144
+  batch_policy:
+    candidates: [128, 256, 512]
+    target_allocated_gib: 86
+    min_free_gib: 6
+pipelines:
+  bge: [bge]
+vllm:
+  version: 0.23.0
+  gpu_memory_utilization: 0.88
+  max_model_len: 4096
+  max_num_seqs: 128
+  max_num_batched_tokens: 32768
+  max_images_per_prompt: 2
+  image_cache_size: 256
+  request_chunk_size: 512

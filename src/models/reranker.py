@@ -226,15 +226,21 @@ class CrossModalReranker:
         modification_text: str,
         candidate_paths: list[str],
     ) -> np.ndarray:
+        return self.score_pairs([(reference_paths, modification_text, c) for c in candidate_paths])
+
+    def score_pairs(self, pairs: list[tuple[list[str], str, str]]) -> np.ndarray:
+        """Score mixed-query pairs in input order, with the same official prompt."""
         import torch
         from qwen_vl_utils import process_vision_info
 
+        if self._using_fallback:
+            raise RuntimeError("Mixed-query scoring requires the real reranker")
         probs: list[float] = []
         with torch.inference_mode():
-            for start in range(0, len(candidate_paths), self.batch_size):
+            for start in range(0, len(pairs), self.batch_size):
                 conversations = [
-                    self.build_messages(reference_paths, modification_text, c)
-                    for c in candidate_paths[start : start + self.batch_size]
+                    self.build_messages(refs, text, candidate)
+                    for refs, text, candidate in pairs[start : start + self.batch_size]
                 ]
                 texts = [
                     self._processor.apply_chat_template(

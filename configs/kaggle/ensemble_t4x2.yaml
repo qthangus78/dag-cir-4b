@@ -1,0 +1,45 @@
+# Online FP16 pilot; change query_limit to 0 before a new full-val run.
+seed: 419
+query_limit: 128
+expected_queries: 4181
+expected_images: 2297
+expected_dataset_sha256: cc8bc9c9ba8a12a1d4765964408b37d48ee8370d3d93ae37912af4529aa316f6
+progress_interval_queries: 25
+pool_size: 50
+image_batch_size: 32
+text_weight: 0.5
+rrf_constant: 60
+fusion_alpha: 0.68
+dtype: float16
+profiles:
+  ensemble:
+    dtype: float16
+    gpu_memory_gib: [14, 14]
+models:
+  bge:
+    id: BAAI/BGE-VL-large
+    revision: 40fb48217f521df22a2a5bf15edd52ed1146ef05
+    license: MIT
+    parameters: 427616513
+    image_batch_size: 32
+  clipstral:
+    id: mistralai/Mistral-Multimodal-Embed-1B
+    revision: bfdaf7bd6fd65a1c3c5cbb3cecf884ce153751ff
+    license: Apache-2.0
+    parameters: 1241620225
+    image_batch_size: 4
+reranker:
+  id: Qwen/Qwen3-VL-Reranker-2B
+  revision: 4bd860ac4f15ad1897a214615cccc700f8f71818
+  license: Apache-2.0
+  parameters: 2127532032
+  batch_size: 4
+  batch_policy:
+    candidates: [4, 8, 16, 32, 64]
+    target_allocated_gib: 12
+    min_free_gib: 2
+  min_pixels: 4096
+  max_pixels: 262144
+pipelines:
+  bge: [bge]
+  bge_clipstral: [bge, clipstral]

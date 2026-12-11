@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CIR &amp; PinPoint Visual Analytics Studio</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">CIR</div>
+      <div>
+        <div class="brand-title">CIR &amp; PinPoint Visual Studio</div>
+        <div class="brand-sub">Read-only error analysis · multi-run diff · stage trace</div>
+      </div>
+    </div>
+
+    <div class="controls-bar">
+      <label class="control-group">
+        <span>Dataset</span>
+        <select id="datasetSelect"></select>
+      </label>
+      <label class="control-group">
+        <span>Run A (Primary)</span>
+        <select id="runASelect"></select>
+      </label>
+      <label class="control-group">
+        <span>Run B (Compare)</span>
+        <select id="runBSelect"></select>
+      </label>
+      <span id="complianceBadge" class="badge badge-neutral">Loading…</span>
+      <button id="exportMdBtn" class="btn btn-secondary" title="Export Markdown analysis report">Export .md</button>
+      <button id="themeToggle" class="btn btn-ghost" title="Toggle Dark / Light theme">Theme</button>
+    </div>
+  </header>
+
+  <nav class="nav-tabs" role="tablist">
+    <button class="tab-btn active" data-tab="overview">Overview &amp; Slices</button>
+    <button class="tab-btn" data-tab="inspector">Query Inspector &amp; Trace</button>
+    <button class="tab-btn" data-tab="compare">Compare Runs (A vs B)</button>
+    <button class="tab-btn" data-tab="paraphrases">Paraphrase &amp; Ling.Sens</button>
+    <button class="tab-btn" data-tab="custom">Corpus &amp; Loaders</button>
+  </nav>
+
+  <div id="complianceBanner" class="compliance-banner hidden"></div>
+
+  <main class="main-wrap">
+    <!-- TAB 1: OVERVIEW -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="grid-2col">
+        <div class="card">
+          <div class="card-header">
+            <h2>Dataset Profile</h2>
+            <span id="dsKindTag" class="pill">—</span>
+          </div>
+          <p id="dsDesc" class="muted"></p>
+          <div id="dsKpis" class="kpi-grid"></div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2>Run A Performance</h2>
+            <span id="runMetaTag" class="pill">—</span>
+          </div>
+          <div id="runKpis" class="kpi-grid"></div>
+          <div id="metricsCurveChart" class="chart-box"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Slice-by-Slice Breakdown (Click any slice to inspect queries)</h2>
+          <div class="slice-tabs" id="sliceDimTabs"></div>
+        </div>
+        <div id="sliceChart" class="slice-chart"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Run Diagnostics, Audit &amp; Provenance</h2>
+          <button id="toggleDiagBtn" class="btn btn-ghost btn-sm">Expand / Collapse</button>
+        </div>
+        <pre id="diagJson" class="code-box hidden"></pre>
+      </div>
+    </section>
+
+    <!-- TAB 2: QUERY INSPECTOR -->
+    <section id="tab-inspector" class="tab-panel">
+      <div class="inspector-layout">
+        <aside class="sidebar card">
+          <div class="filter-stack">
+            <input id="searchInput" type="search" placeholder="Search ID, instruction, signature… ( / )" />
+            <div class="filter-row">
+              <select id="filterOutcome" title="Outcome filter">
+                <option value="all">All outcomes</option>
+                <option value="miss_top1">Miss @1</option>
+                <option value="miss_top10">Miss @10</option>
+                <option value="miss_top50">Miss @50 (Stage-1 fail)</option>
+                <option value="hit_top1">Hit @1</option>
+                <option value="neg_contaminated">Hard-Neg in Top-10</option>
+                <option value="stage2_improved">Stage-2 Improved Rank</option>
+                <option value="stage2_regressed">Stage-2 Regressed Rank</option>
+              </select>
+              <select id="sortSelect" title="Sort order">
+                <option value="default">Dataset Order</option>
+                <option value="worst_ap10">Worst AP@10</option>
+                <option value="best_ap10">Best AP@10</option>
+                <option value="highest_neg10">Most Hard-Negs @10</option>
+                <option value="biggest_gain">Biggest Stage-2 Gain</option>
+                <option value="biggest_loss">Biggest Stage-2 Loss</option>
+                <option value="most_positives">Most Positives</option>
+              </select>
+            </div>
+            <div class="filter-row">
+              <select id="filterCategory"><option value="">All Categories</option></select>
+              <select id="filterModality"><option value="">1-Img &amp; 2-Img</option></select>
+            </div>
+            <div class="filter-row">
+              <select id="filterSyntax"><option value="">All Styles</option></select>
+              <select id="filterNegation"><option value="">Negation: Any</option><option value="Yes">Has Negation</option><option value="No">No Negation</option></select>
+            </div>
+            <div class="filter-row">
+              <select id="filterSkinTone"><option value="">All Skin Tones</option></select>
+              <select id="filterLength"><option value="">All Lengths</option></select>
+            </div>
+            <div class="sidebar-pager">
+              <span id="queryCountLabel" class="muted">0 queries</span>
+              <div>
+                <button id="prevPageBtn" class="btn btn-ghost btn-sm">Prev</button>
+                <button id="nextPageBtn" class="btn btn-ghost btn-sm">Next</button>
+              </div>
+            </div>
+          </div>
+          <div id="queryList" class="query-list"></div>
+        </aside>
+
+        <div class="inspector-main">
+          <div id="queryDetailPlaceholder" class="card empty-state">
+            Select a query on the left (use <code>J</code> / <code>K</code> keys to step through queries).
+          </div>
+          <div id="queryDetailView" class="hidden">
+            <div class="card query-hero">
+              <div class="hero-refs" id="heroRefs"></div>
+              <div class="hero-info">
+                <div class="hero-top">
+                  <span id="heroQid" class="mono-tag"></span>
+                  <div id="heroTags" class="tag-row"></div>
+                </div>
+                <h2 id="heroInstruction" class="hero-instruction"></h2>
+                <div id="heroMetrics" class="mini-kpi-row"></div>
+                <div id="heroSiblings" class="siblings-bar"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Ground Truth &amp; Explicit Distractors</h3>
+                <div class="gt-tabs">
+                  <button class="pill-btn active" data-gt="positives">Positives (<span id="gtPosCount">0</span>)</button>
+                  <button class="pill-btn" data-gt="negatives">Hard Negatives (<span id="gtNegCount">0</span>)</button>
+                  <button class="pill-btn" data-gt="soft">Soft / Group (<span id="gtSoftCount">0</span>)</button>
+                  <button class="pill-btn" data-gt="missed">Missed in Top-50 (<span id="gtMissCount">0</span>)</button>
+                </div>
+              </div>
+              <div id="gtStrip" class="thumb-strip"></div>
+            </div>
+
+            <div id="traceAnalyticsCard" class="card hidden">
+              <div class="card-header">
+                <h3>Stage-1 vs Stage-2 Reranker Trace &amp; What-If Fusion</h3>
+                <span id="traceComplianceNote" class="muted"></span>
+              </div>
+              <div class="grid-2col">
+                <div id="scatterChart" class="chart-box"></div>
+                <div id="simPanel" class="sim-panel"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>Ranked Predictions (Top-50)</h3>
+                <div class="legend-row">
+                  <span class="leg leg-pos">Positive</span>
+                  <span class="leg leg-neg">Hard Negative</span>
+                  <span class="leg leg-soft">Soft &ge;0.5</span>
+                  <span class="leg leg-ref">Ref Clone</span>
+                </div>
+              </div>
+              <div id="rankedGrid" class="ranked-grid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: COMPARE RUNS -->
+    <section id="tab-compare" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Head-to-Head Comparison: Run A vs Run B</h2>
+          <div class="inline-controls">
+            <select id="compareCategory"><option value="">All Categories</option></select>
+            <button id="runCompareBtn" class="btn btn-primary">Compare Selected Runs</button>
+          </div>
+        </div>
+        <div id="compareSummary" class="compare-summary">Select Run A and Run B in the top bar, then click Compare.</div>
+      </div>
+
+      <div class="grid-2col" id="compareListsWrap" style="display:none;">
+        <div class="card">
+          <div class="card-header"><h3>Top Improvements (Run B &gt; Run A)</h3></div>
+          <div id="compareWinsList" class="diff-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>Top Regressions (Run B &lt; Run A)</h3></div>
+          <div id="compareLossesList" class="diff-list"></div>
+        </div>
+      </div>
+
+      <div id="compareSideBySide" class="card hidden">
+        <div class="card-header">
+          <h3 id="cmpSideTitle">Side-by-Side Query Diff</h3>
+        </div>
+        <div id="cmpSideBody"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PARAPHRASE LAB -->
+    <section id="tab-paraphrases" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Paraphrase &amp; Linguistic Sensitivity Clusters</h2>
+          <div class="inline-controls">
+            <input id="paraSearch" type="search" placeholder="Filter paraphrase text…" />
+            <select id="paraSort">
+              <option value="worst_spread">Worst AP@10 Spread (Ling. Sens.)</option>
+              <option value="lowest_mean">Lowest Mean AP@10</option>
+              <option value="most_variants">Most Variants</option>
+            </select>
+            <button id="paraPrevBtn" class="btn btn-ghost btn-sm">Prev</button>
+            <button id="paraNextBtn" class="btn btn-ghost btn-sm">Next</button>
+          </div>
+        </div>
+        <div id="paraClustersList" class="para-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: CORPUS & CUSTOM LOADER -->
+    <section id="tab-custom" class="tab-panel">
+      <div class="grid-2col">
+        <div class="card">
+          <div class="card-header"><h2>Upload New Run Result (JSON / JSONL / CSV / ZIP)</h2></div>
+          <form id="uploadRunForm" class="form-stack">
+            <label>Run Label <input name="label" required placeholder="e.g. Qwen2B-LoRA-v1 on CIRR val" /></label>
+            <label>Target Dataset <select name="dataset_id" id="uploadDatasetSelect"></select></label>
+            <label>Result File <input name="file" type="file" required accept=".json,.jsonl,.csv,.zip" /></label>
+            <label>Notes <input name="notes" placeholder="Optional experiment notes" /></label>
+            <button type="submit" class="btn btn-primary">Upload &amp; Register Run</button>
+          </form>
+          <div id="uploadStatus" class="muted" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2>Register Local Path (Zero-Copy)</h2></div>
+          <form id="registerRunForm" class="form-stack">
+            <label>Run ID <input name="id" required placeholder="my-circo-run-1" /></label>
+            <label>Label <input name="label" required placeholder="My Local Run" /></label>
+            <label>Dataset ID <select name="dataset_id" id="regDatasetSelect"></select></label>
+            <label>Path (relative to repo or absolute) <input name="path" required placeholder="outputs/my_run/results.jsonl" /></label>
+            <button type="submit" class="btn btn-secondary">Register Path</button>
+          </form>
+          <div id="regStatus" class="muted" style="margin-top:8px;"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Corpus Gallery Browser</h2>
+          <div class="inline-controls">
+            <input id="corpusSearch" type="search" placeholder="Search image ID / signature…" />
+            <button id="corpusPrevBtn" class="btn btn-ghost btn-sm">Prev</button>
+            <button id="corpusNextBtn" class="btn btn-ghost btn-sm">Next</button>
+          </div>
+        </div>
+        <div id="corpusGrid" class="corpus-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- LIGHTBOX MODAL -->
+  <div id="lightboxModal" class="modal hidden" role="dialog">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <span id="modalTitle" class="mono-tag"></span>
+        <button id="modalClose" class="btn btn-ghost btn-sm">Close (Esc)</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

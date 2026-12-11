@@ -1,0 +1,32 @@
+scope: cirr_regularized_residual_qwen_v1
+training_config: configs/kaggle/native_residual_t4x2.yaml
+seed: 419
+# A new head/reranker integration on T4: pilot first; 0 = all 4181 queries.
+query_limit: 128
+expected_queries: 4181
+expected_images: 2297
+expected_dataset_sha256: cc8bc9c9ba8a12a1d4765964408b37d48ee8370d3d93ae37912af4529aa316f6
+pool_size: 50
+output_k: 50
+fusion_alpha: 0.68
+replay_alphas: [0.0, 0.68]
+dtype: float16
+progress_interval_queries: 25
+profiles:
+  residual_qwen:
+    dtype: float16
+    gpu_memory_gib: [14, 14]
+reranker:
+  id: Qwen/Qwen3-VL-Reranker-2B
+  revision: 4bd860ac4f15ad1897a214615cccc700f8f71818
+  license: Apache-2.0
+  parameters: 2127532032
+  batch_size: 4
+  batch_policy:
+    candidates: [4, 8, 16, 32]
+    target_allocated_gib: 12
+    min_free_gib: 2
+  min_pixels: 4096
+  max_pixels: 262144
+bootstrap_samples: 2000
+bootstrap_seed: 419

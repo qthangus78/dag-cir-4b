@@ -1,5 +1,7 @@
 # Chạy CIRR teacher trên Kaggle: RTX 6000 offline và T4 x2 online
 
+> Workflow l?ch s?: t?o notebook theo l?nh generator trong t?i li?u n?y khi c?n; file sinh ra ? `outputs/legacy_notebooks/`. Hai notebook hi?n h?nh xem [b? c?c workspace](workspace-layout.md).
+
 Hai notebook chạy **benchmark teacher** trên32 query CIRR train (64 cặp theo protocol) để so với pilot local. Chưa auto-label full, fine-tune hoặc sinh dữ liệu multi-reference. Không dùng PinPoint. Tập32 query đã được xem khi chỉnh prompt, nên chỉ là development; muốn đánh giá chất lượng cần audit độc lập theo nhóm ảnh, không tự tăng512 rồi coi là chứng minh nhãn sạch.
 
 Notebook thứ ba dành cho [audit theo nhóm ảnh](teacher-group-audit.md) đã chạy xong512 nhóm/1024 cặp trên RTX6000: khớp protocol78,22%, batch16,1,133 cặp/s, peak allocated67,073GiB,0 OOM. [Review ngày10/12](experiments/2026-12-10-qwen32b-group-audit-review.md) xác nhận code/manifest/metrics khớp, không cần upload lại. Tập này hiện đã được xem; chưa dùng output làm nhãn semantic sạch hoặc chứng minh chất lượng student.
@@ -35,7 +37,7 @@ Chuẩn bị **4 Input Datasets**:
 
 Model Dataset cần đủ quota để chứa khoảng 67 GB. Upload file weights **đã giải nén**, không chỉ một ZIP lớn. Có thể upload thư mục `model/` hoặc tất cả file trực tiếp; notebook nhận cả hai. Không cần upload thư mục ẩn `.cache` của HF. Giữ `config.json`, tokenizer, template, generation config, mọi shard safetensors và `teacher_snapshot.json` cùng nhau. Không thêm file cá nhân vào bên trong snapshot đã checksum. Đọc trực tiếp weights từ Input, không copy hoặc giải nén 67 GB vào Working.
 
-1. Tạo Notebook và Import `kaggle/cirr_teacher_rtx6000_offline.ipynb`.
+1. Tạo Notebook và Import `outputs/legacy_notebooks/cirr_teacher_rtx6000_offline.ipynb`.
 2. Chọn accelerator **RTX PRO 6000 96 GB**, Internet **OFF**.
 3. Add Input cả bốn Dataset trong bảng, chọn version code mới nhất vừa upload.
 4. Giữ `LIMIT_QUERIES = 32`, `MODEL_PATH = None`. Nếu model mount có wrapper đặc biệt, đặt `MODEL_PATH` tới thư mục chứa `teacher_snapshot.json`.
@@ -56,7 +58,7 @@ Chỉ cần **2 Input Datasets**:
 | `cirr-dataset` | Dataset CIRR đã có |
 | `cirr-code` | Cập nhật `cirr_code.zip` mới như nhánh RTX |
 
-1. Import `kaggle/cirr_teacher_t4x2_online.ipynb`.
+1. Import `outputs/legacy_notebooks/cirr_teacher_t4x2_online.ipynb`.
 2. Chọn accelerator **GPU T4 x2**, bật Internet **ON**.
 3. Add Input hai Dataset trên. Không cần upload model 8B, teacher-deps hoặc cirr-runtime.
 4. Giữ `LIMIT_QUERIES = 32`, chạy lần lượt các cell. Thư viện được tải theo cùng lock với nhánh offline, không thay torch CUDA.

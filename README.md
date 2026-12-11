@@ -2,6 +2,46 @@
 
 Official repository for **CS419 — Introduction to Information Retrieval (Fall 2026)** Final Project: **Composed Image Retrieval (CIR)**.
 
+**Current T4 priority: [BGE100 + Qwen public inference](docs/kaggle-public-bge100.md), no training/fine-tuning.**
+Generate only that notebook with `python kaggle/shared/build_public_notebooks.py --experiments bge100`.
+Default experiment mode records source hashes and runs with uncommitted changes; it creates no submission ZIP.
+See [public T4 workflow](docs/kaggle-public-pretrained.md) and [ADR0022](docs/decisions/0022-public-pretrained-t4-submissions.md).
+Generate three independent notebooks with `python kaggle/shared/build_public_notebooks.py`:
+BGE+Qwen, BGE/Clipstral+Qwen, BGE/SigLIP2+Qwen; each job stays below4B including indexing.
+They embed only `public-inputs.zip` from the supplied `data/cirr-public-data.zip`, reuse your attached
+CIRR images, and export full-phase per-method CSV/JSON in experiment mode. Run user-side tests via
+`kaggle/prepare_public_notebooks.ps1 -Experiments bge100`. Only submission mode (`--run-mode submission`)
+requires a clean commit and creates separately named submission notebooks/ZIPs.
+Official Codabench scores require captain upload; local CIRR diagnostics are separate.
+The residual T4 workflow described below is historical; RTX Internet OFF constraints remain.
+
+**The next two Kaggle runs have distinct goals:** [RTX6000 offline](kaggle/rtx6000_offline/README.md)
+confirms BGE50 versus BGE100 + Qwen HF on all 4181 validation queries;
+[T4x2 online](kaggle/t4x2_online/README.md) compares native versus regularized DAG + Qwen HF,
+retaining three seeds and sharing scores across Top50 pools on two query shards.
+T4 starts with a 128-query integration pilot and embeds current code; no code Dataset
+or Git push is needed. Attach your existing `cirr-dataset` to T4; it reads CIRR from Input
+and downloads only dependencies/model weights, with no CIRR mirror fallback.
+RTX needs a new code Dataset and three existing data/deps/runtime Inputs,
+with Internet OFF; Clipstral extra is unnecessary. See [next-run instructions](docs/kaggle-next-runs.md)
+and [ADR0021](docs/decisions/0021-next-depth-and-residual-rerank.md).
+Generate with `python kaggle/shared/build_next_notebooks.py`; the user runs tests and packaging
+through `kaggle/prepare_next_runs.ps1`. These new configs have not run on GPU yet.
+Previous real GPU results are reviewed:
+[RTX candidate-pools pilot, 128 queries](docs/experiments/2026-12-11-candidate-pools-rtx6000-review.md)
+and [T4 native/residual, 3 seeds on all 4181 validation queries](docs/experiments/2026-12-11-native-residual-t4x2-review.md).
+The ensemble full-validation run remains unmeasured; no checkpoint was promoted.
+
+Only these two notebooks are kept as active entry points. See the
+[workspace layout and archived files](docs/workspace-layout.md) for historical workflows.
+
+The historical `candidate-pools` pilot compared BGE50/RRF50/BGE100/union100 with
+shared HF scores and CPU fusion replay. Its v3 code bundle and original results are retained;
+see the [NewIdeas protocol](docs/research/2026-12-11-new-ideas-review.md).
+The active RTX notebook now uses `EXPERIMENT='bge-depth'` and the new v4 code Dataset.
+Historical generators write under `outputs/legacy_notebooks/`; use a fresh output path
+for any new run. `--phase replay` only replays a completed frozen score cache.
+
 ## Key Highlights
 * **Strictly Compliant (`2.566B / 4.000B` Parameters — 64.2% of Cap):** Combines open-weight `BAAI/BGE-VL-large` (`0.428B`, MIT), our trainable `DAG-CIR` Multi-Reference & Orthogonal Repulsion Head (`0.010B`, MIT), and `Qwen/Qwen3-VL-Reranker-2B` (`2.128B`, Apache-2.0), audited automatically at startup via `PipelineComplianceAuditor`.
 * **Zero Proprietary APIs & 100% Autonomous Inference:** Strictly no external commercial APIs and no manual prompt/ranking intervention.
@@ -293,8 +333,8 @@ Teacher weights and compatible offline dependencies will need separate model/run
 Datasets; the old 2B runtime does not supply the proposed large teachers.
 See [Kaggle component instructions](docs/kaggle-components.md).
 
-Prepared notebooks: [RTX 6000 offline](kaggle/cirr_teacher_rtx6000_offline.ipynb) and
-[T4 x2 online](kaggle/cirr_teacher_t4x2_online.ipynb). Follow the
+Historical teacher notebooks are generated on demand with
+`python kaggle/build_teacher_notebooks.py` into `outputs/legacy_notebooks/`. Follow the
 [two-hardware upload and execution guide](docs/kaggle-teacher-runbook.md).
 The RTX path needs a separate pinned 32B snapshot and Linux dependency Dataset;
 the T4 path downloads the 8B model online. Existing CIRR data is reused.
@@ -318,12 +358,12 @@ evaluation. Do not treat repeated development pilots as independent quality vali
 
 For the frozen 512-group independent teacher audit and memory-calibrated batches on RTX6000,
 use [the group audit guide](docs/teacher-group-audit.md) and
-[`cirr_teacher_group_audit_rtx6000.ipynb`](kaggle/cirr_teacher_group_audit_rtx6000.ipynb).
+[teacher/audit notebook generator](kaggle/build_teacher_notebooks.py).
 The manifest is bundled with source; existing CIRR/model/dependency uploads are reused.
 This is CIRR train protocol agreement on groups disjoint from recorded development, not semantic ground truth.
 
 To test whether teacher data improves the student, use
-[`cirr_student_teacher_ablation_rtx6000.ipynb`](kaggle/cirr_student_teacher_ablation_rtx6000.ipynb)
+[student notebook generator](kaggle/build_student_notebook.py)
 and the [student ablation guide](docs/student-teacher-ablation.md). It reserves the audit groups,
 mines new CIRR train candidates, accepts only valid teacher positives, and compares original/teacher
 students using three paired seeds and a fixed final epoch on full CIRR val. This is a stage1 validation
@@ -357,5 +397,15 @@ uvicorn app.server:app --host 127.0.0.1 --port 8000
 Open `http://127.0.0.1:8000` in your browser to test multi-image reference selection, custom image uploads, live Stage-1 vs Stage-2 `P("yes" | Q, C)` scoring breakdown, and multi-turn iterative refinement.
 
 ### So sánh các backbone retrieval mới trên local
+
+Notebook BGE + Qwen trên **toàn CIRR val**: [hướng dẫn Kaggle offline](docs/kaggle-full-val.md), dùng lại CIRR/deps/runtime. Tạo notebook bằng `python kaggle/build_full_val_notebook.py`; config riêng, không train và không export submission.
+
+Bản sửa fullval dùng extras từ runtime để tránh thiếu `qwen_vl_utils`, tự đo mixed-query batch theo throughput/VRAM cho RTX6000 96GB. Quy tắc hiệu năng được ghi trong [rule RTX6000](.agents/rules/rtx6000-performance.md).
+
+Bản logv3 (`outputs/kaggle_full_val_v3/cirr_code.zip`) hiển thị tiến độ qua mọi tầng subprocess ngay trong cell: calibration batch, ảnh/query/pair, ETA, throughput và VRAM. Backend vẫn HuggingFace; [đánh giá vLLM](docs/research/vllm-compatibility-2026-12-10.md) ghi điều kiện tích hợp và giới hạn dependency theo rule project.
+
+Theo [ADR0016](docs/decisions/0016-local-vllm-and-sdk-policy.md), cho phép vLLM chạy local và SDKdependency được cài/import; cấm gọi API AI độc quyền/cloudfallback. Client inference HTTP phải validate endpointloopback qua auditor trước dùng. Auditor kiểm cấu hình, không phải network sandbox. Thay đổi policy này chưa cài vLLM hoặc thay backend.
+
+Notebook [vLLM notebook generator](kaggle/build_vllm_notebook.py): [hướng dẫn](docs/kaggle-vllm.md). **Chưa sẵn sàng chạy trên RTX6000 của tài khoản này:** GPU bắt buộc Internet OFF nhưng bootstrap hiện cần tải packages. Cần bổ sung wheelhouse offline; T4 x2 có thể Internet ON để chuẩn bị. So32query HF/vLLM trên cùngcandidate trướcfullval; BGE vẫnHF. Adapter/code đã triển khai nhưng engineGPUvLLM chưa được chạy trong máyWindows này; chưa hứa tốcđộ/parity. Tạo notebook bằng `python kaggle/build_vllm_notebook.py`.
 
 Bộ benchmark độc lập: [pipeline_lab/README.md](pipeline_lab/README.md). Chạy `.\pipeline_lab\run_local.ps1` trong môi trường CUDA đã có; so BGE, Clipstral, SigLIP2 và ensemble trên cùng CIRR val. Không tạo output nộp bài.

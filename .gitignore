@@ -1,6 +1,9 @@
 # Python
 __pycache__/
 *.py[cod]
+.ipynb_checkpoints/
+.mypy_cache/
+.ruff_cache/
 .venv/
 venv/
 
@@ -20,6 +23,7 @@ kaggle_results/
 # Secrets and personal agent config
 .env
 .env.*
+*.local.*
 CLAUDE.local.md
 .claude/settings.local.json
 
@@ -32,3 +36,7 @@ Thumbs.db
 # CS419 eval-only guard (local registry + markers written by PinPointEvalDataset)
 .cs419/
 .cs419_eval_only
+
+# Visualizer uploads and local data registry
+cir_pinpoint_viz/uploads/
+cir_pinpoint_viz/custom_registry.json

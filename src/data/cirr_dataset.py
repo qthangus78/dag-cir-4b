@@ -51,6 +51,11 @@ class CIRRDataset:
             )
 
     def _resolve_image_path(self, rel_path: str) -> str:
+        supplied = Path(rel_path)
+        if supplied.is_absolute():
+            # Unified public inputs point directly at the read-only Kaggle mount.
+            # Stripping '/' would incorrectly relocate POSIX paths under root_dir.
+            return str(supplied.resolve())
         rel_clean = rel_path.lstrip("./")
         candidate = (self.root_dir / rel_clean).resolve()
         if candidate.exists():

@@ -95,10 +95,7 @@ def notebook(offline: bool) -> dict:
                                            "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5}
 
 
-def main() -> None:
-    for offline, name in ((True, "cirr_teacher_rtx6000_offline.ipynb"), (False, "cirr_teacher_t4x2_online.ipynb")):
-        (ROOT / "kaggle" / name).write_text(json.dumps(notebook(offline), ensure_ascii=False, indent=1), encoding="utf-8")
-        print(name)
+def audit_notebook() -> dict:
     value = notebook(True)
     value["cells"][0]["source"] = [
         "# CIRR — kiểm chứng độc lập theo nhóm ảnh, RTX6000 offline\n\n",
@@ -114,9 +111,18 @@ def main() -> None:
                             "# Frozen 512-group audit; cannot subset with --limit-queries.")
     value["cells"][1]["source"] = source.splitlines(keepends=True)
     value["cells"][8]["source"] = ["## Chạy audit512 nhóm\nĐầu tiên kiểm manifest và calibrate batch bằng development; sau đó mới chạy1024 cặp chưa dùng. Kích thước batch thực và mọi OOM đều được ghi log.\n"]
+    return value
+
+
+def main() -> None:
+    destination = ROOT / 'outputs/legacy_notebooks'
+    destination.mkdir(parents=True, exist_ok=True)
+    for offline, name in ((True, "cirr_teacher_rtx6000_offline.ipynb"), (False, "cirr_teacher_t4x2_online.ipynb")):
+        (destination / name).write_text(json.dumps(notebook(offline), ensure_ascii=False, indent=1), encoding="utf-8")
+        print(destination / name)
     name = "cirr_teacher_group_audit_rtx6000.ipynb"
-    (ROOT / "kaggle" / name).write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(name)
+    (destination / name).write_text(json.dumps(audit_notebook(), ensure_ascii=False, indent=1), encoding="utf-8")
+    print(destination / name)
 
 
 if __name__ == "__main__":

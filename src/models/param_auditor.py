@@ -1,16 +1,18 @@
-"""Strict Parameter Budget (<= 4B) and Open-License Compliance Auditor.
+"""Audit parameter counts, declared model licenses and configured local endpoints.
 
-Guarantees compliance with CS419 Evaluation Rules (Slide 6):
-1. Combined parameters across ALL neural models in the pipeline <= 4,000,000,000.
-2. Only publicly available, open-source-and-weight models with proper licenses.
-3. Zero proprietary AI API usage.
+Enforces the 4B cap and approved-license list for registered components, and
+validates registered inference endpoints against the local-only policy. SDK
+imports are informational. This is not a network sandbox and cannot establish
+that arbitrary code has made no proprietary API calls.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ipaddress
 import sys
 from typing import Any
+from urllib.parse import urlsplit
 
 
 class ParameterBudgetExceededError(RuntimeError):
@@ -18,7 +20,7 @@ class ParameterBudgetExceededError(RuntimeError):
 
 
 class ProprietaryAPIViolationError(RuntimeError):
-    """Raised if proprietary AI SDKs are detected in the active inference pipeline."""
+    """Raised when a configured inference endpoint violates the local-only policy."""
 
 
 APPROVED_OPEN_LICENSES = {
@@ -31,7 +33,7 @@ APPROVED_OPEN_LICENSES = {
     "openrail",
 }
 
-FORBIDDEN_PROPRIETARY_MODULES = (
+AI_SDK_MODULES = (
     "openai",
     "anthropic",
     "google.generativeai",
@@ -62,6 +64,7 @@ class PipelineComplianceAuditor:
             )
         self.max_budget = max_budget
         self.entries: list[ComponentAuditEntry] = []
+        self.local_inference_endpoints: list[str] = []
 
     @staticmethod
     def count_pytorch_parameters(module: Any) -> int | None:
@@ -132,13 +135,50 @@ class PipelineComplianceAuditor:
     def remaining_budget(self) -> int:
         return self.max_budget - self.total_parameters
 
-    def verify_no_proprietary_apis(self) -> None:
-        loaded = [m for m in FORBIDDEN_PROPRIETARY_MODULES if m in sys.modules]
-        if loaded:
+    @staticmethod
+    def validate_local_inference_endpoint(endpoint: str) -> None:
+        """Validate a client destination before constructing/calling a local SDK.
+
+        This checks configuration, not arbitrary network traffic or redirects.
+        Public model/package downloads are outside the inference-endpoint policy.
+        """
+        valid = False
+        try:
+            parsed = urlsplit(endpoint)
+            host = parsed.hostname
+            # Access port explicitly so malformed port strings are rejected.
+            port = parsed.port
+            loopback = host == 'localhost'
+            if host and not loopback:
+                try:
+                    loopback = ipaddress.ip_address(host).is_loopback
+                except ValueError:
+                    loopback = False
+            valid = (parsed.scheme in {'http', 'https'} and loopback
+                     and parsed.username is None and parsed.password is None
+                     and not parsed.query and not parsed.fragment and port != 0)
+        except (TypeError, ValueError, AttributeError):
+            pass
+        if not valid:
+            # Never echo a possibly secret-bearing URL into logs.
             raise ProprietaryAPIViolationError(
-                f"STRICT RULE VIOLATION: Proprietary AI SDK(s) detected in runtime: "
-                f"{loaded}. CS419 prohibits all proprietary AI APIs!"
+                'Inference clients must use an HTTP(S) loopback endpoint without credentials, '
+                'query or fragment. External AI services and cloud fallback are prohibited.'
             )
+
+    def register_local_inference_endpoint(self, endpoint: str) -> None:
+        self.validate_local_inference_endpoint(endpoint)
+        if endpoint not in self.local_inference_endpoints:
+            self.local_inference_endpoints.append(endpoint)
+
+    def verify_no_proprietary_apis(self) -> None:
+        """Recheck registered destinations; SDK imports alone are permitted.
+
+        Call sites must register endpoints before creating/using clients. This
+        auditor is not a network sandbox and cannot prove absence of API calls.
+        """
+        for endpoint in self.local_inference_endpoints:
+            self.validate_local_inference_endpoint(endpoint)
 
     def verify_all(self) -> dict[str, Any]:
         self.verify_no_proprietary_apis()
@@ -163,6 +203,12 @@ class PipelineComplianceAuditor:
             "max_budget": self.max_budget,
             "remaining_parameters": self.remaining_budget,
             "utilization_pct": round(100.0 * total / self.max_budget, 2),
+            "inference_api_policy": {
+                "mode": "local_only",
+                "imported_sdk_modules": [m for m in AI_SDK_MODULES if m in sys.modules],
+                "registered_local_endpoints": list(self.local_inference_endpoints),
+                "scope": "configuration validation; not a network sandbox",
+            },
             "components": [
                 {
                     "role": e.role,

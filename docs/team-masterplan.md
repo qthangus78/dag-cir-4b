@@ -2,6 +2,20 @@
 
 Tài liệu ghi lý do thiết kế hệ thống Composed Image Retrieval (CIR), ngân sách tham số và các hướng đối chứng cho báo cáo. Xem [kế hoạch ba tuần](three-week-execution-plan.md) để theo dõi công việc và [nhật ký thí nghiệm](experiments/README.md) để tra số đo.
 
+[ADR0020](decisions/0020-shared-candidate-pool-ablation.md) bổ sung BGE50/RRF50/BGE100/union100
+và fusion replay từ score cache dùng chung, giữ ngân sách2.555.148.545/3.796.768.770param,
+không thêm pretrained model. [Review NewIdeas](research/2026-12-11-new-ideas-review.md) loại
+Qwen2.5-VL-3B+BGE (metadata≈4,182B) và hoãn GME/InternVL tới khi có adapter/audit.
+
+T4x2 chuyển sang [native-preserving residual DAG, ADR0019](decisions/0019-t4-native-preserving-dag.md):
+BGE427.616.513 + head11.019.776 = **438.636.289param**, stage1 không reranker/teacher.
+Hai nhánh λ0/λ1 và native baseline,3seed, chưa có kết quả GPU. RTX6000 giữ ensemble offline.
+
+Thử nghiệm Kaggle mới theo [ADR0018](decisions/0018-separated-kaggle-ensemble-notebooks.md):
+đối chứng BGE+Qwen2.555.148.545param và ensemble BGE+Clipstral+Qwen3.796.768.770param,
+giữ ngân sách ADR0013. Hai notebook tách offline/online; RTX6000 BF16 fullval,
+T4x2 FP16 pilot. Chưa có kết quả GPU cho hai notebook này, chưa thay pipeline chính.
+
 ---
 
 ## 1. Mốc thời gian
@@ -100,6 +114,17 @@ flowchart LR
 
 Nguồn số tham số và điều kiện kiểm chứng GPU nằm trong [ADR 0003](decisions/0003-model-integration-and-training-fixes.md).
 
+Nhánh thí nghiệm tiếp theo theo [ADR0021](decisions/0021-next-depth-and-residual-rerank.md)
+dùng native-residual head11.019.776tham số (thêm zero-projection589.824 so DAG cũ):
+BGE + một residual head + Qwen = **2.566.168.321**. Shared experiment tính cả3head
+khác seed một lần = **2.588.207.873**, vẫn dưới4B; đây không phải ensemble3head.
+Default pipeline ở bảng trên chưa đổi và checkpoint thí nghiệm chưa được promote.
+
+Theo [ADR0022](decisions/0022-public-pretrained-t4-submissions.md), các public job
+pretrained-only T4 có budget riêng: BGE+Qwen2.555.148.545; BGE+Clipstral+Qwen3.796.768.770;
+BGE+SigLIP2+Qwen3.691.704.243 (SigLIP2=1.136.555.698). Từng job đếm exact lại và
+tính cả indexing; không gộp cả3backbone+Qwen. Không head, train hoặc checkpoint mới.
+
 ---
 
 ## 5. Chiến lược Chinh phục Điểm Tối đa (`100% + 20% Bonus`)
@@ -133,5 +158,7 @@ Xem [kế hoạch ba tuần §3](three-week-execution-plan.md#3-thí-nghiệm-v�
 Xem README để [chạy unit test và demo end-to-end](../README.md#2-quick-verification--unit-tests) hoặc [mở ComposeSearch Studio](../README.md#4-launch-bonus-20-mvp-web-app-composesearch-studio).
 
 ## Các tổ hợp thử nghiệm local (chưa thay pipeline chính)
+
+Backend QwenReranker2B có thêm [vLLM pilot](decisions/0017-vllm-reranker-pilot.md), chưa đoGPUthực. Giữ BGE/HF, budgetoriginalcheckpoint2.555.148.545; conversionhead đếm lại trong worker và cộng BGE, cap4B không đổi. Không coi vLLM là neuralmodel mới hoặc cộng hai implementation đối chứng thànhensemble.
 
 Xem [ADR0013](decisions/0013-local-retrieval-pipeline-lab.md) và [hướng dẫn lab](../pipeline_lab/README.md). Ngân sách chưa head: Clipstral+Qwen2B **3.369.152.257**; SigLIP2+Qwen2B **3.264.087.730**; BGE+Clipstral+Qwen2B **3.796.768.770**. Model mới Apache2.0, revision cố định trong `pipeline_lab/suite.yaml`; phải đếm thực khi load. Đây là cấu hình thí nghiệm, chưa có bằng chứng thay baseline.
