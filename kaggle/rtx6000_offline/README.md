@@ -1,5 +1,10 @@
 # RTX PRO6000 96GB — Internet OFF
 
+**Public test để nộp BGE100+Qwen:** [runbook public RTX](../../docs/kaggle-public-rtx6000.md).
+Notebook/code mới theo ADR0024, không dùng notebook validation dưới đây để tạo bài nộp.
+Chạy Stage Test, review/commit source, Stage Package rồi import notebook đi cùng `cirr_code.zip`.
+Giữ CIRR/deps/runtime Inputs cũ, InternetOFF; không Clipstral/vLLM.
+
 **Notebook hiện hành đã đổi sang BGE50/BGE100 + Qwen HF fullval**, không dùng Clipstral.
 File vẫn là `cirr_bge_clipstral_qwen_hf.ipynb`; tiêu đề cell đầu ghi rõ phép so mới.
 Gắn **4Input**: code mới `bge_depth_v4`, CIRR, teacher-deps, cirr-runtime cũ.

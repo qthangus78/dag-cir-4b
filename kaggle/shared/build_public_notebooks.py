@@ -17,7 +17,8 @@ from build_next_notebooks import common_setup
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def payload(public_archive: Path, run_mode: str = 'experiment') -> tuple[bytes, dict[str, Any]]:
+def payload(public_archive: Path, run_mode: str = 'experiment',
+            extra_files: list[Path] | None = None) -> tuple[bytes, dict[str, Any]]:
     if run_mode not in {'experiment', 'submission'}:
         raise ValueError('Unknown public run mode')
     digest = hashlib.sha256(public_archive.read_bytes()).hexdigest()
@@ -38,7 +39,7 @@ def payload(public_archive: Path, run_mode: str = 'experiment') -> tuple[bytes, 
         'kaggle/teacher_notebook_runtime.py', 'kaggle/process_monitor.py', 'kaggle/teacher-requirements.txt',
         'kaggle/retrieval-extra-requirements.txt', 'kaggle/shared/ensemble-extra-requirements.txt',
         'configs/kaggle/public_t4x2.yaml')]
-    blobs = {p.relative_to(ROOT).as_posix(): p.read_bytes() for p in sorted(set(files))}
+    blobs = {p.relative_to(ROOT).as_posix(): p.read_bytes() for p in sorted(set(files + (extra_files or [])))}
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     dirty = bool(subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=all'], cwd=ROOT, text=True).strip())
     origin = {'git_commit': commit, 'git_dirty': dirty, 'run_mode': run_mode, 'public_archive_sha256': digest,

@@ -7,6 +7,7 @@ ADR chỉ được thêm, không sửa nội dung cũ. Muốn đổi một quy�
 
 | # | Tiêu đề | Trạng thái |
 | :--- | :--- | :--- |
+| [0024](0024-public-bge100-rtx6000-offline-submission.md) | Public BGE100+Qwen BF16 RTX offline, probe96GB, export từ commit sạch | Đã chuẩn bị; chờ test/commit/package/GPU |
 | [0023](0023-bge100-public-experiment.md) | Public T4 chỉ BGE100+Qwen; experiment không cần commit, submission giữ strict | Đã chuẩn bị; chờ test/GPU |
 | [0022](0022-public-pretrained-t4-submissions.md) | T4 pretrained≤4B trên public CSV, ba notebook và ZIP từng phương pháp | Chuẩn bị code; chờ test/commit sạch/GPU |
 | [0021](0021-next-depth-and-residual-rerank.md) | RTX BGE50/100 fullval; T4 regularized residual + Qwen HF với shared scores | RTX đã đo fullval, CI chứa0; nhánh T4 residual giữ lịch sử |

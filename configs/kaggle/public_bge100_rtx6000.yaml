@@ -1,0 +1,16 @@
+# Overrides of the frozen public BGE100 profile; offline assets already measured.
+dtype: bfloat16
+run_mode: submission
+score_devices: ['0']
+image_batch_size: 128
+profiles:
+  public_rtx:
+    dtype: bfloat16
+    gpu_memory_gib: [90]
+reranker_batch_size: 8
+reranker_batch_policy:
+  # 512 completed the prior 418100-pair run. 768/1024 are new performance probes.
+  candidates: [128, 256, 512, 768, 1024]
+  target_allocated_gib: 86
+  min_free_gib: 6
+  sample_evenly: true

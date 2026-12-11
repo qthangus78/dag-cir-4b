@@ -50,6 +50,21 @@ def verify_inputs(out: Path, data: Path) -> tuple[dict[str, Any], Any, list[Any]
     return inputs(out, data)
 
 
+def score_devices(cfg: dict[str, Any]) -> list[str]:
+    devices = cfg.get('score_devices', ['0', '1'])
+    if (not isinstance(devices, list) or not 1 <= len(devices) <= 2
+            or len(set(devices)) != len(devices)
+            or any(not isinstance(d, str) or not d.isdigit() for d in devices)):
+        raise ValueError('Need one or two distinct physical CUDA devices')
+    return devices
+
+
+def shard_positions(count: int, shard: int, total: int) -> list[int]:
+    if total not in (1, 2) or not 0 <= shard < total or count < total:
+        raise ValueError('Invalid public query shard')
+    return list(range(shard, count, total))
+
+
 def score_worker(args: Any) -> None:
     if any((args.output_dir / n).exists() for n in (f'public_shard{args.shard}.json', f'public_shard{args.shard}.rerank_progress.jsonl',
                                                    f'public_shard{args.shard}.batch_calibration.json')):
@@ -57,7 +72,7 @@ def score_worker(args: Any) -> None:
     from src.models.reranker import CrossModalReranker
     cfg, ds, queries, arms = verify_inputs(args.output_dir, args.data_dir)
     required = shared_rows(arms)
-    positions = list(range(args.shard, len(queries), 2))
+    positions = shard_positions(len(queries), args.shard, len(score_devices(cfg)))
     queries, rows = [queries[i] for i in positions], [required[i] for i in positions]
     spec = cfg['reranker']
     scorer = CrossModalReranker(resolve_snapshot(spec), dtype=cfg['dtype'], batch_size=spec['batch_size'],
@@ -159,6 +174,13 @@ def all_phases(args: Any) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(source.read_bytes())
         provenance['source_sha256'][relative] = file_sha(source)
+    offline_source = ROOT / 'kaggle/shared/public_rtx6000_runtime.py'
+    if offline_source.is_file():
+        relative = offline_source.relative_to(ROOT).as_posix()
+        target = out / 'source_snapshot' / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(offline_source.read_bytes())
+        provenance['source_sha256'][relative] = file_sha(offline_source)
     provenance['embedded_origin'] = origin
     save(out / 'provenance.json', provenance)
     cfg, ds, queries, arms = inputs(out, args.data_dir)
@@ -174,20 +196,21 @@ def all_phases(args: Any) -> None:
     save(out / 'comparison.json', {'complete': False, 'codabench_score': None})
     names = ['suite.yaml', 'selection.json', 'public_phase.json'] + [f'{n}.retrieval.json' for n in cfg['models']]
     save(out / 'input_receipt.json', {'sha256': {n: file_sha(out / n) for n in names}})
+    devices = score_devices(cfg)
     def launch(shard: int) -> None:
-        env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(shard))
+        env = dict(os.environ, CUDA_VISIBLE_DEVICES=devices[shard])
         cmd = [sys.executable, '-B', '-u', str(Path(__file__).resolve()), '--phase', 'score', '--shard', str(shard),
                '--data-dir', str(args.data_dir), '--output-dir', str(out)]
         if run_streamed(cmd, out / f'public_gpu{shard}.log', ROOT, env):
             raise RuntimeError(f'Public GPU{shard} failed; no complete submission comparison')
     rerank_started = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        list(executor.map(launch, [0, 1]))
+    with ThreadPoolExecutor(max_workers=len(devices)) as executor:
+        list(executor.map(launch, range(len(devices))))
     rerank_wall = time.perf_counter() - rerank_started
     cfg, _, _, arms = verify_inputs(out, args.data_dir)
-    shards = [read(out / f'public_shard{s}.json') for s in (0, 1)]
-    if shards[0]['reranker_component'] != shards[1]['reranker_component']:
-        raise ValueError('Two GPU reranker audits differ')
+    shards = [read(out / f'public_shard{s}.json') for s in range(len(devices))]
+    if any(s['reranker_component'] != shards[0]['reranker_component'] for s in shards):
+        raise ValueError('GPU reranker audits differ')
     raw = merge_scores(shared_rows(arms), shards)
     save(out / 'shared_pair_scores.json', {'rows': raw})
     exports = []
@@ -224,10 +247,11 @@ def all_phases(args: Any) -> None:
          'unique_scored_pairs': sum(len(r['ids']) for r in raw),
          'independent_arm_pairs': sum(len(r['ids']) for rows in arms.values() for r in rows),
          'shared_job_audit': shards[0]['shared_job_audit'], 'gpu_shards': [s['profiling'] for s in shards],
+         'score_devices': devices, 'rerank_phase_seconds_including_load_warmup_calibration': rerank_wall,
          'concurrent_rerank_phase_seconds_including_load_warmup_calibration': rerank_wall,
          'retrieval_through_export_wall_seconds': time.perf_counter() - started,
          'indexing': {n: {k: read(out / f'{n}.retrieval.json')[k] for k in ('indexing_seconds', 'profiling')} for n in cfg['models']},
-         'limitations': 'FP16, raw public captions, per-pool minmax; no head/gate/clone penalty. '
+         'limitations': f'{cfg["dtype"]}, raw public captions, per-pool minmax; no head/gate/clone penalty. '
                         'Shared timings are not per-arm serial serving latency. No train/fine-tune. No private-test claim.'})
     output_label = 'method results (no submission ZIP)' if run_mode == 'experiment' else 'checked submission ZIPs'
     print(f'[complete] {len(exports)} public {output_label}; no automatic upload', flush=True)

@@ -23,6 +23,15 @@ def cleanup_cuda() -> None:
         torch.cuda.empty_cache()
 
 
+def probe_items(items: list[Any], size: int, evenly: bool) -> list[Any]:
+    """Choose label-free representative inputs; measured inference order stays intact."""
+    if not 1 <= size <= len(items):
+        raise ValueError('Invalid calibration sample size')
+    if not evenly or size == 1:
+        return items[:size]
+    return [items[i * (len(items) - 1) // (size - 1)] for i in range(size)]
+
+
 def calibrate(items: list[Any], policy: dict[str, Any], score: Callable,
               record: Callable) -> dict[str, Any]:
     import torch
@@ -40,7 +49,7 @@ def calibrate(items: list[Any], policy: dict[str, Any], score: Callable,
         started = time.perf_counter()
         failed = False
         try:
-            outputs = score(items[:size])
+            outputs = score(probe_items(items, size, policy.get('sample_evenly', False)))
             if len(outputs) != size:
                 raise ValueError('Calibration output count mismatch')
             del outputs
@@ -50,6 +59,7 @@ def calibrate(items: list[Any], policy: dict[str, Any], score: Callable,
         seconds = time.perf_counter() - started
         free, _ = torch.cuda.mem_get_info()
         probe = {'batch_size': size, 'seconds': seconds, 'oom': failed,
+                 'sampling': 'evenly_spaced_pairs' if policy.get('sample_evenly', False) else 'prefix',
                  'allocated_gib': torch.cuda.max_memory_allocated() / 2**30,
                  'reserved_gib': torch.cuda.max_memory_reserved() / 2**30,
                  'free_gib': free / 2**30, 'pairs_per_second': size / max(seconds, 1e-9)}

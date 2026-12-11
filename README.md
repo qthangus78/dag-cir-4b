@@ -2,6 +2,12 @@
 
 Official repository for **CS419 — Introduction to Information Retrieval (Fall 2026)** Final Project: **Composed Image Retrieval (CIR)**.
 
+**Public BGE100 + Qwen on RTX PRO6000, Internet OFF:** [submission runbook](docs/kaggle-public-rtx6000.md).
+Reuse the measured BF16 HF stack and existing CIRR/deps/runtime Inputs; create a new public code Dataset.
+Run user-side `kaggle/prepare_public_rtx6000.ps1 -Stage Test`, review/commit source, then `-Stage Package`.
+The clean notebook/code pair exports a checked public submission ZIP after inference; it never uploads automatically.
+Batch512 is measured; probes768/1024 select by throughput within86GiB allocated/free6GiB, without changing method.
+
 **Current T4 priority: [BGE100 + Qwen public inference](docs/kaggle-public-bge100.md), no training/fine-tuning.**
 Generate only that notebook with `python kaggle/shared/build_public_notebooks.py --experiments bge100`.
 Default experiment mode records source hashes and runs with uncommitted changes; it creates no submission ZIP.

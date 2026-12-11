@@ -4,6 +4,7 @@ Tri thức dự án cho cả người và coding agent. Hướng dẫn cho agent
 
 | Đường dẫn | Mục đích | Cập nhật khi |
 | :--- | :--- | :--- |
+| [kaggle-public-rtx6000.md](kaggle-public-rtx6000.md) | Public BGE100+Qwen BF16 offline RTX, policy96GB và ZIP submission từ source sạch | Khi test/đóng gói/chạy/review public RTX |
 | [kaggle-public-bge100.md](kaggle-public-bge100.md) | Notebook riêng BGE100+Qwen HF full public T4x2; experiment, không train/commit | Khi chạy/review public BGE100 |
 | [kaggle-public-pretrained.md](kaggle-public-pretrained.md) | T4 hiện hành: model gốc≤4B, full public CSV, ZIP Codabench từng phương pháp; không train | Khi tìm pipeline tiềm năng/nộp public |
 | [kaggle-next-runs.md](kaggle-next-runs.md) | Hai notebook tiếp theo: RTX BGE50/100 fullval, T4 regularized residual + Qwen pilot; người dùng chạy test/package | Khi chạy hai phiên sau review11/12 |
