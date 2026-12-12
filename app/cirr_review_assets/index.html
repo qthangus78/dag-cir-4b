@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rà truy vấn CIRR · ComposeSearch</title>
+  <link rel="stylesheet" href="/cirr-review-assets/review.css">
+  <script src="/cirr-review-assets/review.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <a href="/explorer">ComposeSearch</a>
+      <span aria-hidden="true">/</span>
+      <span>CIRR Train</span>
+    </div>
+    <button id="export" class="button outline" type="button" disabled>Xuất CSV</button>
+  </header>
+
+  <section class="overview" aria-labelledby="page-title">
+    <div>
+      <h1 id="page-title">Rà truy vấn CIRR</h1>
+      <p>Đối chiếu ảnh tham chiếu, ảnh đích và shortlist 6+2.</p>
+    </div>
+    <dl class="counts">
+      <div><dt>Truy vấn</dt><dd id="total">—</dd></div>
+      <div><dt>Có nhãn 32B</dt><dd id="judge-total">—</dd></div>
+      <div><dt>Đã rà thủ công</dt><dd id="review-total">—</dd></div>
+    </dl>
+  </section>
+
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <main class="workspace">
+    <aside class="queue panel" aria-label="Danh sách truy vấn">
+      <div class="queue-controls">
+        <div class="section-heading">
+          <h2>Truy vấn</h2>
+          <span id="filter-count" class="muted"></span>
+        </div>
+        <label class="field" for="search">
+          Tìm theo ID, câu sửa hoặc ảnh đích
+          <input id="search" type="search" maxlength="200" placeholder="Ví dụ 30541 hoặc three dogs">
+        </label>
+        <div class="filters">
+          <label class="field" for="review-filter">
+            Rà thủ công
+            <select id="review-filter">
+              <option value="all">Tất cả</option>
+              <option value="todo">Chưa rà</option>
+              <option value="started">Đang rà</option>
+              <option value="done">Đã rà</option>
+            </select>
+          </label>
+          <label class="field model-info" for="judge-filter">
+            Kết quả 32B
+            <select id="judge-filter">
+              <option value="all">Tất cả</option>
+              <option value="top-positive">Top 1 dương</option>
+              <option value="conflict">Ảnh đích bị chấm âm</option>
+              <option value="missing">Chưa có nhãn</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div id="query-list" class="query-list">
+        <p class="empty">Đang tải danh sách…</p>
+      </div>
+      <nav class="pagination" aria-label="Phân trang">
+        <button id="previous-page" class="button outline" type="button" aria-label="Trang trước" disabled>←</button>
+        <span id="page-number" class="muted">Trang —</span>
+        <button id="next-page" class="button outline" type="button" aria-label="Trang sau" disabled>→</button>
+      </nav>
+    </aside>
+
+    <section class="inspection" aria-label="Chi tiết truy vấn">
+      <div class="panel query-panel">
+        <div class="query-toolbar">
+          <span id="query-id" class="query-id">—</span>
+          <div class="actions">
+            <label class="toggle"><input id="blind" type="checkbox"> Ẩn nhãn model</label>
+            <button id="previous-query" class="button outline" type="button" aria-label="Query trước" disabled>←</button>
+            <button id="next-query" class="button outline" type="button" aria-label="Query sau" disabled>→</button>
+          </div>
+        </div>
+        <h2 id="query-text">Chọn một truy vấn</h2>
+        <div id="anchors" class="anchors"></div>
+      </div>
+
+      <div id="shortlist-panel" class="panel shortlist-panel" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>Shortlist 6+2</h2>
+            <p id="shortlist-summary" class="muted"></p>
+            <p id="shortlist-judge-summary" class="muted model-info"></p>
+          </div>
+          <button id="reviewed" class="button primary" type="button" aria-pressed="false">Đánh dấu đã rà</button>
+        </div>
+        <div id="candidates" class="candidates"></div>
+        <label class="field notes" for="note">
+          Ghi chú truy vấn
+          <textarea id="note" rows="2" maxlength="2000" placeholder="Ghi lại trường hợp cần đối chiếu…"></textarea>
+        </label>
+        <p id="save-status" class="muted save-status" role="status">Nhãn rà được lưu trong trình duyệt này.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="lightbox" aria-labelledby="lightbox-label">
+    <div class="dialog-heading">
+      <span id="lightbox-label"></span>
+      <form method="dialog"><button class="button outline" type="submit" aria-label="Đóng ảnh">Đóng</button></form>
+    </div>
+    <img id="lightbox-image" alt="">
+  </dialog>
+</body>
+</html>

@@ -9,6 +9,20 @@ Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lượ
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
+| 2026-12-12 | [Direct few-shot và checklist retry trên 1.080 query](2026-12-12-cirr-few-shot-checklist-retry-1080.md) | CIRR train, 1.080 query | — | — | Kaggle đã nhận sáu notebook phiên 1, mỗi lô 180 query. |
+| 2026-12-12 | [Direct-first cho 270 query CIRR còn cần rà](2026-12-12-cirr-anchor-direct-first-kim.md) | CIRR train, 270 query | — | — | Hai notebook Kim hoàn tất. Direct-first xác minh thêm 86 ảnh đích, nâng tổng hai lượt lên 260/444. |
+| 2026-12-12 | [Chấm lại ảnh đích CIRR bằng Qwen 32B](2026-12-12-cirr-anchor-rejudge.md) | CIRR train, 444 query chấm lại | — | — | Ba lô 32B và notebook mining S1 + 8B đã được Kaggle nhận. Chờ điểm mining để khóa 1.176 query mới. |
+| 2026-12-12 | [So trực tiếp Qwen8B và Qwen32B trên shortlist CIRR](2026-12-12-cirr-reranker-vs-judge.md) | CIRR train, 1.189 query | — | — | R@1 lần lượt 44,15%, 22,49% và 42,05% khi kết hợp. Đối chiếu thêm hard negatives nội nhóm. |
+| 2026-12-11 | [Đối chiếu hạng 1 Qwen8B với nhãn Qwen32B](2026-12-11-cirr-reranker-judge-agreement.md) | CIRR train, 600 query | — | — | 272/595 ảnh hạng 1 có phán quyết được chấm dương. Có 130 ca dương khác pixel với ảnh đích chính thức. |
+| 2026-12-11 | [Đối chiếu điểm truy hồi và Qwen cho query 30541](2026-12-11-cirr-score-probe-30541.md) | CIRR train, 8 cặp | — | — | Direct cho cùng 7 dương và 1 âm ở cả hai điều kiện, khớp lượt rà ảnh. |
+| 2026-12-11 | [Ba ví dụ A/B/U trong direct](2026-12-11-cirr-direct-few-shot.md) | CIRR train, 928 cặp | — | — | Đủ 928 nhãn. 45/97 ảnh đích bị chấm âm trước quy tắc giữ nhãn. |
+| 2026-12-11 | [Chấm tiếp 600 query CIRR Top 8](2026-12-11-cirr-top8-wave2.md) | CIRR train, 4.800 cặp | — | — | Ba lô hoàn tất. Có 3.840 nhãn Kim, phân tích nhãn âm theo ảnh đích và đối chiếu độ phủ toàn bộ cohort. |
+| 2026-12-11 | [Đo token direct 8B và 32B trên query 5477](2026-12-11-cirr-direct-probe-5477.md) | CIRR train, cùng 8 cặp mỗi model | — | — | Phiên Kaggle đã dừng. Tám ảnh được rà trực tiếp. |
+| 2026-12-11 | [Tiếp tục Top 8 với prompt direct yêu cầu căn cứ](2026-12-11-cirr-direct-evidence-prompt.md) | CIRR train, Phúc 03, 960 cặp | — | — | 960/960 có nhãn, 44/99 ảnh đích bị chấm âm trước quy tắc giữ nhãn. |
+| 2026-12-11 | [Chấm lại 245 cặp direct](2026-12-11-cirr-direct-rejudge-245.md) | CIRR train, 245 cặp từng chạm trần 96 token | — | — | 245/245 có nhãn cụ thể, 1 cặp đổi âm sang dương, 0 cặp chạm trần 900. |
+| 2026-12-11 | [Chấm Top 8 bằng ID nguồn và một lượt trực tiếp](2026-12-11-cirr-candidate-judge-sources-top8-direct.md) | CIRR train, đã chạy 360/1.200 query | — | — | 1.187/2.880 cặp qua bộ kiểm lượt đầu. Có 2.870 nhãn cụ thể trong checkpoint, còn thiếu 10 cặp. |
+| 2026-12-10 | [Rerank Qwen8B trên pool S1 v4](2026-12-10-cirr-s1-qwen8b-rerank.md) | CIRR train, 1.200 query đã khóa | — | 0,8475 | Recall@1 đạt 44,08% cho cả hai cách chọn. Recall@8 đạt 83,17% theo điểm Qwen và 82,25% cho shortlist 6+2. |
+| 2026-12-10 | [Mining S1 v4](2026-12-10-cirr-s1-1200-mining.md) | CIRR train, 1.200 query đã khóa | — | 0,7825 | Recall@8 đạt 75,00% (900/1.200), Recall@25 đạt 88,50% (1.062/1.200). |
 | 2026-11-25 và 12-03 | [Kiểm chứng P1 và đối chứng rerank đủ top-50](2026-11-25-p1-heldout-shard7.md) | CIRR val, shard 7/14 (299) | 0,6459 | 0,8696 | P1 chấm 21,56 ứng viên. mAP@10 của P0 lịch sử là 0,6543. Đối chứng giữ cùng fusion và chấm đủ top-50 đạt 0,6559. |
 | 2026-12-03 | [Pilot holdout theo cụm ảnh](2026-12-03-grouped-holdout-gate-pilot.md) | CIRR val, holdout (16) | 0,6323 / 0,6479 | 0,9375 / 1,0000 | Chấm 800 cặp bằng Qwen thật, khoảng 4,06 cặp/s. Log cũng ghi [smoke test tích hợp RRF](2026-12-03-grouped-holdout-gate-pilot.md#kiểm-tra-tích-hợp-rrf), chạy Stage 1 trên 4 truy vấn tổng hợp. |
 | 2026-11-25 | [P0 baseline tầng 1, BGE-VL gốc](2026-11-25-p0-stage1-baseline-cirr-val.md) | CIRR val | 0.5500 | 0.8225 | R@1 0.4195, R@50 0.9515; 117 ms/truy vấn |
@@ -16,6 +30,7 @@ Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lượ
 
 ## Thí nghiệm lịch sử
 
+- [Các pilot ABO, graph và judge CIRR](2026-12-06-cir-labeling-pilots.md) ghi nguồn artifact của shortlist và trích đoạn graph.
 - Log trước khi gộp ở tháng 11 và đầu tháng 12 nằm trong [bản lưu cục bộ](../../outputs/artifact_archive/experiment-logs-originals.zip).
 
 ### Spike rewriter Qwen

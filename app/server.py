@@ -29,6 +29,7 @@ from scripts.run_demo_check import generate_demo_dataset
 from src.data.pinpoint_dataset import PinPointEvalDataset
 from src.data.schemas import CIRQuery
 from src.pipeline.cir_pipeline import AutonomousCIRPipeline
+from app.cirr_review import router as cirr_review_router
 from app.explorer import router as explorer_router
 
 app = FastAPI(
@@ -37,7 +38,9 @@ app = FastAPI(
     version="1.0.0",
 )
 app.include_router(explorer_router)
+app.include_router(cirr_review_router)
 app.mount("/explorer-assets", StaticFiles(directory=ROOT / "app" / "explorer_assets"))
+app.mount("/cirr-review-assets", StaticFiles(directory=ROOT / "app" / "cirr_review_assets"))
 
 _STATE: dict[str, Any] = {}
 _ENGINE_LOCK = Lock()

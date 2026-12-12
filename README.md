@@ -264,9 +264,26 @@ python scripts/check_retrieval_export.py --zip outputs/cirr_public_submission/co
   --queries-csv artifacts/codabench_public/queries.csv --index-dir artifacts/codabench_public_index
 ```
 
+### Offline CIRR data generation on Kaggle
+
+The workflow reuses 1,200 locked CIRR train queries. BGE-VL-MLLM-S1 retrieves 20 candidates per query, Qwen3-VL-Reranker-8B selects a 6+2 shortlist, and Qwen3-VL 32B Source-ID Direct proposes pair labels and ranking pairs.
+
+```powershell
+python kaggle/build_cir_s1_mining_notebooks.py --bundle-dir artifacts/kaggle/cirr-s1-mining-qwen8b --s1-batch-size 12 --rerank-batch-size 8
+python kaggle/build_cir_candidate_judge.py --sourced-full
+```
+
+Run and verify S1 and Qwen8B before building 32B, or reuse the verified `artifacts/kaggle/cirr-s1-mining-qwen8b/download/cirr-s1-mining-review.zip`. The judge builder checks the frozen ZIP checksum and writes ten shard bundles to `artifacts/kaggle/cirr-candidate-judge/sources-top8-direct-rebuild/`. Both the source-ID pass and the direct pass cap generation at 900 tokens. Completed shards produce `proposals.jsonl` and `ranking_proposals.jsonl` with `train_eligible: false` and `valid_for_submission: false`. [Runbook and data formats](docs/research/cir-labeling-kaggle.md) · [Measured results](docs/experiments/2026-12-11-cirr-candidate-judge-sources-top8-direct.md)
+
 ## 4. Launch Bonus (+20%) MVP Web App: ComposeSearch Studio
 
 ```powershell
 uvicorn app.server:app --host 127.0.0.1 --port 8000
 ```
 Open `http://127.0.0.1:8000` in your browser to test multi-image reference selection, custom image uploads, live Stage-1 vs Stage-2 `P("yes" | Q, C)` scoring breakdown, and multi-turn iterative refinement.
+
+Open [CIRR shortlist review](http://127.0.0.1:8000/cirr-review) to browse the 1,200 locked CIRR train queries. Use `?q=30541` to open a query by ID. The page reads the verified shortlist ZIP above, local CIRR train images, and available Qwen 32B outputs under `artifacts/kaggle/cirr-candidate-judge/sources-top8-direct/verified-output/`. Restart the server after adding a judge output.
+
+The review groups candidates with identical RGB pixels within each query. It keeps the official target ID when present in a group and otherwise keeps the best reranker rank. The proposed label takes the highest priority in this order `positive > uncertain > hard_negative > negative`. The original labels and merged IDs remain available for review. Run `python -m app.cirr_review` to write the deduplicated proposals to `artifacts/cirr_review_dedup/proposals.jsonl`. [Review export format](docs/research/cir-labeling-kaggle.md#bản-rà-đã-gộp-ảnh-trùng)
+
+Search by ID, edit text, or target image ID. The review page shows the official target, up to eight distinct shortlist candidates, and available model judgments. Manual labels, notes, and progress are stored in the current browser. Use **Xuất CSV** to save a copy of the review.

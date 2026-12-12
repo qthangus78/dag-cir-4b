@@ -24,6 +24,16 @@ Hạn nộp **31/12/2026**, cùng với source code. Chiếm 40% điểm (tài l
 | :--- | :--- | :--- | :--- | :--- |
 | CIRR | https://www.zheyuanliu.me/CIRR/ | Chú thích: MIT (repo CIRR). Ảnh: NLVR2, điều khoản nghiên cứu của NLVR2 (TODO: xác nhận) | Train, đánh giá val và public test theo gói dữ liệu Codabench. Bản dùng trên máy tải ngày 25/11/2026 từ mirror Kaggle `anhngzv/cirr-cir`; nhãn "apache-2.0" của mirror không phải license của ảnh. Số lượng khớp bản chính thức: val 4.181 truy vấn / 2.297 ảnh, test1 4.148 / 2.315, train 28.225 truy vấn / 16.939 ảnh, không thiếu ảnh nào | TODO |
 
+## Dataset ngoài dùng cho pilot nghiên cứu CIR
+
+| Dataset | URL | License | Dùng cho | Người kiểm tra / ngày |
+| :--- | :--- | :--- | :--- | :--- |
+| Amazon Berkeley Objects (ABO) | https://amazon-berkeley-objects.s3.us-east-1.amazonaws.com/index.html | CC BY 4.0 theo trang phát hành chính thức | Kho ảnh catalog cho pilot CIR trên Kaggle. Phiên chuẩn bị tạo 300 ảnh, 30 query nháp và 60 paraphrase nháp. | Codex / 06/12/2026 |
+
+## Sinh dữ liệu đề xuất offline
+
+Luồng nghiên cứu dùng 1.200 query CIRR train đã khóa. BGE-VL-MLLM-S1 lấy top 20, Qwen3-VL-Reranker-8B chốt shortlist 6+2, rồi Qwen3-VL 32B Instruct đề xuất nhãn từng cặp và cặp ranking. File đầu ra có cờ `train_eligible: false` và `valid_for_submission: false`. Việc dùng nhãn để train chờ rà nhãn và kết luận Q5/Q7. Khi đưa số liệu vào báo cáo, ghi số query, số cặp, phiên notebook, checksum shortlist và phạm vi checkpoint đã kiểm. [Quy trình và định dạng dữ liệu](../research/cir-labeling-kaggle.md#sinh-dữ-liệu-đề-xuất) · [Số đo](../experiments/2026-12-11-cirr-candidate-judge-sources-top8-direct.md) · [Q5 và Q7](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
+
 ## Công cụ AI đã dùng (RR-08)
 
 | Công cụ | Dùng để làm gì | Ai dùng |

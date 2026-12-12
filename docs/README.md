@@ -10,6 +10,7 @@ Tri thức dự án cho cả người và coding agent. Hướng dẫn cho agent
 | [three-week-execution-plan.md](three-week-execution-plan.md) | Phân công 5 người, kế hoạch thực nghiệm, kiểm chứng và các mốc nộp | Phân công hoặc mốc thực hiện thay đổi |
 | [decisions/](decisions/) | Architecture Decision Record (ADR): mỗi quyết định quan trọng một file | Thêm, đổi hay thay kích thước model; diễn giải lại một luật |
 | [research/](research/) | Rà soát tài liệu, paper, repo SOTA và đề xuất áp dụng (chưa phải quyết định) | Sau mỗi đợt research. Đề xuất được chọn thì chuyển thành ADR |
+| [Sinh dữ liệu CIRR offline trên Kaggle](research/cir-labeling-kaggle.md) | Mining S1, rerank Qwen8B, chấm Source-ID 32B, kiểm artifact và tiếp tục theo checkpoint | Đổi cohort, artifact, định dạng nhãn hoặc cách tiếp tục |
 | [experiments/](experiments/) | Mỗi lần chạy thí nghiệm hoặc ablation một file, kèm bảng chỉ mục | Sau mỗi lần chạy có thể trích dẫn trong báo cáo |
 | [submissions/log.md](submissions/log.md) | Mọi lần nộp Codabench: commit, config, điểm | Mỗi lần upload (số lần nộp có giới hạn) |
 | [report/](report/) | Checklist báo cáo kỹ thuật, khai báo dataset ngoài và công cụ AI | Liên tục; hạn 31/12/2026 |

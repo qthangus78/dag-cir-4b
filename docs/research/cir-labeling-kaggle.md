@@ -1,0 +1,116 @@
+# Sinh dữ liệu CIRR offline trên Kaggle
+
+Luồng xử lý dùng 1.200 query CIRR train đã khóa. S1 tạo pool 20 ảnh, Qwen8B chọn shortlist 6+2, Qwen3-VL 32B Source-ID Direct đề xuất nhãn cho 9.600 cặp. [Quyết định mining](../decisions/0005-cirr-s1-offline-review.md) · [Quyết định chấm](../decisions/0007-cirr-source-id-top8-direct.md)
+
+## Đầu vào đã khóa
+
+| Đầu vào | Vị trí |
+| --- | --- |
+| Ảnh và metadata CIRR train | `data/CIRR` |
+| Cohort đầu vào S1 | `queries.jsonl` và `manifest.json` dưới `artifacts/kaggle/cir-dsg-labels-full/8b/v1/output/cir_labels/mining/` |
+| Pool S1 v4 đã tải | `queries.jsonl`, `s1_top20.jsonl` và `manifest.json` dưới `artifacts/kaggle/cirr-s1-mining-status-v4/cirr_s1/` |
+| ZIP shortlist Qwen8B đã xác minh | `artifacts/kaggle/cirr-s1-mining-qwen8b/download/cirr-s1-mining-review.zip` |
+| Metadata cohort pilot | `artifacts/kaggle/cirr-candidate-judge/judge-cohort.json` |
+| ZIP v4 có trích đoạn đã qua kiểm | `artifacts/kaggle/cirr-candidate-judge/shared-graph-v4-output/cirr_candidate_judge/dbd21d0dbbadde4e/cirr-candidate-judge-pilot.zip` |
+
+Hai file cohort giữ thứ tự query của snapshot DSG cũ. Builder đối chiếu ID, ảnh tham chiếu, câu sửa và `target_hard` với CIRR train. Luồng mining và chấm dùng guard của repo để kiểm tra split và ảnh chỉ dùng đánh giá.
+
+## 1. Mining S1 và rerank Qwen8B
+
+Chạy từ thư mục gốc. Builder tạo hai bundle CPU `inputs-s1`, `inputs-rerank` để chuẩn bị weights và wheel, cùng hai bundle GPU `s1`, `rerank` chạy private và Internet Off. S1 dùng FAISS FlatIP, loại ảnh tham chiếu và xuất `cirr_s1/s1_top20.jsonl`. Qwen8B chấm đủ 20 ảnh mỗi query, giữ sáu ảnh đầu theo điểm Qwen rồi lấy hai ảnh còn lại có thứ hạng S1 tốt nhất trong top 10 gốc.
+
+```powershell
+$bundle = 'artifacts/kaggle/cirr-s1-mining-qwen8b'
+python kaggle/build_cir_s1_mining_notebooks.py --bundle-dir $bundle --s1-batch-size 12 --rerank-batch-size 8
+kaggle -W kernels push -p "$bundle/inputs-s1" --timeout 3600
+kaggle -W kernels push -p "$bundle/inputs-rerank" --timeout 3600
+```
+
+Thay hai số phiên dưới đây bằng giá trị Kaggle trả về. Watcher chờ notebook chuẩn bị, khởi chạy S1 trên RTX PRO 6000, tải manifest, khởi chạy rerank và xác minh ZIP tải về. Nếu S1 đã khởi chạy, dùng `--s1-version` với phiên S1. Khi build rerank từ pool đã tải, truyền `--s1-manifest` trỏ đến manifest đó để runtime kiểm SHA-256 của pool được gắn trên Kaggle.
+
+```powershell
+$s1InputsVersion = 1
+$rerankInputsVersion = 1
+python kaggle/watch_cir_s1_mining.py --bundle-dir $bundle --inputs-s1-version $s1InputsVersion --inputs-rerank-version $rerankInputsVersion
+```
+
+Watcher lưu `download/cirr-s1-mining-review.zip` và `download/verified.json` trong bundle. Với ZIP đã có, chạy bộ kiểm cục bộ.
+
+```powershell
+$check = @'
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "kaggle")
+from cir_labels_core import file_hash, read_json
+from watch_cir_s1_mining import verify_zip
+
+s1 = Path("artifacts/kaggle/cirr-s1-mining-status-v4/cirr_s1/manifest.json")
+archive = Path("artifacts/kaggle/cirr-s1-mining-qwen8b/download/cirr-s1-mining-review.zip")
+print(verify_zip(archive, read_json(s1)))
+print(file_hash(archive))
+'@
+$check | python -
+```
+
+ZIP đã kiểm có đúng model Qwen8B, 1.200 query, 24.000 cặp rerank và 9.600 ứng viên. Bộ kiểm đối chiếu CSV với JSONL và tính lại cách chọn 6+2. Giữ manifest S1 của chính lượt đã tạo ZIP. [Log S1](../experiments/2026-12-10-cirr-s1-1200-mining.md) · [Log Qwen8B](../experiments/2026-12-10-cirr-s1-qwen8b-rerank.md)
+
+## 2. Build và chạy Source-ID 32B
+
+```powershell
+python kaggle/build_cir_candidate_judge.py --sourced-full
+```
+
+Builder khóa SHA-256 `a7d9a5dbf28fa39a8a08e019092a9c81d983bd78999477970e48fbe2e0fe0f31` cho ZIP shortlist hiện hành. Kết quả rerank mới cần được kiểm và khóa lại cùng cohort cho lượt chấm mới. Builder cũng kiểm snapshot CIRR train và checksum trong ZIP pilot. Trích đoạn graph được dùng cho năm query. Các query còn lại dùng cụm nguyên văn tách từ câu modification. [Nguồn graph](../experiments/2026-12-06-cir-labeling-pilots.md#32b-shared-graph-v4)
+
+Mười bundle dưới `artifacts/kaggle/cirr-candidate-judge/sources-top8-direct-rebuild/` có 120 query và 960 cặp mỗi lô. Dùng `shards.json` để chọn thư mục và tài khoản. Khi khởi chạy trên Kaggle, dùng `--accelerator NvidiaRtxPro6000 --timeout 21600`. Notebook private, Internet Off, dùng Qwen3-VL 32B Instruct BF16 qua Transformers. Lượt ID nguồn và lượt trực tiếp đều có trần 900 token. Cặp có phản hồi lỗi hoặc chưa quyết định mới chạy lượt trực tiếp. Nếu lượt trực tiếp trả U hoặc sai định dạng, runtime dùng xác suất token A/B từ cùng lần sinh. Cặp có xác suất không đạt kiểm tra được lưu để thử lại khi tiếp tục.
+
+Từ lô Phúc 03, prompt direct chỉ cho chọn B nếu trích được yêu cầu trong modification và chỉ ra dấu hiệu ảnh ứng viên vi phạm yêu cầu đó. Prompt chấp nhận khác biệt ngoài yêu cầu và dùng U khi chi tiết quyết định bị che hoặc nằm ngoài khung hình. Bộ kiểm vẫn đọc nhãn A/B/U ở dòng đầu và phần giải thích một dòng sau nhãn. [Nhật ký Phúc 03](../experiments/2026-12-11-cirr-direct-evidence-prompt.md)
+
+## Tiếp tục lô đã chạy
+
+Giữ bản `.ipynb` đã dùng để chạy, cùng `kernel-metadata.json`. Cấu hình và mã đóng gói tạo dấu vân tay cho `run_id`. Khi tiếp tục, gắn một dataset private chứa cây `cirr_candidate_judge/<16-ký-tự-đầu-của-run-id>/run/`, gồm `run_config.json` và các thư mục `first_pass/`, `direct/`, `direct_errors/` hiện có.
+
+```powershell
+$original = 'artifacts/kaggle/cirr-candidate-judge/sources-top8-direct/thang/thang-01'
+python kaggle/build_cir_candidate_judge.py --resume-bundle $original --resume-checkpoints-dataset OWNER/SLUG
+```
+
+Lệnh chép nguyên notebook và thêm dataset vào metadata trong `sources-top8-direct-resume/`. Runtime kiểm tra `run_id`, dùng lại checkpoint hợp lệ theo `pair_id` và chạy tiếp cặp còn thiếu. Giữ các bundle lịch sử `sources-top8-direct/` để phục hồi những lượt đã khởi chạy từ đó.
+
+Ba lô v1 trong thư mục lịch sử dùng trần 96 token ở lượt trực tiếp. Quy trình tiếp tục bằng bundle gốc dùng lại cấu hình v1 theo `run_id`. Số đo lỗi và độ phủ của v1 thuộc cấu hình đó. [Kết quả v1](../experiments/2026-12-11-cirr-candidate-judge-sources-top8-direct.md)
+
+## Sinh dữ liệu đề xuất
+
+### Nhãn gốc trong ZIP Kaggle
+
+Đơn vị chấm là một ảnh ứng viên của một query CIRR train, gắn với ảnh tham chiếu và câu modification nguyên văn. Mỗi dòng trong `proposals.jsonl` của ZIP Kaggle có `pair_id`, `query_id`, `reference_id`, `candidate_id` và thông tin nguồn chọn ứng viên.
+
+| Bước | Dữ liệu tạo ra |
+| --- | --- |
+| S1 | `queries.jsonl` giữ thứ tự cohort. `s1_top20.jsonl` lưu 20 ảnh mỗi query. Index gallery và manifest lưu thông tin truy vết. |
+| Qwen8B | `reranked_top20.jsonl` ghi điểm trên toàn pool. `candidates.jsonl` và `candidates.csv` ghi tám ảnh mỗi query, thứ hạng S1, điểm Qwen và nhánh chọn. |
+| Source-ID 32B | `proposals.jsonl` ghi nhãn ảnh và kết quả kiểm từng cặp. `ranking_proposals.jsonl` ghép đề xuất dương với đề xuất âm của cùng query. |
+
+Trong `proposals.jsonl`, `visual_label` lưu nhãn model. `proposed_label` giữ `positive` cho ảnh đích chính thức khi ảnh đó nằm trong shortlist. Nếu model chấm ảnh đích âm, cặp được đánh dấu `anchor_conflict` và `manual_review`. Khi sinh cặp ranking, runtime bỏ qua trường hợp cần rà hoặc có xung đột anchor. Thành viên âm phải có nhãn `negative` hoặc `hard_negative` và không bật `exclude_from_negative`.
+
+Notebook xuất `cirr-candidate-judge-top8.zip` với `proposals.jsonl`, `ranking_proposals.jsonl`, `run_config.json` và manifest có checksum. Với lô hoàn tất, kiểm `status: complete` và đối chiếu số `pair_id` duy nhất với `pair_count`, `complete_pair_count` và danh sách cặp của cấu hình lô. Mỗi query có tám cặp gốc, tương ứng 928, 960 và 1.920 cặp ở các lô 116, 120 và 240 query. Khi gộp các lô của bản rebuild, dùng `shards.json` để đối chiếu danh sách lô, kiểm checksum và xác minh đủ 9.600 cặp duy nhất. Lô chưa đủ giữ `incomplete_pair_ids`. `first_pass_valid_rate` đo tỷ lệ qua bộ kiểm, `complete_pair_count` đo độ phủ nhãn. Độ chính xác cần bộ nhãn đối chiếu.
+
+Artifact giữ `train_eligible: false` và `valid_for_submission: false`. Việc đưa nhãn vào train còn phụ thuộc vào rà nhãn và trả lời Q5/Q7. [Câu hỏi mở](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta) · [Khai báo trong báo cáo](../report/README.md#sinh-dữ-liệu-đề-xuất-offline)
+
+### Bản rà đã gộp ảnh trùng
+
+Trang `/cirr-review` đọc shortlist gốc và các kết quả chấm đã tải. Trang gộp ứng viên có pixel RGB giống hệt trong cùng query, vì vậy mỗi query hiển thị tối đa tám ứng viên. Khi gộp, ưu tiên ID ảnh đích chính thức rồi đến ID có hạng reranker cao nhất. Thứ tự ưu tiên nhãn là `positive > uncertain > hard_negative > negative`.
+
+Chạy `python -m app.cirr_review` để ghi `artifacts/cirr_review_dedup/proposals.jsonl`. Mỗi dòng là một ứng viên đại diện với danh sách `reference_ids` và các ID đã gộp trong `duplicates`. Các trường `source_proposed_label` và `visual_label` ghi nhãn đề xuất ban đầu và phán quyết 32B của ảnh đại diện. Trường `proposed_label` ghi nhãn sau gộp. Bản xuất dùng để rà ảnh và giữ hai cờ `train_eligible: false` và `valid_for_submission: false`. Để tiếp tục một lô Kaggle, dùng các tệp checkpoint của lô theo [hướng dẫn tiếp tục](#tiếp-tục-lô-đã-chạy).
+
+## Vị trí output và checkpoint
+
+| Loại | Vị trí và cách dùng |
+| --- | --- |
+| Bundle | `sources-top8-direct-rebuild/` chứa notebook để khởi chạy. `sources-top8-direct/` giữ bundle gốc cho lô đã chạy. |
+| Checkpoint đã tải | `artifacts/kaggle/cirr-candidate-judge/sources-top8-direct/verified-output/<lô>/v1/` chứa `kaggle.log`, `download_inventory.json` và cây `cirr_candidate_judge/<run-id-prefix>/run/`. |
+| ZIP đề xuất cuối | Tìm `cirr-candidate-judge-top8.zip` trong output Kaggle của lô có manifest `complete`. Ba lô v1 đã kiểm hiện có checkpoint và chưa có ZIP cuối. |
+| Kết quả baseline/demo | `outputs/` chứa kết quả truy hồi P0/P1, holdout, demo và các bản lưu. |
+
+[Kết quả ba lô v1](../experiments/2026-12-11-cirr-candidate-judge-sources-top8-direct.md#chi-tiết-lỗi-của-ba-lô-v1)

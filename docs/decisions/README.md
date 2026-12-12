@@ -11,3 +11,6 @@ ADR chỉ được thêm, không sửa nội dung cũ. Muốn đổi một quy�
 | [0002](0002-strict-mode-and-eval-guard.md) | Chế độ nghiêm ngặt cho model fallback và guard PinPoint 3 lớp | Đã chấp nhận |
 | [0003](0003-model-integration-and-training-fixes.md) | Tích hợp model đúng API chính thức và train head nhất quán với inference | Đã chấp nhận |
 | [0004](0004-codabench-public-test-format-and-scoring.md) | Định dạng nộp public test và cách tính điểm Codabench | Đã chấp nhận |
+| [0005](0005-cirr-s1-offline-review.md) | Mining ứng viên CIRR train bằng BGE-VL-MLLM-S1 | Đã chọn cho đợt mining offline |
+| [0006](0006-cirr-on-demand-judge-graphs.md) | Sinh graph bổ sung bằng Qwen3-VL 32B đã nạp | Bị thay thế bởi [0007](0007-cirr-source-id-top8-direct.md) |
+| [0007](0007-cirr-source-id-top8-direct.md) | Source-ID Top 8 với một lượt chấm trực tiếp | Đã chọn cho đợt gán nhãn offline |
