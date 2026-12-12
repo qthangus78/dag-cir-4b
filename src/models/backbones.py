@@ -400,6 +400,10 @@ def build_backbone(cfg: dict[str, Any], allow_fallback: bool = True) -> BaseMult
         return LightweightLocalVisualTextBackbone(embed_dim=embed_dim)
 
     try:
+        if name == "Qwen/Qwen3-VL-Embedding-2B":
+            from src.models.shared_qwen import QwenEmbeddingBackbone
+
+            return QwenEmbeddingBackbone(cfg)
         if not name.lower().startswith("baai/bge-vl"):
             # Only the MMRet-CLIP wrapper is implemented; never load another
             # checkpoint through it (it relies on `set_processor` + CLIP heads).

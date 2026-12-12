@@ -1,0 +1,72 @@
+project:
+  name: "DAG-CIR-4B shared Qwen"
+  seed: 42
+  autonomous_mode: true
+  max_parameter_budget: 4000000000
+
+shared_qwen:
+  enabled: true
+
+query_normalizer:
+  strip_conversational_prefix: true
+  detect_negation_and_swap: true
+
+retriever:
+  backbone_name: "Qwen/Qwen3-VL-Embedding-2B"
+  revision: "9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda"
+  backbone_license: "Apache-2.0"
+  expected_backbone_params: 2127532032
+  embed_dim: 2048
+  device: "cuda"
+  dtype: "bfloat16"
+  text_max_length: 8192
+  min_pixels: 4096
+  max_pixels: 262144
+  gallery_instruction: "Represent the user's input."
+  instruction: "Find the image matching the reference image with the requested change."
+  dag_head:
+    enabled: false
+    checkpoint_path: null
+
+index:
+  backend: "faiss"
+  index_type: "FlatIP"
+  batch_size: 32
+
+reranker:
+  enabled: true
+  model_name: "Qwen/Qwen3-VL-Reranker-2B"
+  revision: "4bd860ac4f15ad1897a214615cccc700f8f71818"
+  model_license: "Apache-2.0"
+  expected_params: 2127532032
+  dtype: "bfloat16"
+  batch_size: 16
+  prefetch_batches: true
+  min_pixels: 4096
+  max_pixels: 262144
+  instruction: "Given one or more reference images and a modification text, judge whether the candidate image shows the reference content with the requested modification applied."
+  adaptive_gate:
+    enabled: false
+    stage1_pool_size: 50
+    min_rerank_k: 50
+    max_rerank_k: 50
+
+condition_scoring:
+  instruction_with_reference: "Given a reference image and one requirement, judge whether the candidate image satisfies the requirement with respect to the reference image."
+  instruction_global: "Judge whether the candidate image satisfies the requirement."
+  aggregation:
+    method: geomean
+    include_holistic: true
+    soft_weight: 0.5
+    uncertainty_band: 0.1
+
+fusion:
+  rerank_weight_alpha: 0.8
+  clone_similarity_threshold: 0.965
+  clone_penalty_gamma: 0.25
+  negation_boost_penalty: 0.15
+  tail_prior_scale: 0.0
+
+submission:
+  top_k: 50
+  eval_ks: [1, 5, 10, 25, 50]

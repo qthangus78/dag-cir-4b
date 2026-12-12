@@ -16,6 +16,8 @@ Implements:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass
 import math
 from typing import Any
@@ -112,11 +114,15 @@ class CrossModalReranker:
         instruction: str = DEFAULT_CIR_INSTRUCTION,
         min_pixels: int = 4 * _IMAGE_FACTOR * _IMAGE_FACTOR,
         max_pixels: int = 1800 * _IMAGE_FACTOR * _IMAGE_FACTOR,
+        revision: str | None = None,
+        shared_embedding: Any = None,
+        prefetch_batches: bool = False,
     ) -> None:
         self.model_name = model_name
         self.license_name = "Apache-2.0"
         self.declared_params = 2_128_000_000
         self.batch_size = max(1, int(batch_size))
+        self.prefetch_batches = prefetch_batches
         self.instruction = instruction
         self.min_pixels = int(min_pixels)
         self.max_pixels = int(max_pixels)
@@ -144,12 +150,23 @@ class CrossModalReranker:
                 if (dtype == "bfloat16" and self.device == "cuda")
                 else (torch.float16 if self.device == "cuda" else torch.float32)
             )
+            if shared_embedding is not None:
+                from src.models.shared_qwen import qwen_device_and_dtype
+
+                self.device, torch_dtype = qwen_device_and_dtype(device, dtype)
             self._processor = AutoProcessor.from_pretrained(
-                model_name, trust_remote_code=True, padding_side="left"
+                model_name, trust_remote_code=True, padding_side="left", revision=revision
             )
             lm = Qwen3VLForConditionalGeneration.from_pretrained(
-                model_name, torch_dtype=torch_dtype, trust_remote_code=True
-            ).eval().to(self.device)
+                model_name, torch_dtype=torch_dtype, trust_remote_code=True, revision=revision
+            ).eval()
+            if shared_embedding is not None:
+                from src.models.shared_qwen import bind_shared_qwen
+
+                bind_shared_qwen(shared_embedding, lm)
+            lm.to(self.device)
+            if shared_embedding is not None:
+                lm.lm_head.weight = lm.model.language_model.embed_tokens.weight
             # The full module is audited (CR-03); scoring only runs the decoder trunk.
             self.torch_module = lm
             self._base_model = lm.model
@@ -166,6 +183,7 @@ class CrossModalReranker:
                 f"Using calibrated cross-attribute local reranker for verification."
             )
             self._using_fallback = True
+            self.torch_module = self._base_model = self._processor = self._score_weight = None
 
     @property
     def using_fallback(self) -> bool:
@@ -178,13 +196,21 @@ class CrossModalReranker:
         modification_text: str,
         candidate_paths: list[str],
         removed_concepts: list[str] | None = None,
+        instruction: str | None = None,
     ) -> np.ndarray:
-        """Returns P('yes' | Query, Candidate_i) in [0, 1] for each candidate path."""
+        """Returns P('yes' | Query, Candidate_i) in [0, 1] for each candidate path.
+
+        `instruction` replaces the task instruction for this call only. It must be a
+        fixed template from the config (CR-05), never text written for one query.
+        `reference_paths` may be empty: the query is then text only.
+        """
         if not candidate_paths:
             return np.zeros(0, dtype=np.float32)
 
         if not self._using_fallback and self.torch_module is not None:
-            return self._score_with_vlm(reference_paths, modification_text, candidate_paths)
+            return self._score_with_vlm(
+                reference_paths, modification_text, candidate_paths, instruction=instruction
+            )
         return self._score_with_local_verifier(
             reference_paths,
             modification_text,
@@ -201,11 +227,15 @@ class CrossModalReranker:
         }
 
     def build_messages(
-        self, reference_paths: list[str], modification_text: str, candidate_path: str
+        self,
+        reference_paths: list[str],
+        modification_text: str,
+        candidate_path: str,
+        instruction: str | None = None,
     ) -> list[dict[str, Any]]:
         """Official layout: '<Instruct>: ...' '<Query>:' [ref images] text '\\n<Document>:' [image]."""
         user_content: list[dict[str, Any]] = [
-            {"type": "text", "text": "<Instruct>: " + self.instruction},
+            {"type": "text", "text": "<Instruct>: " + (instruction or self.instruction)},
             {"type": "text", "text": "<Query>:"},
             *(self._image_item(p) for p in reference_paths),
             {"type": "text", "text": modification_text},
@@ -225,34 +255,42 @@ class CrossModalReranker:
         reference_paths: list[str],
         modification_text: str,
         candidate_paths: list[str],
+        instruction: str | None = None,
     ) -> np.ndarray:
         import torch
-        from qwen_vl_utils import process_vision_info
+        from qwen_vl_utils import fetch_image
 
+        ref_images = [fetch_image(self._image_item(path), image_patch_size=16) for path in reference_paths]
+
+        def prepare(start: int) -> Any:
+            candidates = candidate_paths[start : start + self.batch_size]
+            texts = [
+                self._processor.apply_chat_template(
+                    self.build_messages(reference_paths, modification_text, path, instruction),
+                    tokenize=False, add_generation_prompt=True,
+                )
+                for path in candidates
+            ]
+            images = []
+            for path in candidates:
+                images.extend(ref_images)
+                images.append(fetch_image(self._image_item(path), image_patch_size=16))
+            return self._processor(
+                text=texts, images=images, padding=True, do_resize=False, return_tensors="pt",
+            )
+
+        starts = range(0, len(candidate_paths), self.batch_size)
+        prefetch = self.prefetch_batches and self.device == "cuda" and len(starts) > 1
+        executor = ThreadPoolExecutor(max_workers=1) if prefetch else nullcontext()
         probs: list[float] = []
-        with torch.inference_mode():
-            for start in range(0, len(candidate_paths), self.batch_size):
-                conversations = [
-                    self.build_messages(reference_paths, modification_text, c)
-                    for c in candidate_paths[start : start + self.batch_size]
-                ]
-                texts = [
-                    self._processor.apply_chat_template(
-                        conv, tokenize=False, add_generation_prompt=True
-                    )
-                    for conv in conversations
-                ]
-                # Resizes each image to a multiple of 32 within [min_pixels, max_pixels].
-                images, _ = process_vision_info(conversations, image_patch_size=16)
-                inputs = self._processor(
-                    text=texts,
-                    images=images,
-                    padding=True,
-                    do_resize=False,
-                    return_tensors="pt",
-                ).to(self.device)
+        with executor as worker, torch.inference_mode():
+            pending = worker.submit(prepare, starts[0]) if worker else None
+            for i, start in enumerate(starts):
+                inputs = pending.result() if pending is not None else prepare(start)
+                if worker and i + 1 < len(starts):
+                    pending = worker.submit(prepare, starts[i + 1])
                 # Left padding: position -1 is the last prompt token of every row.
-                hidden = self._base_model(**inputs).last_hidden_state[:, -1]
+                hidden = self._base_model(**inputs.to(self.device), use_cache=False).last_hidden_state[:, -1]
                 logits = hidden.float() @ self._score_weight.to(hidden.device)
                 probs.extend(torch.sigmoid(logits).cpu().tolist())
 
@@ -273,8 +311,11 @@ class CrossModalReranker:
             if isinstance(self._local_backbone, LightweightLocalVisualTextBackbone)
             else LightweightLocalVisualTextBackbone()
         )
-        ref_slots = np.mean([helper._extract_image_slots(p) for p in reference_paths], axis=0)
         txt_slots = helper._extract_text_slots(modification_text)
+        if reference_paths:
+            ref_slots = np.mean([helper._extract_image_slots(p) for p in reference_paths], axis=0)
+        else:  # text-only query (e.g. a condition tied to no reference image)
+            ref_slots = np.zeros_like(txt_slots)
 
         # Desired target profile preserves unmodified reference traits while enforcing text deltas
         active_mask = (np.abs(txt_slots) > 0.2).astype(np.float32)

@@ -257,6 +257,10 @@ class TestCS419CIRSystem(unittest.TestCase):
             places=5,
         )
         self.assertEqual(evaluate_predictions([], qrels)["Overall_Score"], 0.0)
+        precise = evaluate_predictions(predictions, qrels, precision=6)
+        self.assertEqual(precise["mAP@1"], 0.333333)
+        self.assertEqual(precise["Recall@1"], 0.166667)
+        self.assertEqual(precise["Overall_Score"], round(2 * weighted_ap * weighted_recall / (weighted_ap + weighted_recall), 6))
 
     def test_adaptive_rerank_gate(self) -> None:
         gate = AdaptiveRerankGate(min_rerank_k=15, max_rerank_k=50, margin_threshold=0.06)

@@ -100,6 +100,8 @@ Nguồn số tham số và điều kiện kiểm chứng GPU nằm trong [ADR 00
 
 ---
 
+Cấu hình ứng viên `configs/shared_qwen_huy_phuc.yaml` dùng retrieval Qwen của Huy và verifier từng điều kiện của Phúc. Hai nhánh dùng chung bộ mã hóa ảnh (406.957.056 tham số) và embedding token (311.164.928), cùng hai decoder riêng (1.409.410.048 mỗi decoder). Tổng **3.536.942.080** tham số. Xem [ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md) để biết revision và cách audit.
+
 ## 5. Chiến lược Chinh phục Điểm Tối đa (`100% + 20% Bonus`)
 
 Xem [kế hoạch ba tuần §3](three-week-execution-plan.md#3-thí-nghiệm-và-điều-kiện-kết-luận) để biết các phép đối chứng được ưu tiên và tiêu chí kết luận.

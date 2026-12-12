@@ -7,12 +7,15 @@ import json
 from pathlib import Path
 import sys
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.data.cirr_dataset import CIRRDataset
 from src.data.pinpoint_dataset import PinPointEvalDataset
+from src.models.shared_qwen import shared_qwen_enabled
 from src.pipeline.cir_pipeline import AutonomousCIRPipeline
 
 
@@ -36,7 +39,10 @@ def main() -> None:
     else:
         ds = PinPointEvalDataset(args.data_dir, for_training=False)
 
-    pipeline = AutonomousCIRPipeline(args.config, allow_local_fallback=args.allow_fallback)
+    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    pipeline = AutonomousCIRPipeline(
+        cfg, allow_local_fallback=args.allow_fallback, load_reranker=not shared_qwen_enabled(cfg)
+    )
     print(f"[Index] Building offline index for {len(ds.corpus)} images...")
     stats = pipeline.build_gallery_index(ds.corpus, save_dir=args.output_dir)
     print("\n=== Offline Indexing Cost (Report Separately per Slide 8) ===")

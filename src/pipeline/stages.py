@@ -92,7 +92,10 @@ def rerank_fingerprint(cfg: dict[str, Any]) -> str:
     """Config that determines the stored reranker probabilities."""
     r = cfg.get("reranker", {})
     keys = ("model_name", "dtype", "instruction", "min_pixels", "max_pixels")
-    return _fingerprint({k: r.get(k) for k in keys})
+    payload = {k: r.get(k) for k in keys}
+    if r.get("revision"):
+        payload["revision"] = r["revision"]
+    return _fingerprint(payload)
 
 
 def build_gate(cfg: dict[str, Any]) -> tuple[AdaptiveRerankGate, bool]:

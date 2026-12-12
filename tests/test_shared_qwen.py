@@ -1,0 +1,235 @@
+"""Regression tests for real Qwen weight sharing and the combined inference routes."""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+import yaml
+
+from scripts import run_retrieval
+from src.data.schemas import CIRQuery, CorpusItem
+from src.indexing.faiss_index import OfflineVectorIndex
+from src.models import shared_qwen
+from src.models.condition_verifier import ConditionVerifier
+from src.models.param_auditor import PipelineComplianceAuditor
+from src.models.reranker import CrossModalReranker
+from src.pipeline.cir_pipeline import AutonomousCIRPipeline
+from src.pipeline.condition_splitter import split_conditions
+from src.pipeline.stages import Stage1Record
+
+CONFIG = Path(__file__).resolve().parents[1] / "configs/shared_qwen_huy_phuc.yaml"
+
+
+@unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch unavailable")
+class SharedWeightTests(unittest.TestCase):
+    def models(self):
+        import torch
+        from torch import nn
+
+        torch.manual_seed(7)
+        embedding = nn.Module()
+        embedding.visual = nn.Linear(3, 2)
+        embedding.language_model = nn.Module()
+        embedding.language_model.embed_tokens = nn.Embedding(4, 2)
+        embedding.language_model.private = nn.Linear(2, 2)
+        reranker = nn.Module()
+        reranker.model = copy.deepcopy(embedding)
+        reranker.lm_head = nn.Linear(2, 4, bias=False)
+        reranker.lm_head.weight = reranker.model.language_model.embed_tokens.weight
+        return embedding, reranker
+
+    def test_bind_checks_full_tensor_then_counts_live_parameters_once(self) -> None:
+        import torch
+
+        embedding, reranker = self.models()
+        token_ids = torch.tensor([[0, 3]])
+        image = torch.tensor([[1.0, 2.0, 3.0]])
+        initial_visual = reranker.model.visual(image)
+        initial_output = reranker.lm_head(reranker.model.language_model.embed_tokens(token_ids))
+        original_params = sum(p.numel() for m in (embedding, reranker) for p in m.parameters())
+        self.assertIsNot(embedding.visual, reranker.model.visual)
+
+        shared_qwen.bind_shared_qwen(embedding, reranker)
+        self.assertIs(embedding.visual, reranker.model.visual)
+        self.assertIs(embedding.language_model.embed_tokens, reranker.model.language_model.embed_tokens)
+        self.assertIs(reranker.lm_head.weight, embedding.language_model.embed_tokens.weight)
+        self.assertIsNot(embedding.language_model.private, reranker.model.language_model.private)
+        torch.testing.assert_close(initial_visual, reranker.model.visual(image), rtol=0, atol=0)
+        torch.testing.assert_close(
+            initial_output, reranker.lm_head(reranker.model.language_model.embed_tokens(token_ids)), rtol=0, atol=0
+        )
+
+        audit = PipelineComplianceAuditor(max_budget=28)
+        with patch.multiple(shared_qwen, EMBEDDING_PARAMETERS=22, SHARED_TOKEN_PARAMETERS=8, SHARED_VISION_PARAMETERS=8):
+            shared_qwen.register_shared_qwen(audit, embedding, reranker, "float32")
+        self.assertEqual(audit.total_parameters, original_params - 16)
+        self.assertEqual([entry.param_count for entry in audit.entries], [8, 8, 6, 6])
+        self.assertTrue(all(entry.counted_mode == "exact_pytorch" for entry in audit.entries))
+
+    def test_bind_rejects_divergence(self) -> None:
+        import torch
+
+        embedding, reranker = self.models()
+        with torch.no_grad():
+            reranker.model.visual.weight[-1, -1].add_(1)
+        with self.assertRaisesRegex(ValueError, "differs between"):
+            shared_qwen.bind_shared_qwen(embedding, reranker)
+        self.assertIsNot(embedding.visual, reranker.model.visual)
+
+    def test_audit_rejects_models_with_separate_weight_objects(self) -> None:
+        embedding, reranker = self.models()
+        with self.assertRaisesRegex(ValueError, "reference the same"):
+            shared_qwen.register_shared_qwen(PipelineComplianceAuditor(), embedding, reranker, "float32")
+
+    def test_reranker_prefetch_preserves_image_and_score_order(self) -> None:
+        import torch
+
+        candidates = ["1", "2", "3"]
+        refs = ["r1", "r2"]
+        fetch_image = Mock(side_effect=lambda item, image_patch_size: item["image"])
+        processor = Mock()
+        processor.apply_chat_template.side_effect = lambda messages, **kwargs: messages[1]["content"][-1]["image"]
+
+        class Batch(dict):
+            def to(self, device: str) -> Batch:
+                return self
+
+        def prepare(text: list[str], images: list[str], **kwargs) -> Batch:
+            self.assertEqual(images, [image for path in text for image in (*refs, path)])
+            return Batch(hidden=torch.tensor([[[float(path)]] for path in text]))
+
+        def forward(hidden: torch.Tensor, use_cache: bool) -> SimpleNamespace:
+            self.assertFalse(use_cache)
+            return SimpleNamespace(last_hidden_state=hidden)
+
+        processor.side_effect = prepare
+        reranker = CrossModalReranker(model_name="lightweight_local_reranker", batch_size=2)
+        reranker.device = "cuda"
+        reranker._processor = processor
+        reranker._base_model = forward
+        reranker._score_weight = torch.ones(1)
+        with patch.dict(sys.modules, {"qwen_vl_utils": SimpleNamespace(fetch_image=fetch_image)}):
+            for prefetch in (False, True):
+                with self.subTest(prefetch=prefetch):
+                    fetch_image.reset_mock()
+                    reranker.prefetch_batches = prefetch
+                    scores = reranker._score_with_vlm(refs, "change", candidates)
+                    np.testing.assert_array_equal(scores, torch.sigmoid(torch.arange(1.0, 4.0)).numpy())
+                    self.assertEqual([c.args[0]["image"] for c in fetch_image.call_args_list], refs + candidates)
+
+
+class SharedPipelineTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+
+    def test_revision_mismatch_and_separate_rerank_process_are_rejected(self) -> None:
+        altered = copy.deepcopy(self.cfg)
+        altered["reranker"]["revision"] = "main"
+        with self.assertRaisesRegex(ValueError, "verified model IDs"):
+            shared_qwen.validate_shared_qwen_config(altered)
+        with self.assertRaisesRegex(ValueError, "2048-dimensional"):
+            shared_qwen.validate_shared_qwen_config({**self.cfg, "retriever": {**self.cfg["retriever"], "embed_dim": 1024}})
+        with self.assertRaisesRegex(SystemExit, "requires --phase all"):
+            run_retrieval.main(["--phase", "rerank", "--config", str(CONFIG)])
+        with patch.object(run_retrieval, "_ranking_code_sha", return_value="fixed"):
+            self.assertNotEqual(run_retrieval._method_fingerprint(self.cfg, 50),
+                                run_retrieval._method_fingerprint(altered, 50))
+            revised_condition = copy.deepcopy(self.cfg)
+            revised_condition["condition_scoring"]["aggregation"]["method"] = "mean"
+            self.assertNotEqual(run_retrieval._method_fingerprint(self.cfg, 50),
+                                run_retrieval._method_fingerprint(revised_condition, 50))
+
+    def test_shared_index_reuse_checks_gallery_and_accepts_batch_change(self) -> None:
+        pipeline = object.__new__(AutonomousCIRPipeline)
+        pipeline.cfg = self.cfg
+        pipeline.shared_qwen = True
+        backbone = object.__new__(shared_qwen.QwenEmbeddingBackbone)
+        backbone.index_signature = "pinned-gallery"
+        pipeline.backbone = backbone
+        index = OfflineVectorIndex(prefer_faiss=False)
+        index.build(["a"], ["a.png"], np.ones((1, backbone.embed_dim), dtype=np.float32))
+        index.indexing_stats["backbone_model"] = backbone.index_signature
+        with TemporaryDirectory() as directory:
+            index.save(directory)
+            pipeline.cfg["index"]["batch_size"] *= 2
+            pipeline.cfg["reranker"]["batch_size"] *= 2
+            pipeline.load_gallery_index(directory, corpus=[CorpusItem("a", "a.png")])
+            with self.assertRaisesRegex(ValueError, "IDs do not match"):
+                pipeline.load_gallery_index(directory, corpus=[CorpusItem("b", "b.png")])
+            with self.assertRaisesRegex(ValueError, "paths do not match"):
+                pipeline.load_gallery_index(directory, corpus=[CorpusItem("a", "other.png")])
+
+    def test_stage1_uses_the_saved_query_vector(self) -> None:
+        from src.data.query_normalizer import QueryNormalizer
+
+        pipeline = object.__new__(AutonomousCIRPipeline)
+        pipeline.cfg = self.cfg
+        pipeline.stage1_pool_size = 50
+        pipeline.multi_reference_rrf = False
+        pipeline.normalizer = QueryNormalizer()
+        backbone = object.__new__(shared_qwen.QwenEmbeddingBackbone)
+        backbone.encode_query = Mock(side_effect=AssertionError("Query already encoded"))
+        pipeline.backbone = backbone
+        gallery = np.zeros((2, backbone.embed_dim), dtype=np.float32)
+        gallery[0, 0] = gallery[1, 1] = 1.0
+        pipeline.index = OfflineVectorIndex(prefer_faiss=False)
+        pipeline.index.build(["a", "b"], ["a.png", "b.png"], gallery)
+        query = CIRQuery("q", ["a"], ["a.png"], "show a different image")
+        record = pipeline.run_stage1(query, top_k=1, query_embedding=gallery[1])
+        self.assertEqual(record.candidate_ids, ["b"])
+        self.assertEqual(record.stage1_scores, [1.0])
+        backbone.encode_query.assert_not_called()
+
+    def test_splitter_only_uses_explicit_unambiguous_roles(self) -> None:
+        text = "Use color from image 1 and keep the shape of the second photo and without stripes"
+        result = split_conditions("query", text, ["red", "round"])
+        self.assertEqual(result.status, "ok")
+        self.assertEqual([c.reference_id for c in result.conditions], ["red", "round", None])
+        self.assertTrue(result.conditions[-1].negated)
+        for unsafe in ("Make it brighter", "Use image 1 or image 2", "Use image 1 and use image 4"):
+            self.assertEqual(split_conditions("query", unsafe, ["red", "round"]).status, "ambiguous")
+
+    def test_pipeline_calls_verifier_for_each_role_and_uses_holistic_when_ambiguous(self) -> None:
+        pipeline = object.__new__(AutonomousCIRPipeline)
+        pipeline.reranker_enabled = True
+        pipeline.adaptive_gate_enabled = False
+        pipeline.gate = None
+        pipeline.reranker = Mock()
+        pipeline.condition_verifier = ConditionVerifier(pipeline.reranker, self.cfg)
+        record = Stage1Record(
+            query_id="query", reference_ids=["red", "round"], reference_paths=["red.png", "round.png"],
+            canonical_text="Use color from image 1 and keep shape from image 2",
+            is_multi_image=True, has_negation=False, is_swap_or_remove=False, removed_concepts=[],
+            candidate_ids=["a", "b"], candidate_paths=["a.png", "b.png"], stage1_scores=[0.7, 0.6],
+            max_ref_sims=[0.1, 0.2], stage1_ms=1.0,
+        )
+        pipeline.reranker.score_candidates.side_effect = [
+            np.asarray([0.9, 0.8]), np.asarray([0.9, 0.1]), np.asarray([0.9, 0.8])
+        ]
+        scores, count, route = pipeline.rerank_record(record)
+        self.assertEqual(count, 2)
+        self.assertAlmostEqual(scores["a"], 0.9)
+        self.assertAlmostEqual(scores["b"], (0.8 * 0.1 * 0.8) ** (1 / 3))
+        self.assertTrue(route.endswith(":per_condition"))
+        calls = pipeline.reranker.score_candidates.call_args_list
+        self.assertEqual([calls[0].args[0], calls[1].args[0]], [["red.png"], ["round.png"]])
+
+        pipeline.reranker.score_candidates.reset_mock(side_effect=True)
+        pipeline.reranker.score_candidates.return_value = np.asarray([0.3, 0.7])
+        record.canonical_text = "Use both images"
+        scores, _, route = pipeline.rerank_record(record)
+        self.assertEqual(scores, {"a": 0.3, "b": 0.7})
+        self.assertTrue(route.endswith(":holistic"))
+        pipeline.reranker.score_candidates.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

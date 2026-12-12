@@ -22,9 +22,17 @@ from src.data.schemas import CIRQuery, CorpusItem, QueryPrediction
 from src.evaluation.profiler import SystemProfiler
 from src.indexing.faiss_index import OfflineVectorIndex
 from src.models.backbones import BaseMultimodalBackbone, build_backbone, l2_normalize
+from src.models.condition_verifier import ConditionVerifier, aggregate
 from src.models.dag_cir_head import DAGCIRCombiner
 from src.models.param_auditor import PipelineComplianceAuditor
 from src.models.reranker import CrossModalReranker
+from src.models.shared_qwen import (
+    QwenEmbeddingBackbone,
+    register_shared_qwen,
+    shared_qwen_enabled,
+    validate_shared_qwen_config,
+)
+from src.pipeline.condition_splitter import split_conditions
 from src.pipeline.stages import Stage1Record, build_gate, fuse_record, gate_decision
 
 
@@ -33,7 +41,8 @@ class FallbackModelError(RuntimeError):
 
 
 def build_reranker(
-    cfg: dict[str, Any], allow_fallback: bool, local_backbone: Any = None
+    cfg: dict[str, Any], allow_fallback: bool, local_backbone: Any = None,
+    shared_embedding: Any = None,
 ) -> CrossModalReranker:
     """Loads the configured Stage-2 reranker (strict mode raises FallbackModelError)."""
     rerank_cfg = cfg.get("reranker", {})
@@ -45,6 +54,9 @@ def build_reranker(
             device=str(cfg.get("retriever", {}).get("device", "cuda")),
             allow_fallback=allow_fallback,
             local_backbone=local_backbone,
+            shared_embedding=shared_embedding,
+            revision=rerank_cfg.get("revision"),
+            prefetch_batches=bool(rerank_cfg.get("prefetch_batches", False)),
             **{k: rerank_cfg[k] for k in ("instruction", "min_pixels", "max_pixels") if k in rerank_cfg},
         )
     except Exception as exc:
@@ -67,7 +79,8 @@ def register_reranker(
             else str(rerank_cfg.get("model_name", reranker.model_name))
         ),
         license_name=str(rerank_cfg.get("model_license", reranker.license_name)),
-        declared_params=int(rerank_cfg.get("expected_params", reranker.declared_params)),
+        declared_params=(0 if shared_qwen_enabled(cfg) and reranker.using_fallback
+                         else int(rerank_cfg.get("expected_params", reranker.declared_params))),
         torch_module=reranker.torch_module,
         dtype=str(rerank_cfg.get("dtype", "bfloat16")),
     )
@@ -119,6 +132,9 @@ class AutonomousCIRPipeline:
         else:
             self.cfg = dict(config)
 
+        self.shared_qwen = shared_qwen_enabled(self.cfg)
+        if self.shared_qwen:
+            validate_shared_qwen_config(self.cfg)
         proj_cfg = self.cfg.get("project", {})
         if not proj_cfg.get("autonomous_mode", True):
             raise ValueError("CS419 requires autonomous_mode=True during inference.")
@@ -160,18 +176,8 @@ class AutonomousCIRPipeline:
         declared_backbone_params = int(
             ret_cfg.get("expected_backbone_params", self.backbone.declared_params)
         )
-        self.auditor.register_component(
-            role="Stage-1 Multimodal Backbone",
-            model_name=(
-                f"lightweight_local (FALLBACK for {ret_cfg.get('backbone_name')})"
-                if self.backbone.is_fallback
-                else str(ret_cfg.get("backbone_name", self.backbone.model_name))
-            ),
-            license_name=str(ret_cfg.get("backbone_license", self.backbone.license_name)),
-            declared_params=declared_backbone_params,
-            torch_module=self.backbone.torch_module,
-            dtype=str(ret_cfg.get("dtype", "bfloat16")),
-        )
+        if not (self.shared_qwen and load_reranker):
+            self._register_backbone(ret_cfg, declared_backbone_params)
 
         dag_cfg = ret_cfg.get("dag_head", {})
         self.dag_combiner = DAGCIRCombiner(
@@ -204,11 +210,28 @@ class AutonomousCIRPipeline:
         # load_reranker=False builds a Stage-1-only pipeline (two-phase execution:
         # the reranker is loaded later in its own process, see scripts/run_retrieval.py).
         self.reranker: CrossModalReranker | None = None
+        self.condition_verifier: ConditionVerifier | None = None
         if self.reranker_enabled and load_reranker:
-            self.reranker = build_reranker(
-                self.cfg, allow_fallback=allow_local_fallback, local_backbone=self.backbone
-            )
-            register_reranker(self.auditor, self.reranker, self.cfg)
+            if self.shared_qwen and self.backbone.is_fallback:
+                self.reranker = CrossModalReranker(
+                    model_name="lightweight_local_reranker", local_backbone=self.backbone
+                )
+                self.reranker.model_name = str(rerank_cfg["model_name"])
+            else:
+                self.reranker = build_reranker(
+                    self.cfg, allow_fallback=allow_local_fallback, local_backbone=self.backbone,
+                    shared_embedding=self.backbone.torch_module if self.shared_qwen else None,
+                )
+            if self.shared_qwen and not self.reranker.using_fallback:
+                register_shared_qwen(
+                    self.auditor, self.backbone.torch_module, self.reranker.torch_module, str(ret_cfg["dtype"])
+                )
+            else:
+                if self.shared_qwen:
+                    self._register_backbone(ret_cfg, declared_backbone_params)
+                register_reranker(self.auditor, self.reranker, self.cfg)
+            if self.shared_qwen:
+                self.condition_verifier = ConditionVerifier(self.reranker, self.cfg)
 
         # Verify strict <= 4B compliance before serving any request
         self.auditor.verify_all()
@@ -236,6 +259,21 @@ class AutonomousCIRPipeline:
         )
         self.profiler = SystemProfiler()
 
+    def _register_backbone(self, cfg: dict[str, Any], declared_params: int) -> None:
+        model_name = self.backbone.model_name
+        if self.backbone.is_fallback:
+            model_name = f"lightweight_local (FALLBACK for {cfg.get('backbone_name')})"
+            if self.shared_qwen:
+                declared_params = 0
+        self.auditor.register_component(
+            role="Stage-1 Multimodal Backbone",
+            model_name=model_name,
+            license_name=str(cfg.get("backbone_license", self.backbone.license_name)),
+            declared_params=declared_params,
+            torch_module=self.backbone.torch_module,
+            dtype=str(cfg.get("dtype", "bfloat16")),
+        )
+
     def _detect_fallbacks(
         self, ret_cfg: dict[str, Any], dag_cfg: dict[str, Any]
     ) -> list[str]:
@@ -260,6 +298,8 @@ class AutonomousCIRPipeline:
         """Identifies the embedding space; an index must be queried with the same one."""
         if self.backbone.is_fallback:
             return "lightweight_local"
+        if isinstance(self.backbone, QwenEmbeddingBackbone):
+            return self.backbone.index_signature
         return str(self.cfg.get("retriever", {}).get("backbone_name", self.backbone.model_name))
 
     def build_gallery_index(
@@ -287,13 +327,17 @@ class AutonomousCIRPipeline:
             self.index.save(save_dir)
         return stats
 
-    def load_gallery_index(self, index_dir: str | Path) -> dict[str, Any]:
+    def load_gallery_index(
+        self, index_dir: str | Path, *, corpus: list[CorpusItem] | None = None
+    ) -> dict[str, Any]:
         idx_cfg = self.cfg.get("index", {})
-        self.index = OfflineVectorIndex.load(
+        loaded = OfflineVectorIndex.load(
             index_dir,
             prefer_faiss=(str(idx_cfg.get("backend", "faiss")).lower() == "faiss"),
         )
-        built_with = self.index.indexing_stats.get("backbone_model")
+        built_with = loaded.indexing_stats.get("backbone_model")
+        if built_with is None and self.shared_qwen:
+            raise FallbackModelError("Rebuild the gallery index with the pinned shared Qwen config.")
         if built_with is None:
             print(
                 f"[Pipeline] WARNING: index '{index_dir}' does not record its backbone; "
@@ -304,7 +348,25 @@ class AutonomousCIRPipeline:
                 f"Index '{index_dir}' was built with backbone '{built_with}' but the "
                 f"pipeline is running '{self.backbone_signature}'. Rebuild the index."
             )
-        return self.index.indexing_stats
+        if self.shared_qwen:
+            if (
+                loaded.embed_dim != self.backbone.embed_dim
+                or loaded.embeddings.shape != (len(loaded.image_ids), loaded.embed_dim)
+                or loaded.index_type != idx_cfg.get("index_type", "FlatIP")
+            ):
+                raise ValueError("Gallery index dimension or index type does not match the shared Qwen config.")
+            if corpus is not None:
+                expected = {item.image_id: item.image_path for item in corpus}
+                if (
+                    len(loaded.image_ids) != len(expected)
+                    or set(loaded.image_ids) != expected.keys()
+                    or loaded.image_paths.keys() != expected.keys()
+                ):
+                    raise ValueError("Index IDs do not match the selected gallery.")
+                if any(Path(loaded.image_paths[i]).resolve() != Path(path).resolve() for i, path in expected.items()):
+                    raise ValueError("Index image paths do not match the selected gallery.")
+        self.index = loaded
+        return loaded.indexing_stats
 
     def _encode_reference_images(self, query: CIRQuery) -> np.ndarray:
         """Reuses precomputed gallery vectors when reference ID is in index, else encodes."""
@@ -328,35 +390,43 @@ class AutonomousCIRPipeline:
             for pos, enc_vec in zip(missing_indices, encoded):
                 vecs[pos] = enc_vec
 
-        return np.stack(vecs, axis=0)
+        return np.stack(vecs, axis=0) if vecs else np.empty((0, self.backbone.embed_dim), dtype=np.float32)
 
     def _k_final(self, top_k: int | None) -> int:
         sub_cfg = self.cfg.get("submission", {})
         return max(1, min(50, int(top_k or sub_cfg.get("top_k", 50))))
 
-    def run_stage1(self, query: CIRQuery, top_k: int | None = None) -> Stage1Record:
+    def run_stage1(
+        self, query: CIRQuery, top_k: int | None = None, *, query_embedding: np.ndarray | None = None
+    ) -> Stage1Record:
         """Stage 0 (normalizer) + Stage 1 (backbone + DAG head + index search)."""
         t0 = time.perf_counter()
         k_final = self._k_final(top_k)
 
         norm_q = self.normalizer.normalize(query.modification_text)
-        text_vec = self.backbone.encode_texts([norm_q.canonical_text], batch_size=1)[0]
         ref_vecs = self._encode_reference_images(query)
-
-        # Backbone-native composed query for EVERY reference (multi-image included);
-        # the DAG head pools them with its text-conditioned attention.
         n_refs = len(query.reference_paths)
-        native_vecs = self.backbone.encode_native_composed(
-            list(query.reference_paths), [norm_q.canonical_text] * n_refs, batch_size=n_refs
-        )
-
-        q_composed, _ = self.dag_combiner.compose_single(
-            ref_vecs=ref_vecs,
-            text_vec=text_vec,
-            is_swap_or_remove=norm_q.is_swap_or_remove,
-            has_negation=norm_q.has_negation,
-            native_composed_vecs=native_vecs,
-        )
+        if query_embedding is not None:
+            if not isinstance(self.backbone, QwenEmbeddingBackbone) or query_embedding.shape != (self.backbone.embed_dim,):
+                raise ValueError("A cached query embedding must match the native Qwen backbone.")
+            q_composed = query_embedding
+        elif isinstance(self.backbone, QwenEmbeddingBackbone):
+            q_composed = self.backbone.encode_query(query.reference_paths, query.modification_text)
+        else:
+            text_vec = self.backbone.encode_texts([norm_q.canonical_text], batch_size=1)[0]
+            if n_refs:
+                native_vecs = self.backbone.encode_native_composed(
+                    list(query.reference_paths), [norm_q.canonical_text] * n_refs, batch_size=n_refs
+                )
+                q_composed, _ = self.dag_combiner.compose_single(
+                    ref_vecs=ref_vecs,
+                    text_vec=text_vec,
+                    is_swap_or_remove=norm_q.is_swap_or_remove,
+                    has_negation=norm_q.has_negation,
+                    native_composed_vecs=native_vecs,
+                )
+            else:
+                q_composed = text_vec
 
         pool_k = max(k_final, self.stage1_pool_size)
         cand_ids, stage1_scores = self.index.search(
@@ -369,8 +439,8 @@ class AutonomousCIRPipeline:
             cand_ids, stage1_scores = self._multi_reference_pool(
                 cand_ids, q_composed, per_reference, pool_k, set(query.reference_ids)
             )
-        max_ref_sims: list[float] = []
-        if cand_ids:
+        max_ref_sims = [0.0] * len(cand_ids)
+        if cand_ids and n_refs:
             # Max cosine of each candidate to any reference image (one matrix product).
             cand_vecs = self.index.get_embeddings_by_ids(cand_ids)
             max_ref_sims = [float(v) for v in np.max(cand_vecs @ ref_vecs.T, axis=1)]
@@ -427,8 +497,31 @@ class AutonomousCIRPipeline:
                 "(--phase rerank) or build the pipeline with load_reranker=True."
             )
         k, reason = gate_decision(record, self.gate, self.adaptive_gate_enabled)
-        probs = score_record(self.reranker, record, record.candidate_ids[:k])
-        return probs, k, reason
+        ids = record.candidate_ids[:k]
+        if self.condition_verifier is None:
+            return score_record(self.reranker, record, ids), k, reason
+
+        conditions = split_conditions(record.query_id, record.canonical_text, record.reference_ids)
+        if conditions.status != "ok":
+            return score_record(self.reranker, record, ids), k, f"{reason}:holistic"
+
+        verifier = self.condition_verifier
+        paths = record.candidate_paths[:k]
+        reference_lookup = dict(zip(record.reference_ids, record.reference_paths, strict=True))
+        scores = verifier.score_conditions(conditions, reference_lookup, paths)
+        holistic = None
+        if verifier.aggregation.include_holistic:
+            holistic = verifier.score_holistic(
+                record.reference_paths, record.canonical_text, paths, record.removed_concepts
+            )
+        probs = {
+            cid: aggregate(
+                {key: float(values[i]) for key, values in scores.items()},
+                conditions.conditions, None if holistic is None else float(holistic[i]), verifier.aggregation,
+            )
+            for i, cid in enumerate(ids)
+        }
+        return probs, k, f"{reason}:per_condition"
 
     def retrieve_one(self, query: CIRQuery, top_k: int | None = None) -> QueryPrediction:
         """Executes full Stage 0 -> Stage 1 -> Gate -> Stage 2 -> Fusion for one query."""

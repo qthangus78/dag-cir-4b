@@ -85,6 +85,8 @@ def evaluate_predictions(
     qrels: dict[str, RelevanceJudgment],
     ks: tuple[int, ...] = tuple(CS419_CUTOFF_WEIGHTS),
     ap_denominator: str = "min_k_positives",
+    *,
+    precision: int = 5,
 ) -> dict[str, float]:
     if not qrels:
         return {}
@@ -110,8 +112,8 @@ def evaluate_predictions(
         ]
         mean_ap[k] = float(np.mean(ap_scores))
         mean_recall[k] = float(np.mean(rec_scores))
-        metrics[f"mAP@{k}"] = round(mean_ap[k], 5)
-        metrics[f"Recall@{k}"] = round(mean_recall[k], 5)
+        metrics[f"mAP@{k}"] = round(mean_ap[k], precision)
+        metrics[f"Recall@{k}"] = round(mean_recall[k], precision)
         metrics[f"HitRate@{k}"] = round(float(np.mean(hit_scores)), 5)
 
     # PinPoint Explicit Hard-Negative Diagnostics (@10)
@@ -163,7 +165,7 @@ def evaluate_predictions(
         weighted_recall = sum(weight * mean_recall[k] for k, weight in CS419_CUTOFF_WEIGHTS.items())
         total = weighted_ap + weighted_recall
         score = 2 * weighted_ap * weighted_recall / total if total else 0.0
-        metrics["Overall_Score"] = round(score, 5)
+        metrics["Overall_Score"] = round(score, precision)
     return metrics
 
 

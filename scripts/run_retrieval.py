@@ -59,6 +59,7 @@ from src.data.schemas import DatasetSplitGuard, QueryPrediction
 from src.evaluation.metrics import evaluate_predictions, format_metrics_markdown
 from src.evaluation.profiler import SystemProfiler
 from src.models.param_auditor import PipelineComplianceAuditor
+from src.models.shared_qwen import shared_qwen_enabled
 from src.pipeline.cir_pipeline import (
     AutonomousCIRPipeline,
     FallbackModelError,
@@ -182,7 +183,8 @@ def _submission_query_ids(queries_csv: Path | None, query_ids: list[str]) -> lis
 
 # Code that decides the exported ranking; part of the method fingerprint, so editing
 # the fusion/gate/normalizer code is a different method, exactly like a config change.
-RANKING_CODE = ("src/pipeline", "src/models", "src/indexing", "src/data/query_normalizer.py", "scripts/run_retrieval.py")
+RANKING_CODE = ("src/pipeline", "src/models", "src/indexing", "src/data/query_normalizer.py",
+                "src/data/handoff.py", "scripts/run_retrieval.py")
 
 
 def _ranking_code_sha() -> str:
@@ -208,6 +210,9 @@ def _method_fingerprint(cfg: dict[str, Any], top_k: int) -> str:
         "top_k": int(top_k),
         "code": _ranking_code_sha(),
     }
+    if shared_qwen_enabled(cfg):
+        payload["shared_qwen"] = cfg["shared_qwen"]
+        payload["condition_scoring"] = cfg.get("condition_scoring", {})
     blob = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
@@ -548,7 +553,7 @@ def _finalize(
 
 def _prepare_index(pipeline: AutonomousCIRPipeline, ds: Any, index_dir: str | None) -> None:
     if index_dir and Path(index_dir, "index_metadata.json").exists():
-        pipeline.load_gallery_index(index_dir)
+        pipeline.load_gallery_index(index_dir, corpus=ds.corpus)
     else:
         pipeline.build_gallery_index(ds.corpus, save_dir=index_dir)
 
@@ -574,15 +579,22 @@ def phase_all(args: argparse.Namespace) -> Path:
     diagnostics["run_config"] = run_cfg
     diagnostics["pinpoint_labels_scored"] = bool(args.dataset_type == "pinpoint" and args.final_pinpoint_eval)
     diagnostics["final_pinpoint_eval"] = final_eval
+    do_not_submit = "FALLBACK" if pipeline.fallback_components else None
+    if (
+        pipeline.shared_qwen and do_not_submit is None
+        and (run_cfg["git_dirty"] is not False or not run_cfg["git_commit"])
+    ):
+        do_not_submit = "UNCOMMITTED"
+    diagnostics["model_mode"]["valid_for_submission"] = do_not_submit is None
     zip_path = _finalize(
         predictions,
         diagnostics,
         expected_ids,
         _eval_qrels(args, args.dataset_type, ds),
         Path(args.output_dir),
-        "FALLBACK" if pipeline.fallback_components else None,
+        do_not_submit,
     )
-    if not pipeline.fallback_components:  # a debug run never claims the team's method
+    if do_not_submit is None:
         _record_final_pinpoint_eval(final_eval)
     return zip_path
 
@@ -954,6 +966,8 @@ def main(argv: list[str] | None = None) -> Path:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     args = _parse_args(argv)
+    if args.phase != "all" and shared_qwen_enabled(_load_cfg(args.config)):
+        raise SystemExit("Shared Qwen requires --phase all so both stages use the same live weights.")
     handler = {
         "all": phase_all,
         "stage1": phase_stage1,
