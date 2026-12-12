@@ -228,6 +228,38 @@ python scripts/run_retrieval.py --phase fuse   @common   # model-free: gate + fu
 
 ---
 
+### Shared Qwen retrieval and verifier
+
+`configs/shared_qwen_huy_phuc.yaml` combines Huy's native Qwen retrieval and Phuc's per-condition verifier. The pinned checkpoints share one vision encoder and one token embedding. The audit partitions the live modules into four disjoint components totaling 3,536,942,080 parameters. An automatic rule splitter uses explicit image roles, with holistic scoring when the text is ambiguous or has a single reference. [Architecture and budget](docs/decisions/0008-shared-qwen-retrieval-verifier.md)
+
+Run both stages together with `--phase all`. Reuse the verified val index at `artifacts/cirr_val_shared_qwen_index` when it is available and its image paths match the local CIRR gallery. Run the build command to create the index on a fresh checkout.
+
+```powershell
+$config = 'configs/shared_qwen_huy_phuc.yaml'
+$index = 'artifacts/cirr_val_shared_qwen_index'
+python scripts/build_index.py --config $config --dataset-type cirr --split val --data-dir data/CIRR --output-dir $index
+python scripts/run_retrieval.py --config $config --phase all --dataset-type cirr --split val `
+    --data-dir data/CIRR --index-dir $index --output-dir outputs/cirr_val_shared_qwen --top-k 50
+```
+
+For Kaggle, generate the self-contained notebook with `python kaggle/build_shared_qwen_notebook.py`, then import `artifacts/kaggle/shared-qwen-huy-phuc/shared-qwen-huy-phuc.ipynb`. Attach CIRR, enable GPU and Internet, and use `QUERY_LIMIT = 8` for a smoke run or `None` for the full selected shard. The notebook records the exact shared-weight audit and can combine finished shards from the same run configuration. A notebook generated from a dirty checkout still reports metrics and marks its ZIP `DO_NOT_SUBMIT`.
+
+The gallery index stores one native 2,048-dimensional vector per image. Changes confined to the query text, query instruction, reranker or batch sizes can reuse a compatible index. The query instruction must still produce vectors in the gallery's embedding space. Changes to the gallery encoder checkpoint, precision, image preprocessing or gallery embedding representation require a matching set of gallery vectors and a matching index. When a vector transformation can be applied directly to saved vectors, the new index can be built from the transformed vectors. Huy's original index covers the same 2,297 val image IDs, but its vectors and rankings differ. Use it to reproduce his baseline and use the verified Shared Qwen index for this configuration. [Index comparison](docs/experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md#đối-chiếu-index-của-huy)
+
+For RTX PRO 6000, the starting batches are 32 gallery images and 16 reranker pairs. Each reranker pair includes the candidate and all references for that scoring call. CPU prefetch prepares the next reranker batch during GPU scoring. Compare batch 16 and 32 for reranking on the same CIRR val queries using `runtime_performance_this_session` (P95 and peak VRAM) and `evaluation_metrics`. Use smaller batches on GPUs with less memory. The notebook's index cache is shared across batch settings. To share the exact index across Kaggle sessions or shards, attach the first run's index output and set `GALLERY_INDEX_DIR`. All sessions must use the same CIRR image paths. Shard profiling is recorded in each shard's diagnostics.
+
+The checkpoint tensors alone occupy about 7.07 GB at 16-bit precision. For fp16 GPUs, set both model `dtype` values to `float16` in a copy of the config and build its index with that precision. CPU runs use `retriever.device: cpu` and a supported dtype. The regular phase ID and export rules apply.
+
+#### Full CIRR benchmark on RTX PRO 6000
+
+Run `python kaggle/build_shared_qwen_benchmark.py` to generate two private Kaggle notebooks. Run the CPU `inputs` notebook first to stage the pinned checkpoint revisions and wheels, then run the offline RTX PRO 6000 notebook with those outputs and CIRR attached. The BF16 benchmark batches 64 gallery images, 32 validation queries or 25 reranking pairs per forward. It embeds all 16,939 train images and 2,297 val images in separate indexes. It saves the 4,181 val query embeddings used for retrieval and evaluates against the val gallery using `target_hard`.
+
+Download `cirr_shared_qwen_benchmark.zip` from the GPU notebook output. It contains the two gallery indexes and vector matrices, ordered query IDs and vectors, Stage 1 and Stage 2 rankings, metrics and profiling. The metrics CSV includes mAP and Recall at 1, 5, 10, 25 and 50 plus the overall score for cosine retrieval, verifier-only reranking and fused reranking. Stage 2 latency covers verifier and fusion after candidate retrieval. Query encoding and offline gallery indexing have their own timings. The ZIP is a development benchmark artifact.
+
+```powershell
+python kaggle/check_shared_qwen_benchmark.py path/to/cirr_shared_qwen_benchmark.zip --cirr-root data/CIRR
+```
+
 ### Grouped CIRR validation and full Top-50 control
 
 Generate query-ID lists before inspecting scores. The generator groups queries by shared `img_set` images, keeps the same gallery for both splits, and excludes the queries in the historical `0/14` and `7/14` shards from the holdout. Set sample sizes according to the measured GPU budget.
@@ -274,6 +306,10 @@ python kaggle/build_cir_candidate_judge.py --sourced-full
 ```
 
 Run and verify S1 and Qwen8B before building 32B, or reuse the verified `artifacts/kaggle/cirr-s1-mining-qwen8b/download/cirr-s1-mining-review.zip`. The judge builder checks the frozen ZIP checksum and writes ten shard bundles to `artifacts/kaggle/cirr-candidate-judge/sources-top8-direct-rebuild/`. Both the source-ID pass and the direct pass cap generation at 900 tokens. Completed shards produce `proposals.jsonl` and `ranking_proposals.jsonl` with `train_eligible: false` and `valid_for_submission: false`. [Runbook and data formats](docs/research/cir-labeling-kaggle.md) · [Measured results](docs/experiments/2026-12-11-cirr-candidate-judge-sources-top8-direct.md)
+
+To stage a CIRR val candidate-review sample, run `python kaggle/build_cir_val_mining.py`. It freezes 450 queries from distinct image groups, builds the S1 index over the full val gallery, and scores 20 candidates per query with the same 8B checkpoint. The private notebook exports a 6+2 shortlist for supplemental evaluation. Keep the official CIRR labels for standard metrics. [Val run settings and artifacts](docs/experiments/2026-12-12-cirr-val-s1-rerank8b-450.md)
+
+After verifying the val ZIP and deduplicating its review rows, run `python kaggle/build_cir_val_candidate_review.py` to stage six private Qwen 32B notebooks. Each notebook verifies 75 val queries against the frozen shortlist and exports supplemental positive proposals for review. The judge uses the official targets as controls and allows up to two checklist retries. [Val judge settings and notebook links](docs/experiments/2026-12-12-cirr-val-checklist-retry-450.md)
 
 ## 4. Launch Bonus (+20%) MVP Web App: ComposeSearch Studio
 

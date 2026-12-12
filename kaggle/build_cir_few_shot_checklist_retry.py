@@ -14,6 +14,7 @@ import zlib
 from build_cir_anchor_rejudge import ACCOUNTS, fresh_cases
 from build_cir_candidate_judge import ARTIFACTS, COHORT, HISTORY, METADATA, MINING, ROOT, QWEN, load_cohort, write_bundle
 from build_cir_s1_mining_notebooks import git
+from cir_anchor_rejudge import MAX_RETRIES
 from cir_candidate_runtime import FLAGS, load_pairs, train_assets
 from cir_candidate_sources import source_options
 from cir_few_shot_checklist_retry import PROTOCOL, anchor_records
@@ -28,7 +29,7 @@ FEW_SHOT_NOTEBOOK_SHA256 = "f3365c4691ee4a07bb085a0af263747abbd14ee34239b82494e4
 CHECKLIST_NOTEBOOK = MINING_BUNDLE / "remote-audit/thang/cirr-anchor-rejudge-32b-thang-01.ipynb"
 CHECKLIST_NOTEBOOK_SHA256 = "5de3fd1c0bdf50c86a1e0cae1823995eb99b223facdaab022699aad3c1423e89"
 RETRY_FIELDS = (
-    "max_anchor_retries", "image_edge", "retry_edge", "image_cache_size", "compile_tokens", "observe_tokens",
+    "image_edge", "retry_edge", "image_cache_size", "compile_tokens", "observe_tokens",
     "main_batch_size", "recheck_batch_size", "retry_oom",
 )
 BASELINE_FIELDS = (
@@ -59,14 +60,7 @@ def read_bundle(path: Path, sha256: str) -> dict:
     return json.loads(zlib.decompress(b64decode(payload, validate=True)))
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ARTIFACTS / f"{SLUG}-parallel")
-    parser.add_argument("--owners", nargs=len(ACCOUNTS), default=[owner for _, owner in ACCOUNTS],
-                        metavar=("THANG", "PHUC", "KIM"))
-    parser.add_argument("--fresh-mining", type=Path, default=MINING_BUNDLE / "mining-output/cirr-s1-mining-review.zip")
-    args = parser.parse_args()
-
+def locked_judge_bundle() -> tuple[dict, dict]:
     few_shot = read_bundle(FEW_SHOT_NOTEBOOK, FEW_SHOT_NOTEBOOK_SHA256)
     checklist = read_bundle(CHECKLIST_NOTEBOOK, CHECKLIST_NOTEBOOK_SHA256)
     baseline_config, retry_config = few_shot["config"], checklist["config"]
@@ -85,7 +79,27 @@ def main() -> None:
     modules["cir_few_shot_checklist_retry.py"] = (
         ROOT / "kaggle/cir_few_shot_checklist_retry.py"
     ).read_text(encoding="utf-8")
+    config = {
+        **{key: baseline_config[key] for key in BASELINE_FIELDS},
+        "judge_protocol": PROTOCOL,
+        "checklist_retry": {**{key: retry_config[key] for key in RETRY_FIELDS},
+                            "max_anchor_retries": MAX_RETRIES},
+        "recheck_batch_size": retry_config["recheck_batch_size"],
+        "baseline_notebook_sha256": FEW_SHOT_NOTEBOOK_SHA256,
+        "checklist_notebook_sha256": CHECKLIST_NOTEBOOK_SHA256,
+    }
+    return config, modules
 
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=ARTIFACTS / f"{SLUG}-parallel")
+    parser.add_argument("--owners", nargs=len(ACCOUNTS), default=[owner for _, owner in ACCOUNTS],
+                        metavar=("THANG", "PHUC", "KIM"))
+    parser.add_argument("--fresh-mining", type=Path, default=MINING_BUNDLE / "mining-output/cirr-s1-mining-review.zip")
+    args = parser.parse_args()
+
+    judge_config, modules = locked_judge_bundle()
     cirr = ROOT / "data/CIRR"
     original, metadata = load_cohort(cirr, MINING, read_json(COHORT))
     pool = fresh_cases(args.fresh_mining, read_json(MINING_BUNDLE / "mining-roster.json"), original,
@@ -98,12 +112,7 @@ def main() -> None:
     additional = rng.sample(reserve, QUERY_COUNT * (shard_count - 1))
     cohort = [*first, *additional]
     config = {
-        **metadata, **{key: baseline_config[key] for key in BASELINE_FIELDS},
-        "judge_protocol": PROTOCOL,
-        "checklist_retry": {key: retry_config[key] for key in RETRY_FIELDS},
-        "recheck_batch_size": retry_config["recheck_batch_size"],
-        "baseline_notebook_sha256": FEW_SHOT_NOTEBOOK_SHA256,
-        "checklist_notebook_sha256": CHECKLIST_NOTEBOOK_SHA256,
+        **metadata, **judge_config,
         "mining_sha256": file_hash(args.fresh_mining), "git_commit": git("rev-parse", "HEAD"),
         "git_dirty": bool(git("status", "--porcelain")), **FLAGS,
     }

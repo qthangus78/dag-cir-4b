@@ -75,11 +75,15 @@ function shortId(id) {
 function filterQueries({ keepOpen = false } = {}) {
   const terms = byId("search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const reviewFilter = byId("review-filter").value;
-  const judgeFilter = byId("blind").checked ? "all" : byId("judge-filter").value;
+  const blind = byId("blind").checked;
+  const judgeFilter = blind ? "all" : byId("judge-filter").value;
+  const positiveFilter = blind ? "all" : byId("positive-filter").value;
   visible = queries.filter((query) => {
     const text = [query.id, query.text, query.target_id].join(" ").toLowerCase();
     if (!terms.every((term) => text.includes(term))) return false;
     if (reviewFilter !== "all" && reviewState(query.id) !== reviewFilter) return false;
+    if (positiveFilter === "none" && query.additional_positive_count !== 0) return false;
+    if (positiveFilter === "any" && query.additional_positive_count === 0) return false;
     if (judgeFilter === "top-positive") return query.top1_label === "positive";
     if (judgeFilter === "conflict") return query.anchor_conflict;
     if (judgeFilter === "missing") return query.judged_count === 0;
@@ -226,9 +230,14 @@ function renderCandidate(candidate) {
   const scores = "8B " + candidate.rerank_score.toFixed(3) + " · S1 #" + candidate.s1_rank + " / " + candidate.s1_score.toFixed(3);
   body.append(element("span", "score", scores), element("span", "score", branch));
   if (candidate.judge) {
-    const { method, batch, probability_fallback, evidence } = candidate.judge;
+    const { method, batch, probability_fallback, evidence, manual_review } = candidate.judge;
     const details = element("details", "evidence model-info");
     details.append(element("summary", "", "32B " + labelNames[candidate.judge.label] + " · " + method + " · " + batch));
+    for (const prior of candidate.judgment_history.slice(0, -1)) {
+      const stage = prior.stage === "top8" ? "Lượt đầu (" + prior.method + ")" : prior.method;
+      details.append(element("p", "", stage + " · " + labelNames[prior.label]));
+    }
+    if (manual_review) details.append(element("p", "", "Cần rà thủ công."));
     for (const line of evidence) details.append(element("p", "", line));
     if (probability_fallback) details.append(element("p", "", "Phân xử bằng xác suất token A/B."));
     body.append(details);
@@ -245,7 +254,9 @@ function renderQuery(query) {
   const references = query.references.map((item, index) => anchor(item, query.references.length > 1 ? "Tham chiếu " + (index + 1) : "Ảnh tham chiếu"));
   byId("anchors").replaceChildren(...references, anchor(query.target, query.target_in_shortlist ? "Ảnh đích chính thức" : "Ảnh đích ngoài shortlist"));
   byId("shortlist-summary").textContent = query.candidates.length + "/" + query.original_candidate_count + " ảnh sau gộp";
-  byId("shortlist-judge-summary").textContent = query.judged_count + "/" + query.original_candidate_count + " ID gốc đã có phán quyết 32B" + (query.anchor_conflict ? " · 32B chấm ảnh đích âm" : "");
+  byId("shortlist-judge-summary").textContent = counts.format(query.additional_positive_count) + " dương đề xuất ngoài ảnh đích"
+    + " · " + query.judged_count + "/" + query.original_candidate_count + " ID gốc đã có phán quyết 32B"
+    + (query.anchor_conflict ? " · 32B chấm ảnh đích âm" : "");
   byId("candidates").replaceChildren(...query.candidates.map(renderCandidate));
   byId("note").value = reviews[query.id]?.note || "";
   byId("save-status").textContent = "Nhãn rà được lưu trong trình duyệt này.";
@@ -326,7 +337,9 @@ function mergeSavedLabels() {
 }
 
 async function start() {
-  const requested = new URL(location.href).searchParams.get("q");
+  const params = new URL(location.href).searchParams;
+  const requested = params.get("q");
+  const positiveFilter = params.get("positive");
   try {
     const data = await json("/api/cirr-review/queries");
     queries = data.queries;
@@ -340,10 +353,13 @@ async function start() {
     byId("total").textContent = counts.format(queries.length);
     byId("judge-total").textContent = counts.format(queries.filter((query) => query.judged_count > 0).length);
     refreshCounts();
-    visible = queries;
-    const index = queries.findIndex(({ id }) => id === requested || shortId(id) === requested);
-    page = index < 0 ? 0 : Math.floor(index / PAGE_SIZE);
-    openQuery(queries[Math.max(0, index)]?.id ?? null);
+    if (positiveFilter === "none" || positiveFilter === "any") {
+      byId("positive-filter").value = positiveFilter;
+    }
+    filterQueries({ keepOpen: true });
+    const index = Math.max(0, visible.findIndex(({ id }) => id === requested || shortId(id) === requested));
+    page = Math.floor(index / PAGE_SIZE);
+    openQuery(visible[index]?.id ?? null);
   } catch (failure) {
     error(failure.message);
     byId("query-list").replaceChildren(element("p", "empty", "Không tải được danh sách."));
@@ -353,6 +369,13 @@ async function start() {
 byId("search").addEventListener("input", () => filterQueries());
 byId("review-filter").addEventListener("change", () => filterQueries());
 byId("judge-filter").addEventListener("change", () => filterQueries());
+byId("positive-filter").addEventListener("change", ({ target }) => {
+  const url = new URL(location.href);
+  if (target.value === "all") url.searchParams.delete("positive");
+  else url.searchParams.set("positive", target.value);
+  history.replaceState(null, "", url);
+  filterQueries();
+});
 byId("previous-page").addEventListener("click", () => changePage(-1));
 byId("next-page").addEventListener("click", () => changePage(1));
 byId("previous-query").addEventListener("click", () => changeQuery(-1));

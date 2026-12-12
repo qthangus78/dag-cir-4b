@@ -17,11 +17,12 @@ from build_cir_s1_mining_notebooks import (
 from cir_labels_core import digest, file_hash, write_json
 from cir_s1_mining import load_train
 
-ENTRY = ENVIRONMENT[:ENVIRONMENT.index("from cir_s1_mining import run")].replace(
+OFFLINE_ENVIRONMENT = ENVIRONMENT[:ENVIRONMENT.index("from cir_s1_mining import run")].replace(
     "len(wheelhouses) != 1", "not wheelhouses",
 ).replace(
     "'--find-links', str(wheelhouses[0]),", "*[arg for path in wheelhouses for arg in ('--find-links', str(path))],",
-) + """
+)
+ENTRY = OFFLINE_ENVIRONMENT + """
 import gc
 import torch
 from cir_s1_mining import load_train, run_s1, run_rerank

@@ -24,6 +24,10 @@ KAGGLE = ROOT / "artifacts" / "kaggle"
 MINING = KAGGLE / "cirr-s1-mining-qwen8b" / "download" / "cirr-s1-mining-review.zip"
 JUDGE = KAGGLE / "cirr-candidate-judge"
 SAVED = JUDGE / "sources-top8-direct" / "verified-output"
+REJUDGE_SOURCES = (
+    ("checklist_retry", "Checklist retry", KAGGLE / "cirr-hard-anchor-v1" / "historical-output"),
+    ("direct_first", "Direct-first", KAGGLE / "cirr-anchor-rejudge-kim-pending"),
+)
 ASSETS = ROOT / "app" / "cirr_review_assets"
 LABELS = {"positive", "negative", "hard_negative"}
 NEGATIVE_LABELS = {"negative", "hard_negative"}
@@ -139,6 +143,65 @@ def _probe_labels(pairs: dict[str, tuple[str, str, str]]) -> dict[str, str]:
     }
 
 
+def _load_rejudgments(
+    archive_hash: str, pairs: dict[str, tuple[str, str, str]], anchor_pairs: dict[str, str],
+) -> dict[str, list[dict[str, Any]]]:
+    history = defaultdict(list)
+    for stage, method, directory in REJUDGE_SOURCES:
+        seen_queries = set()
+        for path in sorted(directory.rglob("cirr-anchor-rejudge.zip")):
+            with ZipFile(path) as archive:
+                manifest = json.loads(archive.read("manifest.json"))
+                config = json.loads(archive.read("run_config.json"))
+                if config["mining_sha256"] != archive_hash or manifest["status"] != "complete":
+                    continue
+                for name in ("run_config.json", "queries.jsonl", "proposals.jsonl"):
+                    if sha256(archive.read(name)).hexdigest() != manifest["artifact_hashes"][name]:
+                        raise ValueError(f"Checksum mismatch in {path}: {name}")
+                queries = _zip_rows(archive, "queries.jsonl")
+                rows = _zip_rows(archive, "proposals.jsonl")
+
+            anchors = {query["query_id"]: query for query in queries}
+            counts = Counter(row["query_id"] for row in rows)
+            if (
+                len(anchors) != len(queries) or len(queries) != manifest["query_count"]
+                or len(rows) != manifest["pair_count"] or set(counts) != anchors.keys()
+                or any(count != 8 for count in counts.values())
+                or seen_queries.intersection(anchors)
+                or manifest["train_eligible"] is not False or manifest["valid_for_submission"] is not False
+            ):
+                raise ValueError(f"Invalid rejudge cohort in {path}")
+            seen_queries.update(anchors)
+
+            seen_pairs = set()
+            for row in rows:
+                query_id, pair_id = row["query_id"], row["pair_id"]
+                query = anchors[query_id]
+                is_target = pair_id == anchor_pairs.get(query_id)
+                visual, proposed = row["visual_label"], row["proposed_label"]
+                if (
+                    pair_id in seen_pairs
+                    or pairs.get(pair_id) != (query_id, row["candidate_id"], row["modification"])
+                    or query["anchor_pair_id"] != anchor_pairs.get(query_id)
+                    or row["is_official_anchor"] != is_target
+                    or visual not in LABEL_PRIORITY or visual is None
+                    or proposed not in LABEL_PRIORITY or proposed is None
+                    or (is_target and (visual != query["anchor_final_label"] or proposed != "positive"))
+                ):
+                    raise ValueError(f"Invalid rejudge pair in {path}: {pair_id}")
+                seen_pairs.add(pair_id)
+                observations = (row["observation"] or {}).get("observations") or []
+                evidence = [observations] if isinstance(observations, str) else [
+                    item["evidence"] for item in observations if item.get("evidence")
+                ]
+                history[pair_id].append({
+                    "stage": stage, "method": method, "batch": path.relative_to(directory).parts[0],
+                    "run_id": manifest["run_id"], "label": visual, "proposed_label": proposed,
+                    "manual_review": row["manual_review"], "probability_fallback": False, "evidence": evidence,
+                })
+    return history
+
+
 def _image(image_id: str) -> dict[str, str]:
     return {"id": image_id, "url": f"/api/explorer/cirr-train/image/{quote(image_id, safe='')}"}
 
@@ -185,7 +248,8 @@ def _deduplicate_candidates(
         label = max((candidate["source_proposed_label"] for candidate in group), key=LABEL_PRIORITY.__getitem__)
         duplicates = [
             {"id": candidate["id"], "pair_id": candidate["pair_id"],
-             "source_proposed_label": candidate["source_proposed_label"]}
+             "source_proposed_label": candidate["source_proposed_label"],
+             "judgment_history": candidate.get("judgment_history", [])}
             for candidate in group if candidate is not representative
         ]
         kept.append({**representative, "proposed_label": label, "duplicates": duplicates})
@@ -202,6 +266,7 @@ def _cohort() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], str]:
     query_index = {query["base_query_id"]: query for query in queries}
     shortlist = defaultdict(list)
     pairs = {}
+    anchor_pairs = {}
     for candidate in candidates:
         query_id, image_id = candidate["base_query_id"], candidate["image_id"]
         query = query_index[query_id]
@@ -215,6 +280,8 @@ def _cohort() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], str]:
         ):
             raise ValueError(f"Invalid locked candidate: {pair_id}")
         pairs[pair_id] = (query_id, image_id, query["modification_text"])
+        if candidate["is_official_anchor"]:
+            anchor_pairs[query_id] = pair_id
         shortlist[query_id].append({
             **_image(image_id), "pair_id": pair_id,
             "slot": candidate["selection_slot"],
@@ -230,6 +297,7 @@ def _cohort() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], str]:
 
     archive_hash = file_hash(MINING)
     judgments = _load_judgments(archive_hash, pairs)
+    rejudgments = _load_rejudgments(archive_hash, pairs, anchor_pairs)
     probe = _probe_labels(pairs)
     images = _view("cirr-train").images
     pixel_keys = _candidate_pixel_keys(shortlist, {
@@ -244,9 +312,15 @@ def _cohort() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], str]:
             raise ValueError(f"Expected a 6+2 shortlist with the reranker top 1: {query_id}")
         for candidate in ranked:
             pair_id = candidate["pair_id"]
-            judge = judgments.get(pair_id)
-            candidate["judge"] = judge
-            candidate["source_proposed_label"] = "positive" if candidate["is_target"] else judge and judge["label"]
+            first = judgments.get(pair_id)
+            first_proposal = "positive" if candidate["is_target"] else first and first["label"]
+            history = []
+            if first:
+                history.append({**first, "stage": "top8", "proposed_label": first_proposal})
+            history.extend(rejudgments.get(pair_id, ()))
+            candidate["judge"] = history[-1] if history else None
+            candidate["judgment_history"] = history
+            candidate["source_proposed_label"] = history[-1]["proposed_label"] if history else first_proposal
             candidate["probe_label"] = probe.get(pair_id)
         target = next((candidate for candidate in ranked if candidate["is_target"]), None)
         target_judge = target and target["judge"]
@@ -266,6 +340,10 @@ def _cohort() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], str]:
             "original_candidate_count": len(ranked),
             "review_aliases": aliases,
             "top1_label": top1_judge and top1_judge["label"],
+            "additional_positive_count": sum(
+                candidate["proposed_label"] == "positive" and not candidate["is_target"]
+                for candidate in deduplicated
+            ),
         }
         summaries.append(summary)
         details[query_id] = {
@@ -318,6 +396,7 @@ def _write_deduplicated_proposals(destination: Path) -> None:
             "source_proposed_label": candidate["source_proposed_label"],
             "proposed_label": candidate["proposed_label"],
             "visual_label": candidate["judge"] and candidate["judge"]["label"],
+            "judgment_history": candidate["judgment_history"],
             "is_official_anchor": candidate["is_target"],
             "selection_slot": candidate["slot"],
             "rerank_rank": candidate["rerank_rank"],

@@ -10,7 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kaggle"))
 
 from build_cir_anchor_rejudge import difficulty
-from cir_anchor_rejudge import blind_direct_verdict, collect, compile_checks, evidence_verdict, verdict
+from cir_anchor_rejudge import MAX_RETRIES, blind_direct_verdict, collect, compile_checks, evidence_verdict, verdict
 from cir_candidate_generation import Completion
 from cir_candidate_runtime import pair_record
 
@@ -112,14 +112,14 @@ class TestAnchorRejudge(unittest.TestCase):
                 "A", issue="resolved — The clearer view shows a stone base below the statue behind the bench."
             )],
             anchors["pending"]: [direct_output("U"), evidence_output(resolved=False),
-                                  evidence_output(resolved=False), direct_output("U", issue="uncertain — The bench blocks it.")],
+                                  evidence_output(resolved=False)],
             anchors["pending-in-shortlist"]: [direct_output("B"), observed(4),
-                                              direct_output("B"), direct_output("B")],
+                                              direct_output("B")],
             **{f"cirr-train-{name}": [valid_spec] for name in ("recover", "disputed", "pending", "pending-in-shortlist")},
             "cirr-train-compile-failed": [completed({"invalid": True})],
         })
         config = {"cohort": cohort, "image_cache_size": 4, "image_edge": 672, "retry_edge": 896,
-                  "compile_tokens": 300, "observe_tokens": 300, "max_anchor_retries": 3}
+                  "compile_tokens": 300, "observe_tokens": 300, "max_anchor_retries": MAX_RETRIES}
         assets = {row["candidate_id"]: Path("fixture") for row in [*pairs, probe]}
         assets["ref"] = Path("fixture")
         with (TemporaryDirectory() as temp, patch("cir_anchor_rejudge.open_image", return_value=object()),
@@ -130,8 +130,8 @@ class TestAnchorRejudge(unittest.TestCase):
         modes = [tuple(step["mode"] for step in row["attempts"]) for row in queries]
         self.assertEqual(modes, [
             ("direct",), ("direct", "evidence"), ("direct", "evidence", "evidence"),
-            ("direct", "direct", "direct"), ("direct", "evidence", "evidence", "direct"),
-            ("direct", "evidence", "direct", "direct"),
+            ("direct", "direct", "direct"), ("direct", "evidence", "evidence"),
+            ("direct", "evidence", "direct"),
         ])
         self.assertEqual(queries[2]["attempts"][1]["label"], "uncertain")
         self.assertEqual([row["needs_review"] for row in queries], [False] * 4 + [True, True])

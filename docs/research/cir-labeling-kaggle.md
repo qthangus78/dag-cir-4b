@@ -1,6 +1,6 @@
 # Sinh dữ liệu CIRR offline trên Kaggle
 
-Luồng xử lý dùng 1.200 query CIRR train đã khóa. S1 tạo pool 20 ảnh, Qwen8B chọn shortlist 6+2, Qwen3-VL 32B Source-ID Direct đề xuất nhãn cho 9.600 cặp. [Quyết định mining](../decisions/0005-cirr-s1-offline-review.md) · [Quyết định chấm](../decisions/0007-cirr-source-id-top8-direct.md)
+Luồng CIRR train ban đầu dùng 1.200 query đã khóa. S1 tạo pool 20 ảnh, Qwen8B chọn shortlist 6+2, Qwen3-VL 32B Source-ID Direct đề xuất nhãn cho 9.600 cặp. Mẫu 450 query val phục vụ rà nhãn bổ sung cho đánh giá có roster và output riêng. [Quyết định mining](../decisions/0005-cirr-s1-offline-review.md) · [Quyết định chấm](../decisions/0007-cirr-source-id-top8-direct.md)
 
 ## Đầu vào đã khóa
 
@@ -9,6 +9,7 @@ Luồng xử lý dùng 1.200 query CIRR train đã khóa. S1 tạo pool 20 ảnh
 | Ảnh và metadata CIRR train | `data/CIRR` |
 | Cohort đầu vào S1 | `queries.jsonl` và `manifest.json` dưới `artifacts/kaggle/cir-dsg-labels-full/8b/v1/output/cir_labels/mining/` |
 | Pool S1 v4 đã tải | `queries.jsonl`, `s1_top20.jsonl` và `manifest.json` dưới `artifacts/kaggle/cirr-s1-mining-status-v4/cirr_s1/` |
+| Index S1 train để mining query mới | `gallery_index/gallery.faiss` và `gallery_index/index_metadata.json` dưới pool S1 v4. Builder mining query khó đóng gói lại index này. |
 | ZIP shortlist Qwen8B đã xác minh | `artifacts/kaggle/cirr-s1-mining-qwen8b/download/cirr-s1-mining-review.zip` |
 | Metadata cohort pilot | `artifacts/kaggle/cirr-candidate-judge/judge-cohort.json` |
 | ZIP v4 có trích đoạn đã qua kiểm | `artifacts/kaggle/cirr-candidate-judge/shared-graph-v4-output/cirr_candidate_judge/dbd21d0dbbadde4e/cirr-candidate-judge-pilot.zip` |
@@ -102,7 +103,15 @@ Artifact giữ `train_eligible: false` và `valid_for_submission: false`. Việc
 
 Trang `/cirr-review` đọc shortlist gốc và các kết quả chấm đã tải. Trang gộp ứng viên có pixel RGB giống hệt trong cùng query, vì vậy mỗi query hiển thị tối đa tám ứng viên. Khi gộp, ưu tiên ID ảnh đích chính thức rồi đến ID có hạng reranker cao nhất. Thứ tự ưu tiên nhãn là `positive > uncertain > hard_negative > negative`.
 
-Chạy `python -m app.cirr_review` để ghi `artifacts/cirr_review_dedup/proposals.jsonl`. Mỗi dòng là một ứng viên đại diện với danh sách `reference_ids` và các ID đã gộp trong `duplicates`. Các trường `source_proposed_label` và `visual_label` ghi nhãn đề xuất ban đầu và phán quyết 32B của ảnh đại diện. Trường `proposed_label` ghi nhãn sau gộp. Bản xuất dùng để rà ảnh và giữ hai cờ `train_eligible: false` và `valid_for_submission: false`. Để tiếp tục một lô Kaggle, dùng các tệp checkpoint của lô theo [hướng dẫn tiếp tục](#tiếp-tục-lô-đã-chạy).
+Với cohort 1.200 query, trang áp dụng lần lượt lượt chấm Top 8, Checklist retry từ `cirr-hard-anchor-v1/historical-output/` và Direct-first từ `cirr-anchor-rejudge-kim-pending/`. Mỗi lượt chấm lại lấy cả phán quyết 32B và nhãn đề xuất của ZIP khớp shortlist. Phán quyết và nhãn của lượt mới nhất được dùng cho bộ lọc và gộp ảnh. Mở chi tiết phán quyết 32B để xem các lượt trước.
+
+Chạy `python -m app.cirr_review` để ghi `artifacts/cirr_review_dedup/proposals.jsonl`. Mỗi dòng là một ứng viên đại diện với danh sách `reference_ids` và các ID đã gộp trong `duplicates`. Trường `visual_label` ghi phán quyết 32B mới nhất của ảnh đại diện. Trường `source_proposed_label` ghi nhãn đề xuất của lượt đó trước khi gộp ảnh và `proposed_label` ghi nhãn sau gộp. Trường `judgment_history` giữ các lượt theo thứ tự thời gian cho cả ảnh đại diện và ID đã gộp. Bản xuất dùng để rà ảnh và giữ hai cờ `train_eligible: false` và `valid_for_submission: false`. Để tiếp tục một lô Kaggle, dùng các tệp checkpoint của lô theo [hướng dẫn tiếp tục](#tiếp-tục-lô-đã-chạy).
+
+## Rà nhãn bổ sung trên CIRR val
+
+Builder `python kaggle/build_cir_val_mining.py` khóa 450 query từ 450 `img_set` khác nhau. Notebook tìm trên gallery val đủ 2.297 ảnh, chấm 9.000 cặp bằng Qwen8B và xuất 3.600 dòng shortlist 6+2. Gói đã kiểm, roster và `review-candidates.jsonl` nằm dưới `artifacts/kaggle/cirr-val-s1-rerank8b-450/`. [Kết quả, checksum và script kiểm](../experiments/2026-12-12-cirr-val-s1-rerank8b-450.md)
+
+Builder `python kaggle/build_cir_val_candidate_review.py` đọc các artifact đã kiểm và đóng gói sáu shard trong `artifacts/kaggle/cirr-val-checklist-retry-32b-450/`. Tổng đầu vào là 3.194 ứng viên và 450 `target_hard` đối chứng. Judge có tối đa hai retry checklist sau lượt checklist đầu và xuất `supplemental_positive_proposals.jsonl` để rà. Dùng `target_hard` gốc cho metric CIRR chuẩn. Chỉ đưa nhãn bổ sung đã xác nhận vào phép đo mở rộng. [Cấu hình và tiến độ sáu shard](../experiments/2026-12-12-cirr-val-checklist-retry-450.md)
 
 ## Vị trí output và checkpoint
 

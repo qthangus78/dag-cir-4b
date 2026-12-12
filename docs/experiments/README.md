@@ -9,9 +9,12 @@ Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lượ
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
-| 2026-12-12 | [Direct few-shot và checklist retry trên 1.080 query](2026-12-12-cirr-few-shot-checklist-retry-1080.md) | CIRR train, 1.080 query | — | — | Kaggle đã nhận sáu notebook phiên 1, mỗi lô 180 query. |
+| 2026-12-12 | [Checklist Qwen 32B rà ứng viên CIRR val](2026-12-12-cirr-val-checklist-retry-450.md) | CIRR val, 450 query | — | — | Đã gửi sáu notebook, mỗi notebook 75 query. |
+| 2026-12-12 | [Lọc ứng viên với S1 và Qwen 8B trên CIRR val](2026-12-12-cirr-val-s1-rerank8b-450.md) | CIRR val, 450 query | 70,01% | 90,22% | Điểm rerank 8B. Shortlist 6+2 đạt Recall@8 88,89%. Có 3.194 ứng viên bổ sung để rà. |
+| 2026-12-12 | [Benchmark CIRR với Qwen dùng chung](2026-12-12-cirr-shared-qwen-full-benchmark.md) | CIRR train và val, 4.181 query val | 64,79% | 89,40% | Kết quả sau trộn điểm. Đã tái tính từ ranking và đối chiếu index của Huy. |
+| 2026-12-12 | [Direct few-shot và checklist retry trên 1.080 query](2026-12-12-cirr-few-shot-checklist-retry-1080.md) | CIRR train, 1.080 query | — | — | Sáu lô v1 hoàn tất, đủ 9.085 cặp. Retry chuyển dương 191/549 ảnh đích, chốt dương 722/1.080 ảnh đích. |
 | 2026-12-12 | [Direct-first cho 270 query CIRR còn cần rà](2026-12-12-cirr-anchor-direct-first-kim.md) | CIRR train, 270 query | — | — | Hai notebook Kim hoàn tất. Direct-first xác minh thêm 86 ảnh đích, nâng tổng hai lượt lên 260/444. |
-| 2026-12-12 | [Chấm lại ảnh đích CIRR bằng Qwen 32B](2026-12-12-cirr-anchor-rejudge.md) | CIRR train, 444 query chấm lại | — | — | Ba lô 32B và notebook mining S1 + 8B đã được Kaggle nhận. Chờ điểm mining để khóa 1.176 query mới. |
+| 2026-12-12 | [Chấm lại ảnh đích CIRR bằng Qwen 32B](2026-12-12-cirr-anchor-rejudge.md) | CIRR train, 444 query chấm lại | — | — | 174 ảnh đích chấm dương sau checklist. ZIP mining đủ 33.600 cặp và làm đầu vào cho đợt chấm 1.080 query. |
 | 2026-12-12 | [So trực tiếp Qwen8B và Qwen32B trên shortlist CIRR](2026-12-12-cirr-reranker-vs-judge.md) | CIRR train, 1.189 query | — | — | R@1 lần lượt 44,15%, 22,49% và 42,05% khi kết hợp. Đối chiếu thêm hard negatives nội nhóm. |
 | 2026-12-11 | [Đối chiếu hạng 1 Qwen8B với nhãn Qwen32B](2026-12-11-cirr-reranker-judge-agreement.md) | CIRR train, 600 query | — | — | 272/595 ảnh hạng 1 có phán quyết được chấm dương. Có 130 ca dương khác pixel với ảnh đích chính thức. |
 | 2026-12-11 | [Đối chiếu điểm truy hồi và Qwen cho query 30541](2026-12-11-cirr-score-probe-30541.md) | CIRR train, 8 cặp | — | — | Direct cho cùng 7 dương và 1 âm ở cả hai điều kiện, khớp lượt rà ảnh. |

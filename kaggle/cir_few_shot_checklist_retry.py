@@ -143,7 +143,14 @@ def collect(config: dict, pairs: list[dict], assets: dict, generator: Transforme
     return files, metrics
 
 
-def run(config: dict) -> None:
+def train_inputs(config: dict, cirr: Path) -> tuple[list[dict], dict]:
+    pairs, assets = load_pairs(config, cirr)
+    paths = read_json(cirr / "image_splits/split.rc2.train.json")
+    assets.update(train_assets(cirr, {case["anchor_id"]: paths[case["anchor_id"]] for case in config["cohort"]}))
+    return pairs, assets
+
+
+def run(config: dict, *, load_inputs: Callable[[dict, Path], tuple[list[dict], dict]] = train_inputs) -> None:
     import torch
     import transformers
 
@@ -155,17 +162,15 @@ def run(config: dict) -> None:
     run_id = digest(config)
     root = WORK / run_id[:16] / "run"
     cirr = find_cirr()
-    pairs, assets = load_pairs(config, cirr)
+    pairs, assets = load_inputs(config, cirr)
     anchors = anchor_records(config["cohort"], pairs)
     if anchors.keys() != config["judge_sources"].keys():
         raise ValueError("Source IDs do not cover the selected queries")
     for case in config["cohort"]:
         qid = case["base_query_id"]
         verify_sources(qid, case["modification"], config["judge_sources"][qid])
-    image_paths = read_json(cirr / "image_splits/split.rc2.train.json")
-    assets.update(train_assets(cirr, {anchor["candidate_id"]: image_paths[anchor["candidate_id"]]
-                                     for anchor in anchors.values()}))
     write_json(root / "run_config.json", {**config, "run_id": run_id, **FLAGS})
+    print(f"Validated {len(anchors)} queries, {len(pairs)} shortlist pairs and {len(assets)} image assets", flush=True)
 
     gpu = cuda_info()
     snapshot = find_qwen("32b")
@@ -175,14 +180,25 @@ def run(config: dict) -> None:
     load_seconds = time.perf_counter() - load_started
     model = generator.inspect_model(lambda instance: audited_model(config["qwen"], instance, "offline_candidate_judge"))
     files, metrics = collect(config, pairs, assets, generator, root, checklist_collect)
+    provenance = {}
+    if config.get("split") == "val":
+        provenance = {"source": "cirr", "split": "val", "purpose": config["purpose"]}
+        del files["ranking_proposals.jsonl"]
+        positives = [
+            {**row, "review_label": None} for row in files["proposals.jsonl"]
+            if row["proposed_label"] == "positive" and not row["is_official_anchor"] and not row["manual_review"]
+        ]
+        files["supplemental_positive_proposals.jsonl"] = positives
+        metrics["supplemental_positive_proposal_count"] = len(positives)
     for name, rows in files.items():
-        write_rows(root / name, rows)
+        write_rows(root / name, [{**row, **provenance} for row in rows] if provenance else rows)
     manifest = {
         **metrics, "status": "complete" if not metrics["baseline"]["incomplete_pair_ids"] else "incomplete",
         "judge_protocol": PROTOCOL, "run_id": run_id, "model": model, "gpu": gpu,
         "transformers": transformers.__version__, "qwen_load_seconds": load_seconds,
         "elapsed_seconds": time.perf_counter() - started, "peak_reserved_bytes": torch.cuda.max_memory_reserved(),
-        "artifact_hashes": {name: file_hash(root / name) for name in ("run_config.json", *files)}, **FLAGS,
+        "artifact_hashes": {name: file_hash(root / name) for name in ("run_config.json", *files)},
+        **provenance, **FLAGS,
     }
     write_json(root / "manifest.json", manifest)
     path = root.parent / f"cirr-few-shot-checklist-retry-{config['shard']}.zip"

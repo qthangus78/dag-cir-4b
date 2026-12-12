@@ -19,7 +19,7 @@ from cir_labels_core import canonical, digest, file_hash, read_json, write_json,
 from cir_labels_runtime import cuda_info, find_cirr, find_qwen, validate_weights
 
 UNCERTAIN = "uncertain"
-MAX_RETRIES = 3
+MAX_RETRIES = 2
 JUDGE_PROTOCOL = "direct-first-v1"
 COMPILE = """Convert this CIR edit into observable requirements that can be applied to any candidate.
 Keep alternative valid matches. Only encode changes mandatory in the caption and continuity required
@@ -351,7 +351,7 @@ def run(config: dict) -> None:
     import torch
 
     if config["max_anchor_retries"] != MAX_RETRIES:
-        raise ValueError("Expected three anchor retries")
+        raise ValueError(f"Expected {MAX_RETRIES} anchor retries")
     gpu = cuda_info()
     started = time.perf_counter()
     cirr = find_cirr()

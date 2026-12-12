@@ -1,4 +1,4 @@
-"""Mine a frozen CIRR train cohort with BGE-VL-MLLM-S1 and the CIR reranker."""
+"""Mine a frozen CIRR cohort with BGE-VL-MLLM-S1 and the CIR reranker."""
 from __future__ import annotations
 
 import csv
@@ -7,7 +7,7 @@ import json
 import math
 from pathlib import Path
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from cir_labels_core import atomic, digest, file_hash, read_json, rows, write_json, write_rows
@@ -48,15 +48,19 @@ def frozen_ids(snapshot: Path, dataset) -> list[str]:
     return ids
 
 
-def load_train(root: Path) -> tuple[KaggleCIRRDataset, dict[str, str], str]:
+def load_cirr(root: Path, split: Literal["train", "val"]) -> tuple[KaggleCIRRDataset, dict[str, str], str]:
     from cir_s1_dataset import KaggleCIRRDataset
 
-    captions = root / "captions/cap.rc2.train.json"
-    splits = root / "image_splits/split.rc2.train.json"
+    captions = root / f"captions/cap.rc2.{split}.json"
+    splits = root / f"image_splits/split.rc2.{split}.json"
     # The loader validates trainability and the evaluation-only image registry.
-    dataset = KaggleCIRRDataset(root, "train")
+    dataset = KaggleCIRRDataset(root, split)
     split_paths = read_json(splits)
     return dataset, split_paths, digest([file_hash(captions), file_hash(splits)])
+
+
+def load_train(root: Path) -> tuple[KaggleCIRRDataset, dict[str, str], str]:
+    return load_cirr(root, "train")
 
 
 def score_pool(pool: list[dict], scores: list[float]) -> tuple[list[dict], list[dict]]:
@@ -159,10 +163,10 @@ def s1_encode(model, processor, paths: list[str], batch_size: int, name: str, te
 
 def query_record(query, dataset, split_paths: dict) -> dict:
     return {
-        "base_query_id": f"cirr:train:{query.query_id}", "original_query_id": query.query_id,
+        "base_query_id": f"cirr:{dataset.split}:{query.query_id}", "original_query_id": query.query_id,
         "reference_ids": query.reference_ids, "reference_paths": [split_paths[iid] for iid in query.reference_ids],
         "modification_text": query.modification_text, "anchor_positive": dataset.target_hard[query.query_id],
-        "source": "cirr", "split": "train",
+        "source": "cirr", "split": dataset.split,
     }
 
 
@@ -171,16 +175,18 @@ def run_s1(config: dict, dataset, split_paths: dict, data_id: str, output: Path)
     import torch
     from src.indexing.faiss_index import OfflineVectorIndex
 
-    if data_id != config["cirr_train_id"]:
-        raise ValueError("CIRR train snapshot differs from the frozen cohort source")
+    split = dataset.split
+    data_key = f"cirr_{split}_id"
+    if split != config.get("split", "train") or data_id != config[data_key]:
+        raise ValueError(f"CIRR {split} snapshot differs from the frozen cohort source")
     gallery = {item.image_id: item.image_path for item in dataset.corpus}
     missing = set(gallery.values()) - set(dataset.resolved_images.values())
     if missing:
-        raise FileNotFoundError(f"Missing {len(missing)} CIRR train images, including {min(missing)}")
+        raise FileNotFoundError(f"Missing {len(missing)} CIRR {split} images, including {min(missing)}")
     by_id = {query.query_id: query for query in dataset.queries}
     queries = [by_id[query_id] for query_id in config["query_ids"]]
     if any(len(query.reference_ids) != 1 or query.reference_ids[0] not in gallery for query in queries):
-        raise ValueError("The frozen CIRR train cohort must use one gallery reference per query")
+        raise ValueError(f"The frozen CIRR {split} cohort must use one gallery reference per query")
 
     start = time.perf_counter()
     model, processor = load_s1(model_snapshot(S1_MODEL, S1_REVISION))
@@ -202,13 +208,13 @@ def run_s1(config: dict, dataset, split_paths: dict, data_id: str, output: Path)
             raise ValueError("Expected one pinned S1 gallery index")
         source = sources[0]
         pinned = read_json(source.parent / "manifest.json")
-        if (pinned["cirr_train_id"], pinned["s1_revision"]) != (data_id, S1_REVISION):
+        if (pinned[data_key], pinned["s1_revision"]) != (data_id, S1_REVISION):
             raise ValueError("Frozen S1 gallery provenance differs")
         if any(file_hash(source / name) != checksum for name, checksum in frozen_index.items()):
             raise ValueError("Frozen S1 gallery checksum differs")
         index = OfflineVectorIndex.load(source)
         if index.image_ids != image_ids or index.image_paths != {iid: split_paths[iid] for iid in image_ids}:
-            raise ValueError("Frozen S1 index does not match the train gallery")
+            raise ValueError(f"Frozen S1 index does not match the {split} gallery")
     else:
         start = time.perf_counter()
         vectors = s1_encode(model, processor, [gallery[iid] for iid in image_ids], batch_size, "S1 gallery")
@@ -224,13 +230,14 @@ def run_s1(config: dict, dataset, split_paths: dict, data_id: str, output: Path)
         image_ids, scores = index.search(vector, top_k=DEPTH, exclude_ids=set(query.reference_ids))
         if len(image_ids) != DEPTH:
             raise RuntimeError(f"FAISS returned an incomplete shortlist for {query.query_id}")
-        pools.append({"base_query_id": f"cirr:train:{query.query_id}", "candidates": [
+        pools.append({"base_query_id": f"cirr:{split}:{query.query_id}", "candidates": [
             {"image_id": iid, "image_path": split_paths[iid], "s1_rank": rank, "s1_score": float(score)}
             for rank, (iid, score) in enumerate(zip(image_ids, scores, strict=True), 1)
         ]})
     write_rows(output / "s1_top20.jsonl", pools)
     write_json(output / "manifest.json", {
-        **STATUS, "cirr_train_id": data_id, "query_count": len(queries), "depth": DEPTH,
+        **STATUS, "purpose": f"cirr_{split}_candidate_review",
+        data_key: data_id, "query_count": len(queries), "depth": DEPTH,
         "cohort_sha256": config["cohort_sha256"], "s1_revision": S1_REVISION, "model_audit": audit,
         "queries_sha256": file_hash(output / "queries.jsonl"), "pools_sha256": file_hash(output / "s1_top20.jsonl"),
         "query_embeddings_shape": list(encoded.shape), "indexing": index.indexing_stats,
@@ -246,15 +253,19 @@ def run_rerank(config: dict, dataset, split_paths: dict, data_id: str, output: P
     import torch
     from src.models.reranker import CrossModalReranker
 
+    split = dataset.split
+    data_key = f"cirr_{split}_id"
+    if split != config.get("split", "train") or data_id != config[data_key]:
+        raise ValueError(f"CIRR {split} snapshot differs from the frozen cohort source")
     manifest = read_json(source / "manifest.json")
     queries_file, pools_file = source / "queries.jsonl", source / "s1_top20.jsonl"
     pinned_manifest = config.get("s1_manifest_sha256")
     if pinned_manifest and file_hash(source / "manifest.json") != pinned_manifest:
         raise ValueError("Mounted S1 artifact does not match the pinned manifest")
-    if (manifest["cirr_train_id"] != data_id or manifest["s1_revision"] != S1_REVISION
+    if (manifest.get(data_key) != data_id or manifest["s1_revision"] != S1_REVISION
             or manifest["cohort_sha256"] != config["cohort_sha256"]
             or manifest["queries_sha256"] != file_hash(queries_file) or manifest["pools_sha256"] != file_hash(pools_file)):
-        raise ValueError("S1 artifact does not match the configured CIRR train run")
+        raise ValueError(f"S1 artifact does not match the configured CIRR {split} run")
     queries, pools = rows(queries_file), rows(pools_file)
     if [row["original_query_id"] for row in queries] != config["query_ids"] or len(pools) != len(queries):
         raise ValueError("S1 artifact has an unexpected query roster")
@@ -265,7 +276,7 @@ def run_rerank(config: dict, dataset, split_paths: dict, data_id: str, output: P
                 or pool["base_query_id"] != query["base_query_id"]
                 or any(item["image_id"] in query["reference_ids"]
                        or split_paths.get(item["image_id"]) != item["image_path"] for item in pool["candidates"])):
-            raise ValueError(f"Invalid shortlist or train metadata for {query['base_query_id']}")
+            raise ValueError(f"Invalid shortlist or {split} metadata for {query['base_query_id']}")
 
     start = time.perf_counter()
     reranker = CrossModalReranker(str(model_snapshot(RERANKER_MODEL, RERANKER_REVISION)), dtype=PRECISION,
@@ -276,6 +287,9 @@ def run_rerank(config: dict, dataset, split_paths: dict, data_id: str, output: P
     print(f"Loaded {RERANKER_MODEL} in {load_s:.1f}s: {audit['total_parameters']:,} parameters", flush=True)
     start = time.perf_counter()
     complete, selected = [], []
+    eligibility = {"train_eligible": False}
+    if split == "val":
+        eligibility["valid_for_submission"] = False
     for count, (query, pool) in enumerate(zip(queries, pools, strict=True), 1):
         candidates = pool["candidates"]
         scores = reranker.score_candidates([gallery[iid] for iid in query["reference_ids"]],
@@ -284,7 +298,7 @@ def run_rerank(config: dict, dataset, split_paths: dict, data_id: str, output: P
         for item in ranked + shortlist:
             item.update(is_official_anchor=item["image_id"] == query["anchor_positive"])
         complete.append({**query, "candidates": ranked})
-        selected.extend({**query, **candidate, "train_eligible": False} for candidate in shortlist)
+        selected.extend({**query, **candidate, **eligibility} for candidate in shortlist)
         if count == 1 or count % 25 == 0 or count == len(queries):
             print(f"Rerank: {count}/{len(queries)} in {time.perf_counter() - start:.1f}s", flush=True)
 
@@ -298,7 +312,8 @@ def run_rerank(config: dict, dataset, split_paths: dict, data_id: str, output: P
                       for key, value in row.items()} for row in selected)
     atomic(output / "candidates.csv", table.getvalue())
     write_json(output / "manifest.json", {
-        **STATUS, "s1": manifest, "reranker_revision": RERANKER_REVISION, "reranker_audit": audit,
+        **STATUS, "purpose": f"cirr_{split}_candidate_review",
+        "s1": manifest, "reranker_revision": RERANKER_REVISION, "reranker_audit": audit,
         "query_count": len(queries), "reranked_count": len(queries) * DEPTH, "selected_count": len(selected),
         "reranker_slots_per_query": RERANK_SLOTS, "s1_slots_per_query": S1_SLOTS, "s1_selection_depth": S1_LIMIT,
         "model_load_sec": load_s, "rerank_sec": time.perf_counter() - start,

@@ -288,10 +288,10 @@ Quy trình review: mọi thay đổi trong `src/models`, `src/training`, `src/da
 
 ### 6.1. Đã làm được
 
-- Pipeline hai tầng chạy được trên GPU thật, kết quả **giống hệt từng bit** giữa các lần chạy (sau khi sửa lỗi khởi tạo lại trọng số).
+- Pipeline BGE-VL và Qwen reranker đã chạy trên GPU thật. Kiểm thử tái chạy dùng cùng cấu hình và cache để đối chiếu kết quả.
 - Bộ unit test và smoke test CPU kiểm tra đường chạy fallback. Xem §11 để chạy theo trạng thái mã nguồn hiện tại.
-- Dữ liệu CIRR đã tải đủ (`data/CIRR`), index val và test1 đã build (`artifacts/`).
-- Số đo thật trên CIRR val:
+- Workspace có dữ liệu CIRR trong `data/CIRR` và index BGE-VL cho `val`, `test1` trong `artifacts/`. Index Shared Qwen của `train` và `val` có 2.048 chiều và có metadata riêng. [Đường dẫn và nguồn index Shared Qwen](experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md#đối-chiếu-index-của-huy)
+- Kết quả P0/P1 trên CIRR val:
 
 | Cấu hình | Tập | Rerank TB | R@1 | R@10 | mAP@10 | Độ trễ TB |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -303,6 +303,8 @@ Quy trình review: mọi thay đổi trong `src/models`, `src/training`, `src/da
 - **P1 là đối chứng gate đã đo** trên shard 7/14 với mAP@10 thấp hơn P0 0,0085 và độ trễ trung bình ước tính khoảng một nửa. [Log P1](experiments/2026-11-25-p1-heldout-shard7.md)
 - Reranker giúp chắc chắn: +0,108 mAP@10, CI 95% [0,072; 0,142].
 - Kết quả baseline tầng 1 trên CIRR `test1` còn ở `outputs/p0_cirr_test1_stage1/results.jsonl`. Bản ZIP JSON cũ đã dọn. Phase Training – Public Test khớp `val`, gồm 4.181 truy vấn và 2.297 ảnh. [Log P0](experiments/2026-11-25-p0-stage1-baseline-cirr-val.md) · [Đối chiếu Q6](requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
+- Cấu hình ứng viên Shared Qwen dùng chung bộ mã hóa ảnh và embedding token, với 3.536.942.080 tham số đo trực tiếp. Benchmark 4.181 query val đạt mAP@10 64,79% và Recall@10 89,40% sau trộn điểm. Phép đo P1 trong bảng trên dùng shard 299 query. [Benchmark Shared Qwen](experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md)
+- Luồng rà nhãn ngoại tuyến trên 450 query val có 3.194 ứng viên bổ sung sau khi loại ảnh trùng theo pixel. Nhãn do judge đề xuất cần rà trước khi dùng cho phép đo mở rộng. [Mining val](experiments/2026-12-12-cirr-val-s1-rerank8b-450.md) · [Checklist val](experiments/2026-12-12-cirr-val-checklist-retry-450.md)
 
 ### 6.2. Bài học rút ra từ thí nghiệm
 
@@ -481,7 +483,7 @@ Lưu ý máy laptop của nhóm: GPU 6 GB. Đừng chạy test hay demo trong `.
 
 Trả lời được hết là đã nắm dự án:
 
-1. Vì sao không thể dùng cặp Qwen3-VL-Embedding-2B + Qwen3-VL-Reranker-2B?
+1. Vì sao nạp riêng hai checkpoint Qwen3-VL-Embedding-2B và Qwen3-VL-Reranker-2B vượt 4B? Cấu hình Shared Qwen chia sẻ những tham số nào?
 2. Trên CIRR, vì sao `Recall@K` bằng `HitRate@K`? Trên PinPoint thì sao?
 3. Ảnh `target_soft = 0.5` của CIRR được xử lý thế nào, và vì sao không coi là hard negative?
 4. Vì sao attention của DAG head không bao giờ có gradient nếu chỉ train trên CIRR, và code xử lý thế nào? Cách xử lý đó còn thiếu gì?
