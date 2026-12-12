@@ -33,7 +33,7 @@ Tra luật trong [requirements.md](requirements.md), lý do thiết kế trong [
 
 | Tập | Vai trò | Đặc điểm cần nhớ |
 | :--- | :--- | :--- |
-| CIRR | Train, đánh giá cục bộ trên `val`, public test theo gói Codabench | Ảnh NLVR2. Mỗi truy vấn có **1 ảnh tham chiếu** và **1 ảnh đúng** (`target_hard`). Có nhóm 6 ảnh gần giống nhau (`img_set`) dùng làm hard negative. CIRR `test1` giữ kín nhãn. |
+| CIRR | `train` để huấn luyện, `val` để đánh giá cục bộ và đối chiếu phase Training – Public Test theo Q6 | Ảnh NLVR2. Mỗi truy vấn có **1 ảnh tham chiếu** và **1 ảnh đúng** (`target_hard`). Có nhóm 6 ảnh gần giống nhau (`img_set`) dùng làm hard negative. CIRR `test1` giữ kín nhãn. |
 | PinPoint | Private test, **chỉ chấm**, cấm train | 109.601 ảnh, trung bình **9,1 ảnh đúng** và **32,8 hard negative** mỗi truy vấn, **13,4% truy vấn 2 ảnh**, **16,7% dạng câu hỏi**, 6 paraphrase mỗi truy vấn. |
 
 Điểm mấu chốt: train trên CIRR (một ảnh đúng, ảnh tự nhiên) nhưng bị chấm trên PinPoint (nhiều ảnh đúng, ảnh Pinterest, nhiều bẫy). Mọi quyết định thiết kế xoay quanh khoảng cách này.
@@ -42,7 +42,7 @@ Tra luật trong [requirements.md](requirements.md), lý do thiết kế trong [
 
 **Luật "tử hình".** Không train trên PinPoint. Tổng tham số ≤ 4B. Chỉ model open-weight, không API đóng. Inference tự động 100%. Kết quả nộp phải đến từ đúng phương pháp trong báo cáo. Chi tiết: [requirements.md](requirements.md) §2–4.
 
-**Mốc thời gian.** Codabench mở Training – Public Test ngày 04/12. Private Test dự kiến mở 18/12. **Hạn nộp kết quả 23/12/2026**. Hạn báo cáo + code 31/12/2026.
+Tra hạn chính thức trong [yêu cầu môn học §10](requirements.md#10-liêm-chính-học-thuật--mốc-thời-gian) và lịch nội bộ trong [kế hoạch ba tuần §5](three-week-execution-plan.md#5-timeline-và-mốc-ra-quyết-định).
 
 **Hệ thống hiện tại** (bản thực sự chạy được, không phải bản trong kế hoạch):
 
@@ -73,7 +73,7 @@ Tổng tham số đo chính xác: **2.555.148.545** (không head) hoặc **2.565
 | # | File | Đọc để biết | Ghi chú |
 | :---: | :--- | :--- | :--- |
 | 1 | [../AGENTS.md](../AGENTS.md) | Luật thi, lệnh chạy, cấu trúc repo, "lưu ý dễ sai" | Ngắn, đọc hết |
-| 2 | [requirements.md](requirements.md) | Mọi yêu cầu có mã (FR/DR/CR/EV/SR/RR), bảng baseline PinPoint, 9 câu hỏi mở cần hỏi TA | Đây là nguồn chuẩn. Học thuộc các mã DR-02, CR-03, CR-06, RR-05, RR-06 |
+| 2 | [requirements.md](requirements.md) | Mọi yêu cầu có mã (FR/DR/CR/EV/SR/RR), bảng baseline PinPoint và trạng thái từng câu hỏi cần xác nhận | Đây là nguồn chuẩn. Học thuộc các mã DR-02, CR-03, CR-06, RR-05, RR-06 |
 | 3 | [reference/CS419-Project-Description.pdf](reference/CS419-Project-Description.pdf) | Đề gốc 11 slide | Đối chiếu với requirements.md |
 | 4 | [team-masterplan.md](team-masterplan.md) và [three-week-execution-plan.md](three-week-execution-plan.md) | Thiết kế, ngân sách tham số, phân công và lịch thí nghiệm | Xem §6 của tài liệu này để đối chiếu thiết kế với các lượt đã chạy |
 
@@ -90,7 +90,7 @@ Tổng tham số đo chính xác: **2.555.148.545** (không head) hoặc **2.565
 
 Đọc theo thứ tự thời gian:
 
-1. [experiments/2026-11-25-spike-qwen35-rewriter.md](experiments/2026-11-25-spike-qwen35-rewriter.md): thử VLM 0,8B làm bộ viết lại truy vấn, **thất bại**.
+1. [Spike rewriter Qwen](experiments/README.md#spike-rewriter-qwen): thử VLM 0,8B làm bộ viết lại truy vấn, **thất bại**.
 2. [experiments/2026-11-25-p0-stage1-baseline-cirr-val.md](experiments/2026-11-25-p0-stage1-baseline-cirr-val.md): mốc tầng 1 trên cả CIRR val.
 3. [experiments/2026-11-25-p0-rerank-cirr-val-subset.md](experiments/2026-11-25-p0-rerank-cirr-val-subset.md): reranker + quét 8.064 điểm grid trên shard 0/14.
 4. [experiments/2026-11-25-p1-heldout-shard7.md](experiments/2026-11-25-p1-heldout-shard7.md): kiểm chứng cấu hình P1 trên shard chưa dùng. Đây là kết luận hiện hành.
@@ -119,7 +119,7 @@ scripts/sweep_fusion.py        quét grid offline
 src/training/losses.py + scripts/train_dag_head.py   train head
 scripts/kaggle_run.py, scripts/kaggle_package.py, kaggle/kernel_entry.py   chạy trên Kaggle
 scripts/run_demo_check.py, app/server.py               demo + web app bonus
-tests/test_pipeline_and_metrics.py                     47 test, đọc để hiểu "hợp đồng" của từng module
+tests/test_pipeline_and_metrics.py                     54 test về pipeline và cách đo
 ```
 
 ### Bước 5. Thực hành (khoảng 1 giờ)
@@ -289,7 +289,7 @@ Quy trình review: mọi thay đổi trong `src/models`, `src/training`, `src/da
 ### 6.1. Đã làm được
 
 - Pipeline hai tầng chạy được trên GPU thật, kết quả **giống hệt từng bit** giữa các lần chạy (sau khi sửa lỗi khởi tạo lại trọng số).
-- 47 unit test, chạy được không cần torch.
+- Bộ unit test và smoke test CPU kiểm tra đường chạy fallback. Xem §11 để chạy theo trạng thái mã nguồn hiện tại.
 - Dữ liệu CIRR đã tải đủ (`data/CIRR`), index val và test1 đã build (`artifacts/`).
 - Số đo thật trên CIRR val:
 
@@ -300,9 +300,9 @@ Quy trình review: mọi thay đổi trong `src/models`, `src/training`, `src/da
 | P0 rerank (gate mặc định) | shard 7/14 | 48,0 | 54,18 | 88,63 | 0,6543 | 12,4 s |
 | **P1** (α 0,8, chỉ dùng margin 0,015) | shard 7/14 | 21,6 | 53,18 | 86,96 | 0,6459 | **5,7 s** |
 
-- Kết luận hiện hành: **P1 là cấu hình nộp mặc định** ([configs/p1_rerank_gate_margin.yaml](../configs/p1_rerank_gate_margin.yaml)). P1 chính xác ngang P0 trong mức nhiễu, độ trễ trung bình bằng một nửa.
+- **P1 là đối chứng gate đã đo** trên shard 7/14 với mAP@10 thấp hơn P0 0,0085 và độ trễ trung bình ước tính khoảng một nửa. [Log P1](experiments/2026-11-25-p1-heldout-shard7.md)
 - Reranker giúp chắc chắn: +0,108 mAP@10, CI 95% [0,072; 0,142].
-- Đã có một file nộp test1 (chỉ tầng 1) ở `outputs/p0_cirr_test1_stage1`, **chưa upload**.
+- Kết quả baseline tầng 1 trên CIRR `test1` còn ở `outputs/p0_cirr_test1_stage1/results.jsonl`. Bản ZIP JSON cũ đã dọn. Phase Training – Public Test khớp `val`, gồm 4.181 truy vấn và 2.297 ảnh. [Log P0](experiments/2026-11-25-p0-stage1-baseline-cirr-val.md) · [Đối chiếu Q6](requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
 
 ### 6.2. Bài học rút ra từ thí nghiệm
 
@@ -320,45 +320,25 @@ Các điểm cần đối chiếu khi chọn cấu hình để chạy:
 | :--- | :--- |
 | DAG head trong thiết kế | Các lượt P0/P1 ghi ở §2 chạy với `retriever.dag_head.enabled: false`. Xem [bảng ngân sách](team-masterplan.md#bảng-ngân-sách-tham-số) để đối chiếu hai cấu hình hai tầng có và không có head. |
 | README Step C dùng `configs/default_4b_pipeline.yaml` | Config bật head với `checkpoint_path: checkpoints/dag_cir_best.pt`. Chế độ nghiêm ngặt báo `FallbackModelError` khi thiếu checkpoint. Dùng config P0/P1 tương ứng khi tái lập các lượt baseline. |
-| Chú thích config ghi gate giảm khoảng 55% độ trễ | Gate mặc định giảm khoảng 9% lượt chấm trên shard tune. Kết quả P1 trên shard `7/14` phụ thuộc đối chứng. Khi giữ nguyên fusion, P1 giảm khoảng 57% lượt chấm và giảm 0,0100 mAP@10 so với rerank đủ top-50. Độ trễ của phép so này được ước tính từ cache. [Log đối chứng](experiments/2026-12-03-gate-full-top50-control.md#kết-quả) |
+| Chú thích config ghi gate giảm khoảng 55% độ trễ | Gate mặc định giảm khoảng 9% lượt chấm trên shard tune. Kết quả P1 trên shard `7/14` phụ thuộc đối chứng. Khi giữ nguyên fusion, P1 giảm khoảng 57% lượt chấm và giảm 0,0100 mAP@10 so với rerank đủ top-50. Độ trễ của phép so này được ước tính từ cache. [Log đối chứng](experiments/2026-11-25-p1-heldout-shard7.md#đối-chứng-gate-cùng-fusion) |
 | Web app (`app/server.py`) | Dùng `default_4b_pipeline.yaml` và cho phép fallback, nên head chạy bản giải tích chưa train. Nếu quay video demo bằng model thật, nên chuyển sang config P1 |
 
 ### 6.4. Trạng thái repo
 
-- **Toàn bộ công việc từ sau commit đầu tiên đều chưa commit**: 33 file sửa (khoảng 2.900 dòng thêm) và khoảng 15 file mới (config P0/P1, ADR 0003, 4 log thí nghiệm, `stages.py`, `sweep_fusion.py`, Kaggle). Mất máy là mất hết. Ngoài ra, file nộp phải sinh từ commit sạch (CR-06).
-- Chưa tải PinPoint. Chưa có `final_pinpoint_eval_lock.json`. Nhật ký nộp Codabench còn trống.
+- Dùng `git status --short` để kiểm tra trạng thái checkout và `git log -1` để ghi commit. Bản nộp phải sinh từ commit sạch (CR-06).
+- Kiểm tra các lần upload tại [nhật ký nộp Codabench](submissions/log.md). Mốc mở Private Test và các mục còn chờ xác nhận nằm trong [yêu cầu đồ án](requirements.md#10-liêm-chính-học-thuật--mốc-thời-gian).
 
 ---
 
 ## 7. Việc cần làm tiếp
 
-Xếp theo mức khẩn cấp:
+Theo dõi người phụ trách và đầu ra tại [kế hoạch ba tuần §4](three-week-execution-plan.md#4-phân-công-và-bàn-giao-song-song). Lịch khóa cấu hình, nộp, viết báo cáo và tái lập nằm ở [§5](three-week-execution-plan.md#5-timeline-và-mốc-ra-quyết-định).
 
-### Ngay trong tuần này
-
-1. **Commit code hiện tại** sau khi `compliance-auditor` review (theo `CLAUDE.md`). Đây là điều kiện để mọi submission hợp lệ.
-2. **Lấy gói phase Training – Public Test** từ Codabench bằng tài khoản nhóm trưởng đã được duyệt. Đối chiếu `queries.csv` và gallery với dữ liệu CIRR cục bộ, rồi kiểm ZIP theo README §3.
-3. **Hỏi TA các câu hỏi mở**, ưu tiên Q1 (quy cách Private Test), Q5 (model offline có tính vào 4B không), Q6 (dữ liệu phase) và Q9 (leaderboard lấy lần nộp nào).
-4. **Nộp kết quả public test** từ một commit sạch và một phương pháp được ghi trong báo cáo. Ghi lần nộp vào `docs/submissions/log.md`.
-5. **Tải PinPoint và chạy lệnh đăng ký ngay** (`python -m src.data.pinpoint_dataset data/pinpoint`). Phải tải 109.601 ảnh từ CDN Pinterest; cần kế hoạch dung lượng ổ đĩa (đừng để trên ổ C).
-
-### Trước giữa tháng 12
-
-6. **Lên kế hoạch tính toán cho PinPoint.** Ước lượng thô:
-   - index 109.601 ảnh ở khoảng 60–70 ảnh/s: khoảng 30 phút;
-   - rerank P1 ở khoảng 5,7 s/truy vấn: khoảng 12 giờ cho 7.635 truy vấn. Nếu tập test gồm cả 6 paraphrase mỗi truy vấn (khoảng 45.000 dòng) thì khoảng 70 giờ trên laptop. Trên PinPoint gate sẽ chọn đủ pool thường hơn (truy vấn 2 ảnh, phủ định), nên thời gian có thể còn cao hơn.
-
-   Cần xác nhận số dòng thật khi có dữ liệu, rồi chia shard trên Kaggle hoặc tối ưu reranker (prefix chung, giảm số token ảnh).
-7. **Thêm tập dev giống PinPoint**: CIRCO val (nhiều ảnh đúng, đo mAP) và FashionIQ val. Chỉ tune trên CIRR là rủi ro, vì CIRR có một ảnh đúng duy nhất. Đặc biệt cần quét lại `min_rerank_k` ∈ {15, 25, 50} trên CIRCO.
-8. **Quyết định số phận DAG head**: train (`scripts/train_dag_head.py`) và chỉ bật nếu thắng baseline trên **cả** CIRR val và CIRCO. Nếu không thắng, báo cáo nó như một ablation âm, đừng giấu.
-9. **Đối chiếu hướng dẫn chạy** ở §6.3 khi chọn cấu hình, nhất là checkpoint trong README Step C và chú thích độ trễ trong config.
-
-### Trước 23/12 và sau đó
-
-10. Chốt cấu hình cuối, nộp, ghi log từng lần.
-11. Chạy các đối chứng được ưu tiên trong [kế hoạch ba tuần §3](three-week-execution-plan.md#3-thí-nghiệm-và-điều-kiện-kết-luận). Xem thêm các ý tưởng trong [masterplan §5](team-masterplan.md#5-chiến-lược-chinh-phục-điểm-tối-đa-100--20-bonus) và [research §5](research/2026-11-25-sota-review.md).
-12. Viết báo cáo theo checklist [report/README.md](report/README.md). Còn nhiều mục TODO: người chạy trong các log thí nghiệm, license ảnh CIRR/NLVR2, cột "Ai dùng" trong bảng công cụ AI.
-13. Video demo cho bonus.
+- **Training – Public Test.** Dùng gói từ tài khoản nhóm trưởng đã được duyệt. Theo Q6, đối chiếu trên CIRR `val` và giữ ID phase `cirr:val:q:<pairid>` và `cirr:img:<image_id>` theo `queries.csv` và `images.csv`. Sinh bản nộp từ commit sạch, kiểm ZIP và ghi lại lần nộp. [Preflight](../README.md#local-export-preflight) · [Nhật ký nộp](submissions/log.md)
+- **Câu hỏi cho TA.** Ưu tiên quy cách Private Test (Q1), ngân sách model offline (Q5), điều kiện dùng nhãn do LLM đề xuất (Q7) và cách chọn kết quả leaderboard (Q9). [Bảng câu hỏi](requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
+- **Chuẩn bị PinPoint.** Dự trù ổ đĩa cho 109.601 ảnh và đăng ký tập chỉ đánh giá bằng `python -m src.data.pinpoint_dataset data/pinpoint` ngay sau khi tải. Ước tính lập index khoảng 30 phút ở 60–70 ảnh/s. Với P1 ở mức 5,7 s/truy vấn, rerank 7.635 query mất khoảng 12 giờ, còn khoảng 45.000 dòng paraphrase mất khoảng 70 giờ trên laptop. Xác nhận số dòng thực tế để tính số shard và ngân sách rerank.
+- **Đối chứng bổ sung.** Xem §6.3 khi chọn config và checkpoint. Có thể dùng CIRCO val và FashionIQ val để đối chiếu với CIRR. Quét lại `min_rerank_k` ∈ {15, 25, 50} trên CIRCO. Chỉ bật DAG head nếu vượt baseline trên cả CIRR val và CIRCO. Ghi kết quả của cả hai tập. [Kế hoạch đối chứng](three-week-execution-plan.md#3-thí-nghiệm-và-điều-kiện-kết-luận) · [Các hướng nghiên cứu](research/2026-11-25-sota-review.md)
+- **Báo cáo và demo.** Hoàn tất khai báo license ảnh CIRR/NLVR2, người chạy thí nghiệm và người sử dụng công cụ AI. Chuẩn bị video nếu chọn nộp demo bonus. [Checklist báo cáo](report/README.md)
 
 ---
 

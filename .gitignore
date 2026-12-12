@@ -14,7 +14,7 @@ artifacts/
 *.pt
 *.safetensors
 outputs/*
-!outputs/demo_verification/
+kaggle/cir_labels.ipynb
 
 # Secrets and personal agent config
 .env

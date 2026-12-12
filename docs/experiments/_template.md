@@ -6,7 +6,9 @@
 - **Config:** `configs/....yaml` + các giá trị ghi đè
 - **Dữ liệu / split:** vd CIRR val
 - **Phần cứng:** GPU/CPU, RAM/VRAM, batch size, dtype
-- **Chế độ model:** `valid_for_submission: true` | `false` (fallback, không dùng cho báo cáo)
+- **Chế độ model:** Ghi `fallback_mode` và thành phần fallback nếu có.
+- **Trạng thái xuất:** Ghi `valid_for_submission` và lý do nếu là `false`, ví dụ xuất tập con hoặc chạy fallback.
+- **Phạm vi báo cáo:** Ghi split, số truy vấn và giới hạn diễn giải. Nêu rõ số liệu thực đo hay ước tính từ replay.
 
 ## Lệnh đã chạy
 

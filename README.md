@@ -176,9 +176,9 @@ python scripts/build_index.py `
   --output-dir artifacts/cirr_test1_index
 ```
 
-### Step C — Run Autonomous Inference & Export Codabench ZIP + Diagnostics
+### Step C — Run Autonomous Inference & Export a Local ZIP + Diagnostics
 
-The example uses the local CIRR `test1` split. For a public-test submission, get `cirr-public-data.zip` from [Codabench](https://www.codabench.org/competitions/18798/) with the approved captain account. Use the split and gallery that match the phase data. Add `--submission-queries <path-to-phase-queries.csv>` to the command to check the exact input IDs before inference. For a two-phase run, pass that option to `--phase fuse`.
+This example runs inference on the local CIRR `test1` split. Training – Public Test uses the CIRR `val` queries and gallery with phase IDs `cirr:val:q:<pairid>` and `cirr:img:<image_id>`. Use the official `queries.csv` and `images.csv` from the captain's Codabench download. The local CIRR loader uses raw IDs. A public-test run needs an automatic mapping for the query and gallery IDs, and `--submission-queries` checks exact query IDs without applying that mapping. Pass the flag to `--phase fuse` for a two-phase export. [Phase data and ID conventions](docs/requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
 
 ```powershell
 python scripts/run_retrieval.py `
@@ -257,11 +257,11 @@ For the multi-reference experiment, use `configs/bge_qwen_rrf_full_top50.yaml` w
 
 ### Local export preflight
 
-Use the phase's original `queries.csv` and an index built from its gallery to check a full public-test export. The checker compares the original `input_id` strings and verifies candidate IDs against the gallery. The private-test packaging will need to be checked against that phase's instructions when it opens.
+Point this example at a ZIP exported with phase IDs and at the gallery index verified against the phase's `images.csv`. Use the original `queries.csv` from the same phase. The checker compares the original `input_id` strings and verifies candidate IDs against the gallery. The private-test packaging will need to be checked against that phase's instructions when it opens.
 
 ```powershell
-python scripts/check_retrieval_export.py --zip outputs/cirr_test1_submission/codabench_submission.zip `
-  --queries-csv artifacts/codabench_public/queries.csv --index-dir artifacts/cirr_test1_index
+python scripts/check_retrieval_export.py --zip outputs/cirr_public_submission/codabench_submission.zip `
+  --queries-csv artifacts/codabench_public/queries.csv --index-dir artifacts/codabench_public_index
 ```
 
 ## 4. Launch Bonus (+20%) MVP Web App: ComposeSearch Studio

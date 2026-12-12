@@ -46,13 +46,9 @@ Chẩn đoán (CIRR chỉ có một ảnh đúng; hard negative là các ảnh c
 ## Bước tiếp theo
 
 - Đo reranker (`configs/p0_native_rerank.yaml`). Rerank cả val ở 50 ứng viên mất khoảng 16 giờ trên RTX 4050 (khoảng 0,28 s/ứng viên, ADR 0003), nên cần chạy trên một phần truy vấn hoặc trên Kaggle.
-- Đã sinh file nộp test1 tầng 1 cùng config, chế độ nghiêm ngặt:
-  - đầu ra ở `outputs/p0_cirr_test1_stage1`;
-  - index riêng `artifacts/cirr_test1_index` (2.315 ảnh);
-  - 4.148 truy vấn, `valid_for_submission: true`;
-  - độ trễ trung bình 137,702 ms, P95 213,357 ms;
-  - sha256 của zip: `bfc432d1…8811`.
-- **Chưa upload.** Trước khi upload cần làm ba việc:
-  1. commit code và config, rồi sinh lại zip từ commit sạch (khi đó diagnostics mới có `run_config`);
-  2. đối chiếu định dạng với trang Codabench (requirements §11 Q1). Exporter hiện ghi `{pairid: [id, …]}`;
-  3. ghi vào `docs/submissions/log.md`.
+
+## Baseline CIRR test1 cùng ngày
+
+Cùng cấu hình tầng 1 chạy ở chế độ nghiêm ngặt trên 4.148 truy vấn, với index `artifacts/cirr_test1_index` gồm 2.315 ảnh. Độ trễ trung bình là 137,702 ms và P95 là 213,357 ms. Thứ hạng vẫn ở `outputs/p0_cirr_test1_stage1/results.jsonl`.
+
+ZIP JSON cũ có SHA-256 `bfc432d1…8811`, diagnostics lúc chạy ghi `valid_for_submission: true`. Bản đó chưa upload và ZIP đã được dọn khỏi workspace. Theo Q1 và Q6 cập nhật sau thí nghiệm, phase Training – Public Test dùng CIRR `val`, ID của phase và ZIP có `submission.csv`. [Định dạng và đối chiếu dữ liệu phase](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)

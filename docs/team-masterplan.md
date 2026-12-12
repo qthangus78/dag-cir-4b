@@ -83,7 +83,7 @@ flowchart LR
 
 1. **Attention đa ảnh theo câu truy vấn.** DAG head dùng vector văn bản để tính trọng số cho từng ảnh tham chiếu. Mức cải thiện cần được đo bằng đối chứng bật và tắt head.
 2. **Orthogonal Repulsion và Hard-Negative Margin Loss.** Head điều chỉnh thành phần ảnh gốc vuông góc với hướng sửa đổi. Thiết kế huấn luyện dùng ảnh gây nhiễu trong `img_set.members` của CIRR.
-3. **Gate chọn độ sâu rerank.** Gate có thể dùng chênh lệch điểm top-1 và top-5, entropy và cờ phủ định hoặc đa ảnh. P1 tắt tiêu chí entropy. Trong đối chứng giữ nguyên fusion trên shard CIRR val `7/14` gồm 299 truy vấn, P1 chấm trung bình **21,56 thay cho 50 ứng viên** (giảm khoảng **57% lượt chấm**) và `mAP@10` giảm từ **0,6559 xuống 0,6459**. Độ trễ của phép so được ước tính từ cache. [Log đối chứng gate](experiments/2026-12-03-gate-full-top50-control.md#kết-quả)
+3. **Gate chọn độ sâu rerank.** Gate có thể dùng chênh lệch điểm top-1 và top-5, entropy và cờ phủ định hoặc đa ảnh. P1 tắt tiêu chí entropy. Trong đối chứng giữ nguyên fusion trên shard CIRR val `7/14` gồm 299 truy vấn, P1 chấm trung bình **21,56 thay cho 50 ứng viên** (giảm khoảng **57% lượt chấm**) và `mAP@10` giảm từ **0,6559 xuống 0,6459**. Độ trễ của phép so được ước tính từ cache. [Log đối chứng gate](experiments/2026-11-25-p1-heldout-shard7.md#đối-chứng-gate-cùng-fusion)
 4. **Trộn điểm và phạt ảnh gần trùng tham chiếu.** Fusion kết hợp tuyến tính điểm tầng 1 đã hiệu chỉnh với xác suất `P(yes)` của reranker, sau đó áp mức phạt theo cấu hình.
 
 ### Bảng ngân sách tham số

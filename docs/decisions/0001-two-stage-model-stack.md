@@ -3,6 +3,7 @@
 - **Trạng thái:** Đã chấp nhận
 - **Ngày:** 2026-11-18
 - **Yêu cầu liên quan:** CR-01, CR-02, CR-03
+- **Cập nhật số đo:** [ADR 0003](0003-model-integration-and-training-fixes.md#quyết-định) ghi `exact_pytorch` là **2.565.578.497** tham số cho cấu hình có DAG head.
 
 ## Bối cảnh
 

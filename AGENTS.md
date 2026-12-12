@@ -42,7 +42,7 @@ Lệnh train, index, retrieval đầy đủ tham số: `README.md` §3.
 - `scripts/` CLI. `configs/` YAML (`default_4b_pipeline.yaml` là config chính)
 - `app/` web demo FastAPI. `tests/` bộ unittest
 - `docs/` tri thức dự án. Bản đồ ở `docs/README.md`
-- Sinh ra khi chạy, không commit: `data/CIRR/`, `data/pinpoint/`, `checkpoints/`, `artifacts/`, `outputs/` (trừ `outputs/demo_verification/`), `.cs419/`
+- Sinh ra khi chạy, không commit: `data/CIRR/`, `data/pinpoint/`, `checkpoints/`, `artifacts/`, `outputs/`, `kaggle/cir_labels.ipynb`, `.cs419/`
 
 ## Quy ước
 
