@@ -319,7 +319,7 @@ def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dic
 def score_one(pipeline: AutonomousCIRPipeline, record: Stage1Record, config: dict[str, Any],
               stage1_sha: str) -> dict[str, Any]:
     start = time.perf_counter()
-    probabilities, count, route = pipeline.rerank_record(record)
+    probabilities, count, route, detail = pipeline.rerank_record_detail(record)
     if probabilities.keys() != set(record.candidate_ids[:TOP_K]):
         raise ValueError(f"Stage 2 must score all Stage 1 candidates for {record.query_id}.")
     fused = fuse_record(record, probabilities, config["fusion"], TOP_K)
@@ -333,6 +333,9 @@ def score_one(pipeline: AutonomousCIRPipeline, record: Stage1Record, config: dic
         "p_yes": {cid: round(float(p), 6) for cid, p in probabilities.items()},
         "candidates": [asdict(candidate) for candidate in fused], "route": route,
         "rerank_fusion_ms": round(latency_ms, 3), "fallback": False,
+        # Raw holistic and per-condition scores: lets scripts/score_pinpoint.py replay the
+        # other aggregations after the deadline without another GPU run.
+        "verifier_detail": detail,
     }
 
 

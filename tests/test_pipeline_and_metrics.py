@@ -694,7 +694,8 @@ class TestTwoPhaseExecution(unittest.TestCase):
         import scripts.run_retrieval as rr
 
         self.lock_path = self.tmp / "final_pinpoint_eval_lock.json"
-        for target, value in (("_final_eval_lock_path", self.lock_path), ("_git_state", {"git_commit": None, "git_dirty": False})):
+        for target, value in (("_final_eval_lock_path", self.lock_path), ("_git_state", {"git_commit": None, "git_dirty": False}),
+                              ("_locks_in_git_history", [])):
             patcher = mock.patch.object(rr, target, return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -888,6 +889,13 @@ class TestTwoPhaseExecution(unittest.TestCase):
         self.assertEqual(json.loads(self.lock_path.read_text(encoding="utf-8"))["method_fingerprint"], info["method_fingerprint"])
         # Editing the ranking code is another method, like editing the config.
         with mock.patch.object(rr, "_ranking_code_sha", return_value="edited"):
+            with self.assertRaisesRegex(SystemExit, "already scored"):
+                check(self.cfg)
+        # A lock committed on any ref counts even when this checkout has no lock file
+        # (e.g. an older commit checked out to score a second method).
+        self.lock_path.unlink()
+        committed = [{"method_fingerprint": "other", "config_path": "x.yaml", "claimed_on": "2026-12-16"}]
+        with mock.patch.object(rr, "_locks_in_git_history", return_value=committed):
             with self.assertRaisesRegex(SystemExit, "already scored"):
                 check(self.cfg)
         # After the deadline every method may be scored for the report (EV-03).

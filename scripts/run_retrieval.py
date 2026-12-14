@@ -224,6 +224,37 @@ def _final_eval_lock_path() -> Path:
     return ROOT / "docs" / "submissions" / "final_pinpoint_eval_lock.json"
 
 
+def _locks_in_git_history() -> list[dict[str, Any]]:
+    """Every version of the lock ever committed on any ref (branches, tags, remotes).
+
+    Checking out an older commit that predates the lock must not reopen PinPoint
+    scoring for a second method (DR-02): the claim is read from git history too.
+    """
+    import subprocess
+
+    rel = _final_eval_lock_path().relative_to(ROOT).as_posix()
+
+    def _git(*cmd: str) -> str | None:
+        try:
+            return subprocess.run(["git", *cmd], cwd=ROOT, capture_output=True, text=True,
+                                  timeout=30, check=True).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    commits = _git("log", "--all", "--format=%H", "--", rel)
+    if commits is None:  # fail closed: an unreadable history must not reopen PinPoint scoring
+        raise SystemExit("Could not read the PinPoint lock history from git (DR-02). Fix git, then retry.")
+    locks = []
+    for commit in commits.split():
+        blob = _git("show", f"{commit}:{rel}")  # fails on the commit that deleted the file
+        if blob:
+            try:
+                locks.append(json.loads(blob))
+            except json.JSONDecodeError:
+                continue
+    return locks
+
+
 def _check_final_pinpoint_eval(
     cfg: dict[str, Any],
     top_k: int,
@@ -259,12 +290,13 @@ def _check_final_pinpoint_eval(
             "--final-pinpoint-eval needs a git checkout with a clean tree before the deadline: "
             "uncommitted code is not a reproducible method (CR-06). Commit first."
         )
-    if lock is not None and lock["method_fingerprint"] != fingerprint:
-        raise SystemExit(
-            f"PinPoint labels were already scored for method {lock['method_fingerprint']} "
-            f"({lock['config_path']}, {lock['claimed_on']}). Scoring another method before "
-            f"{SUBMISSION_DEADLINE} would tune on PinPoint (DR-02). Tune on CIRR val instead."
-        )
+    for claimed in ([lock] if lock is not None else []) + _locks_in_git_history():
+        if claimed.get("method_fingerprint") != fingerprint:
+            raise SystemExit(
+                f"PinPoint labels were already scored for method {claimed.get('method_fingerprint')} "
+                f"({claimed.get('config_path')}, {claimed.get('claimed_on')}). Scoring another method before "
+                f"{SUBMISSION_DEADLINE} would tune on PinPoint (DR-02). Tune on CIRR val instead."
+            )
     return info
 
 

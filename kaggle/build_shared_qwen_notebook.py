@@ -352,7 +352,7 @@ def source_bundle(extra_paths: tuple[Path, ...] = ()) -> tuple[str, str]:
     paths.extend(extra_paths)
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
-        for path in sorted(paths):
+        for path in sorted(set(paths)):  # a config passed again as an extra path is stored once
             entry = zipfile.ZipInfo(path.relative_to(ROOT).as_posix())
             entry.compress_type = zipfile.ZIP_DEFLATED
             data = path.read_bytes().replace(b"\r\n", b"\n")

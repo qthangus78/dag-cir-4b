@@ -28,6 +28,7 @@ GALLERY_SLUG = "cs419-pinpoint-gallery"
 RUN_SLUG = "cs419-pinpoint-shared-qwen"
 OUTPUT = ROOT / "outputs/kaggle_pinpoint"
 RUN_TIMEOUT_SECONDS = 32_400
+DEFAULT_CONFIG = "configs/shared_qwen_huy_phuc.yaml"
 STAGE2_BUDGET_SECONDS = 25_200  # stop Stage 2 after 7 h so Kaggle can still save the output
 
 GALLERY_RUN = '''import runpy
@@ -47,17 +48,25 @@ PINPOINT = Path("/kaggle/temp/pinpoint")
 mirror = gallery["extract_gallery"](mirrors[0], PINPOINT)
 print(f"PinPoint {mirror['commit'][:12]}: {mirror['downloaded']:,} images extracted", flush=True)
 
-cfg = yaml.safe_load((CODE / "configs/shared_qwen_huy_phuc.yaml").read_text(encoding="utf-8"))
+cfg = yaml.safe_load((CODE / CONFIG).read_text(encoding="utf-8"))
 cfg["retriever"]["image_loader_workers"] = IMAGE_LOADER_WORKERS
 cfg["reranker"].update(batch_size=RERANK_BATCH_SIZE, prefetch_batches=True)
 runtime = runpy.run_path(str(CODE / "kaggle/pinpoint_shared_qwen.py"))
 run = runtime["run_pinpoint"](PINPOINT, Path("/kaggle/working/pinpoint_shared_qwen"), cfg, {
     "source_sha256": SOURCE_SHA, "git_commit": GIT_COMMIT, "git_dirty": GIT_DIRTY,
     "checkpoint_manifest_sha256": hashlib.sha256(inputs[0].read_bytes()).hexdigest(),
-    "gallery_manifest": mirror["commit"], "kaggle_resume_from": RESUME_FROM,
+    "gallery_manifest": mirror["commit"], "kaggle_resume_from": RESUME_FROM, "config_path": CONFIG,
 }, code_root=CODE, query_batch_size=QUERY_BATCH_SIZE, query_limit=QUERY_LIMIT,
    resume_root=INPUT if RESUME_FROM else None, stage2_budget_seconds=STAGE2_BUDGET_SECONDS)
 '''
+
+
+def run_bundle_paths(config: str = DEFAULT_CONFIG) -> tuple[Path, ...]:
+    """Files embedded in the RTX notebook besides src/: runtime, gallery helper, this
+    builder (its RUN cell picks the config) and the YAML. scripts/score_pinpoint.py
+    rebuilds the same bundle to check that a run came from this checkout."""
+    return (ROOT / "kaggle/pinpoint_shared_qwen.py", ROOT / "kaggle/pinpoint_gallery.py",
+            Path(__file__).resolve(), ROOT / config)
 
 
 def write_notebook(directory: Path, owner: str, slug: str, title: str,
@@ -96,11 +105,11 @@ def write_gallery(directory: Path, owner: str, workers: int) -> Path:
 
 
 def write_run(directory: Path, owner: str, slug: str, *, query_limit: int | None, resume_from: str | None,
-              rerank_batch_size: int, query_batch_size: int) -> Path:
-    extra = (ROOT / "kaggle/pinpoint_shared_qwen.py", ROOT / "kaggle/pinpoint_gallery.py")
+              rerank_batch_size: int, query_batch_size: int, config: str = DEFAULT_CONFIG) -> Path:
+    extra = run_bundle_paths(config)
     payload, fingerprint = source_bundle(extra)
     sources = [f"{owner}/{INPUT_SLUG}", f"{owner}/{GALLERY_SLUG}"] + ([resume_from] if resume_from else [])
-    settings = (f"MODELS = {MODELS!r}\nPACKAGES = {PACKAGES!r}\n"
+    settings = (f"MODELS = {MODELS!r}\nPACKAGES = {PACKAGES!r}\nCONFIG = {config!r}\n"
                 f"QUERY_BATCH_SIZE = {query_batch_size}\nRERANK_BATCH_SIZE = {rerank_batch_size}\n"
                 f"IMAGE_LOADER_WORKERS = 4\nQUERY_LIMIT = {query_limit!r}\n"
                 f"RESUME_FROM = {resume_from!r}\nSTAGE2_BUDGET_SECONDS = {STAGE2_BUDGET_SECONDS}\n")
@@ -123,6 +132,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--slug", default=RUN_SLUG, help="Slug of the RTX run notebook.")
     parser.add_argument("--query-limit", type=int, help="Smoke test: only the first N queries (full gallery).")
     parser.add_argument("--resume-from", help="owner/slug of an earlier run notebook whose output to reuse.")
+    parser.add_argument("--config", default=DEFAULT_CONFIG, help="Pipeline YAML, relative to the repo root.")
     parser.add_argument("--rerank-batch-size", type=int, default=25)
     parser.add_argument("--query-batch-size", type=int, default=32)
     parser.add_argument("--gallery-workers", type=int, default=32)
@@ -131,6 +141,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--query-limit must be positive")
     if args.resume_from and "/" not in args.resume_from:
         parser.error("--resume-from needs owner/slug")
+    if not (ROOT / args.config).is_file():
+        parser.error(f"--config {args.config} does not exist")
     if args.resume_from == f"{args.owner}/{args.slug}":
         parser.error("--resume-from must name another notebook than --slug")
     folders = [
@@ -138,7 +150,7 @@ def main(argv: list[str] | None = None) -> None:
         write_gallery(args.output / "gallery", args.owner, args.gallery_workers),
         write_run(args.output / args.slug, args.owner, args.slug, query_limit=args.query_limit,
                   resume_from=args.resume_from, rerank_batch_size=args.rerank_batch_size,
-                  query_batch_size=args.query_batch_size),
+                  query_batch_size=args.query_batch_size, config=args.config),
     ]
     for folder in folders:
         print(folder)
