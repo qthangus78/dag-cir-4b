@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bàn giao session Codex"
+  short_description: "Lưu trạng thái project và tạo prompt cho session mới"
+  default_prompt: "Dùng $handoff-session để lưu trạng thái project hiện tại và tạo prompt cho Codex tiếp tục trong session mới."

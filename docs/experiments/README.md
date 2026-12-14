@@ -9,6 +9,7 @@ Các ablation dự kiến: `team-masterplan.md` §5.
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
+| 2026-12-11 | [Public BGE100+Qwen RTX, ZIP preflight](2026-12-11-public-bge100-rtx6000-submission-review.md) | Public CSV4181query/2297ảnh, local CIRR labels sau inference | 0,65708 | 0,89357 | Overall local0,69560; ZIP PASS/clean629404b; batch256/28,085cặp/s;1OOMprobe1024/0OOMinference; chưa có điểm Codabench. |
 | 2026-12-11 | [BGE50/100 + Qwen HF fullval RTX](2026-12-11-bge-depth-fullval-kaggle-review.md) | CIRR val4181query/2297ảnh | 0,65125 /0,65721 | 0,88615 /0,89357 | Overall+0,006503 nhưng CI chứa0;418.100cặp,27,779cặp/s,0OOM; kiểm nhanh receipt/source/per-query, chưa tái chấm qrels độc lập. |
 | 2026-12-11 | [Candidate pools RTX6000, shared HF](2026-12-11-candidate-pools-rtx6000-review.md) | CIRR val128query/2297ảnh | 0,61671 /0,61785 | 0,84375 /0,84375 | BGE50/BGE100 α0,68; ensemble tăng pool recall nhưng giảm Overall; 16replay verified, CI chứa0. |
 | 2026-12-11 | [Native residual DAG T4x2,3seed](2026-12-11-native-residual-t4x2-review.md) | CIRR train5432 / full val4181 | 0,55758 /0,56101 | 0,83050 /0,83369 | λ0/λ1 mean3seed; native0,55498, λ1 Overall+0,006296 nhưng CI chứa0; 6checkpoint verified, không promote. |

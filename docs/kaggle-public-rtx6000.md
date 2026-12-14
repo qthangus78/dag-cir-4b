@@ -1,5 +1,9 @@
 # BGE100 + Qwen public để nộp — RTX PRO6000 Internet OFF
 
+**Đã có kết quả chạy thật:** [review public ngày11/12](experiments/2026-12-11-public-bge100-rtx6000-submission-review.md).
+ZIP đã qua preflight cục bộ4181query/50ID, source sạch629404b; Overall local0,69560,
+chưa là điểm Codabench. Calibration chọn256, inference0OOM; không cần chạy lại cùng job.
+
 Notebook/source generator: `kaggle/shared/build_public_rtx6000_notebook.py`.
 Config: `configs/kaggle/public_bge100_rtx6000.yaml`, phương pháp theo ADR0024.
 Chỉ inference pretrained, full4181query/2297ảnh public, output50; không train/PinPoint.

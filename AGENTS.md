@@ -82,6 +82,7 @@ Lệnh train, index, retrieval đầy đủ tham số: `README.md` §3.
 | `src/submission/`, `scripts/run_retrieval.py`, `scripts/check_retrieval_export.py` | [Inference và submission](.agents/rules/submission.md) |
 
 - Sau mỗi lần chạy thí nghiệm, dùng [`$log-experiment`](.agents/skills/log-experiment/SKILL.md) để lưu kết quả. Khi được yêu cầu chuẩn bị nộp hoặc ghi nhận lần nộp Codabench, dùng [`$prepare-submission`](.agents/skills/prepare-submission/SKILL.md).
+- Khi người dùng muốn đổi session hoặc cần prompt tiếp tục, dùng [`$handoff-session`](.agents/skills/handoff-session/SKILL.md) để lưu trạng thái có dẫn chứng vào `docs/handoffs/`, cập nhật con trỏ `LATEST.md` và trả prompt để sao chép sang Codex mới.
 - Giao cho subagent `compliance-auditor` rà luật trước khi bàn giao thay đổi trong `src/models/`, `src/training/`, `src/data/`, `src/pipeline/`, `src/submission/`, `configs/` hoặc `scripts/`. Nếu phiên hiện tại thiếu công cụ subagent, áp dụng [cùng checklist](.agents/agents/compliance-auditor.md) trực tiếp.
 
 ## Lưu ý dễ sai
