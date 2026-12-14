@@ -184,7 +184,8 @@ def _submission_query_ids(queries_csv: Path | None, query_ids: list[str]) -> lis
 # Code that decides the exported ranking; part of the method fingerprint, so editing
 # the fusion/gate/normalizer code is a different method, exactly like a config change.
 RANKING_CODE = ("src/pipeline", "src/models", "src/indexing", "src/data/query_normalizer.py",
-                "src/data/handoff.py", "scripts/run_retrieval.py")
+                "src/data/handoff.py", "src/data/pinpoint_dataset.py", "scripts/run_retrieval.py",
+                "kaggle/pinpoint_shared_qwen.py")
 
 
 def _ranking_code_sha() -> str:
