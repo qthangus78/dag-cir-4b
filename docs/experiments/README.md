@@ -9,6 +9,7 @@ Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lượ
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
+| 2026-12-14 | [Huy · Skills V2, Fusion V2 và LoRA](2026-12-14-huy-retrieval.md) | CIRR val, 4.181 query | 64,73% | 89,98% | Fusion V2 + LoRA epoch 2 đạt R@50 98,09% trước verifier. |
 | 2026-12-12 | [Checklist Qwen 32B rà ứng viên CIRR val](2026-12-12-cirr-val-checklist-retry-450.md) | CIRR val, 450 query | — | — | Đã gửi sáu notebook, mỗi notebook 75 query. |
 | 2026-12-12 | [Lọc ứng viên với S1 và Qwen 8B trên CIRR val](2026-12-12-cirr-val-s1-rerank8b-450.md) | CIRR val, 450 query | 70,01% | 90,22% | Điểm rerank 8B. Shortlist 6+2 đạt Recall@8 88,89%. Có 3.194 ứng viên bổ sung để rà. |
 | 2026-12-12 | [Benchmark CIRR với Qwen dùng chung](2026-12-12-cirr-shared-qwen-full-benchmark.md) | CIRR train và val, 4.181 query val | 64,79% | 89,40% | Kết quả sau trộn điểm. Đã tái tính từ ranking và đối chiếu index của Huy. |

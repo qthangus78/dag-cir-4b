@@ -230,6 +230,8 @@ python scripts/run_retrieval.py --phase fuse   @common   # model-free: gate + fu
 
 ### Shared Qwen retrieval and verifier
 
+For Huy's separate CIRR val retrieval experiments, see [Skills V2, Fusion V2 and Fusion with LoRA](kaggle/huy_retrieval/README.md). Each variant includes a run guide and measured results before verification. The experiments leave the shared pipeline below unchanged.
+
 `configs/shared_qwen_huy_phuc.yaml` combines Huy's native Qwen retrieval and Phuc's per-condition verifier. The pinned checkpoints share one vision encoder and one token embedding. The audit partitions the live modules into four disjoint components totaling 3,536,942,080 parameters. An automatic rule splitter uses explicit image roles, with holistic scoring when the text is ambiguous or has a single reference. [Architecture and budget](docs/decisions/0008-shared-qwen-retrieval-verifier.md)
 
 Run both stages together with `--phase all`. Reuse the verified val index at `artifacts/cirr_val_shared_qwen_index` when it is available and its image paths match the local CIRR gallery. Run the build command to create the index on a fresh checkout.
