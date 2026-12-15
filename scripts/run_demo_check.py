@@ -152,7 +152,7 @@ def main() -> None:
     generate_demo_dataset(demo_dir)
     ds = PinPointEvalDataset(demo_dir, for_training=False)
 
-    pipeline = AutonomousCIRPipeline(ROOT / "configs" / "default_4b_pipeline.yaml")
+    pipeline = AutonomousCIRPipeline()
     print("=== [1/4] Parameter Budget & Open-License Audit (<= 4B Limit) ===")
     print(pipeline.auditor.to_markdown_table())
 

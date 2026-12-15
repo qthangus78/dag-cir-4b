@@ -1132,6 +1132,33 @@ class TestKaggleRunner(unittest.TestCase):
         _check_precision(fp16, t4)
         _check_precision(bf16, [{"name": "A100", "capability": [8, 0]}])
 
+    def test_bge_launcher_handles_sibling_images_on_kaggle(self) -> None:
+        from unittest.mock import patch
+        from scripts.kaggle_package import LAUNCH
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            code = root / "code" / "scripts"
+            code.mkdir(parents=True)
+            (code / "run_retrieval.py").touch()
+            for folder in ("cirr/captions", "cirr/image_splits", "dev", "test1"):
+                (root / "CIRR" / folder).mkdir(parents=True)
+            for split, images in (("val", "dev"), ("test1", "test1")):
+                job = dict(name="smoke", split=split, config="config.yaml", dataset_type="cirr",
+                           top_k=50, shard="0/1", score_full_pool=False)
+                paths = {"/kaggle/input": root, "/kaggle/working": root / "work"}
+                namespace = {"job": job}
+                # Check the Linux launcher without requiring symlink privileges on Windows.
+                with patch("pathlib.Path", side_effect=lambda path: paths.get(path, Path(path))), \
+                     patch.object(Path, "symlink_to", autospec=True) as link, patch("subprocess.run") as run:
+                    exec(LAUNCH, namespace)
+                    overlay = namespace["overlay"]
+                    self.addCleanup(overlay.cleanup)
+                    command = run.call_args.args[0]
+                    self.assertEqual(command[command.index("--data-dir") + 1], overlay.name)
+                    self.assertEqual([call.args[1] for call in link.call_args_list],
+                                     [root / "CIRR" / name for name in ("cirr/captions", "cirr/image_splits", images)])
+
     def test_package_bundles_code_without_data(self) -> None:
         from scripts.kaggle_package import main as package
 
@@ -1144,9 +1171,12 @@ class TestKaggleRunner(unittest.TestCase):
             self.assertTrue((out / "code" / "configs" / "p1_rerank_gate_margin_fp16.yaml").is_file())
             self.assertFalse(any(p.name == "__pycache__" for p in (out / "code").rglob("*")))
             meta = json.loads((out / "kernel" / "kernel-metadata.json").read_text(encoding="utf-8"))
+            launcher = out / "kernel" / meta["code_file"]
+            compile(launcher.read_text(encoding="utf-8"), launcher.name, "exec")
             self.assertTrue(meta["is_private"])
             self.assertIn("someone/cs419-cir-code", meta["dataset_sources"])
             job = json.loads((out / "kernel" / "job.json").read_text(encoding="utf-8"))
+            self.assertTrue((out / "code" / job["config"]).is_file())
             self.assertEqual((job["shard"], job["score_full_pool"]), ("0/14", True))
         # The output folder is wiped first: never outputs/ itself or anything outside it.
         for bad in ("outputs", "docs"):

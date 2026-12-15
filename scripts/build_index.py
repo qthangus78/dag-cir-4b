@@ -16,12 +16,12 @@ if str(ROOT) not in sys.path:
 from src.data.cirr_dataset import CIRRDataset
 from src.data.pinpoint_dataset import PinPointEvalDataset
 from src.models.shared_qwen import shared_qwen_enabled
-from src.pipeline.cir_pipeline import AutonomousCIRPipeline
+from src.pipeline.cir_pipeline import DEFAULT_CONFIG_PATH, AutonomousCIRPipeline
 
 
-def main() -> None:
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build offline CIR vector index.")
-    parser.add_argument("--config", default="configs/default_4b_pipeline.yaml")
+    parser.add_argument("--config", default=str(DEFAULT_CONFIG_PATH), help="Pipeline YAML (default: %(default)s).")
     parser.add_argument("--dataset-type", choices=["cirr", "pinpoint"], default="cirr")
     parser.add_argument("--data-dir", required=True, help="Dataset root directory.")
     parser.add_argument("--split", default="val", choices=["train", "val", "test1"])
@@ -32,8 +32,11 @@ def main() -> None:
         help="Debug only: allow local stand-in models when weights are missing. "
         "Output is marked NOT valid for submission.",
     )
-    args = parser.parse_args()
+    return parser.parse_args(argv)
 
+
+def main() -> None:
+    args = _parse_args()
     if args.dataset_type == "cirr":
         ds = CIRRDataset(args.data_dir, split=args.split, for_training=False)
     else:

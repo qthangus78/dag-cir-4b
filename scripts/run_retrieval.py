@@ -61,6 +61,7 @@ from src.evaluation.profiler import SystemProfiler
 from src.models.param_auditor import PipelineComplianceAuditor
 from src.models.shared_qwen import shared_qwen_enabled
 from src.pipeline.cir_pipeline import (
+    DEFAULT_CONFIG_PATH,
     AutonomousCIRPipeline,
     FallbackModelError,
     build_reranker,
@@ -87,7 +88,7 @@ SUBMISSION_DEADLINE = date(2026, 12, 23)
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run autonomous CIR retrieval & export.")
-    parser.add_argument("--config", default="configs/default_4b_pipeline.yaml")
+    parser.add_argument("--config", default=str(DEFAULT_CONFIG_PATH), help="Pipeline YAML (default: %(default)s).")
     parser.add_argument("--phase", choices=["all", "stage1", "rerank", "fuse"], default="all")
     parser.add_argument("--dataset-type", choices=["cirr", "pinpoint"], default="cirr")
     parser.add_argument("--data-dir", default=None, help="Dataset root (all/stage1/fuse).")

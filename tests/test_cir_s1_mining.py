@@ -2,19 +2,40 @@
 """Regression checks for the frozen CIRR mining shortlist."""
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kaggle"))
+import build_cir_s1_mining_notebooks as builder
 from cir_s1_mining import RERANKER_MODEL, RERANKER_REVISION, audit_model, score_pool
-from watch_cir_s1_mining import verify_zip
+from check_cir_s1_mining import verify_zip
 
 
 class S1ShortlistTest(unittest.TestCase):
+    def test_archive_normalizes_windows_lines_and_checks_provenance(self) -> None:
+        content = b'{"source":"cirr","split":"train"}\n'
+        expected = sha256(content).hexdigest()
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "cohort.zip"
+            with ZipFile(path, "w") as archive:
+                archive.writestr(builder.COHORT_PREFIX + "queries.jsonl", content.replace(b"\n", b"\r\n"))
+                archive.writestr(builder.COHORT_PREFIX + "manifest.json", '{"cirr_train_id":"source"}')
+            with patch.object(builder, "frozen_ids", return_value=["1"]) as validate:
+                with self.assertRaisesRegex(ValueError, "Archived cohort"):
+                    builder.load_cohort(path, None, "source")
+                with patch.object(builder, "COHORT_SHA256", expected):
+                    with self.assertRaisesRegex(ValueError, "Archived cohort"):
+                        builder.load_cohort(path, None, "different")
+                    validate.assert_not_called()
+                    self.assertEqual(builder.load_cohort(path, None, "source"), (["1"], expected))
+                    validate.assert_called_once()
+
     def setUp(self) -> None:
         self.pool = [{"image_id": f"img-{rank}", "s1_rank": rank, "s1_score": 1 / rank}
                      for rank in range(1, 21)]

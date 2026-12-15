@@ -3,7 +3,7 @@
 Official repository for **CS419 — Introduction to Information Retrieval (Fall 2026)** Final Project: **Composed Image Retrieval (CIR)**.
 
 ## Key Highlights
-* **Strictly Compliant (`2.566B / 4.000B` Parameters — 64.2% of Cap):** Combines open-weight `BAAI/BGE-VL-large` (`0.428B`, MIT), our trainable `DAG-CIR` Multi-Reference & Orthogonal Repulsion Head (`0.010B`, MIT), and `Qwen/Qwen3-VL-Reranker-2B` (`2.128B`, Apache-2.0), audited automatically at startup via `PipelineComplianceAuditor`.
+* **Shared Qwen by default.** Qwen3-VL-Embedding-2B and Qwen3-VL-Reranker-2B share the vision encoder and token embeddings. The pipeline audits 3,536,942,080 unique parameters against the 4B cap.
 * **Zero Proprietary APIs & 100% Autonomous Inference:** Strictly no external commercial APIs and no manual prompt/ranking intervention.
 * **PinPoint Anti-Leakage Lock:** `DatasetSplitGuard` enforces a hard runtime lock preventing any training or fine-tuning on the PinPoint benchmark.
 * **Multi-Image, Paraphrase & Hard-Negative Ready:** Natively handles `1..N` reference images, canonicalizes conversational/question queries, and suppresses reference clones & explicit hard negatives.
@@ -22,12 +22,14 @@ Official repository for **CS419 — Introduction to Information Retrieval (Fall 
 │   ├── team-masterplan.md              # Architecture, parameter budget, ablation ideas
 │   ├── three-week-execution-plan.md    # Assignments, experiment plan, milestones
 │   ├── decisions/                      # Architecture Decision Records (ADR)
+│   ├── research/                       # Data preparation and offline review workflows
 │   ├── experiments/                    # One record per experiment / ablation run
 │   ├── submissions/log.md              # Codabench submission log
 │   ├── report/                         # Technical report checklist & disclosures
 │   └── reference/                      # Original course PDF
 ├── configs/
-│   └── default_4b_pipeline.yaml        # Hyperparameters & <= 4B model configuration
+│   ├── shared_qwen_huy_phuc.yaml       # Default indexing, retrieval and demo configuration
+│   └── default_4b_pipeline.yaml        # BGE with the trainable DAG-CIR head
 ├── src/
 │   ├── data/                           # CIRR & PinPoint readers, schemas, query normalizer
 │   ├── models/                         # Backbones, DAG-CIR head, VLM reranker, <=4B auditor
@@ -41,6 +43,7 @@ Official repository for **CS419 — Introduction to Information Retrieval (Fall 
 │   ├── train_dag_head.py               # Train DAG-CIR head on CIRR (blocks PinPoint!)
 │   ├── run_retrieval.py                # Autonomous inference & Codabench ZIP generator
 │   └── run_demo_check.py               # Self-contained end-to-end verification benchmark
+├── kaggle/                             # Private notebook builders, runtimes and collectors
 ├── app/
 │   └── server.py                       # Bonus (+20%) ComposeSearch Studio Web MVP
 └── tests/
@@ -59,9 +62,9 @@ pip install -r requirements.txt
 
 > **Versions:** Qwen3-VL needs `transformers>=4.57` and `qwen-vl-utils>=0.0.14`. Verified on Windows with Python 3.13, `torch 2.14.1+cu126` (`pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126` before `requirements.txt`) and `transformers 5.24.1`. `BAAI/BGE-VL-large` ships remote CLIP code; the wrapper repairs its `position_ids` buffer, which transformers 5 leaves uninitialized.
 >
-> **Disk:** the models need ~7 GB in the Hugging Face cache, CIRR ~12 GB and PinPoint more. If the system drive is small, point the cache at a larger drive before the first download: `setx HF_HOME "D:\hf_cache"` (then reopen the terminal).
+> **Disk.** The two Qwen checkpoints are cached separately. Allow roughly 9 GB for BF16 weights and 12 GB for CIRR. To move the cache, run `setx HF_HOME "D:\hf_cache"` and reopen the terminal.
 >
-> **GPU memory:** both models together need ~5 GB of VRAM. On a 6 GB laptop GPU, Windows spills to shared memory above ~4.5 GB and latency becomes unstable, so measure the latency you report on a GPU with more headroom.
+> **GPU memory.** The default configuration targets CUDA with native BF16 support. The [CIRR benchmark](docs/experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md) peaked around 9.55 GiB allocated during indexing. Memory use varies with batch size and input resolution.
 >
 > **Note:** For instant CPU verification before downloading multi-GB HuggingFace checkpoints, the codebase works out-of-the-box with `numpy`, `Pillow`, `PyYAML`, `fastapi`, and `uvicorn`.
 
@@ -81,7 +84,9 @@ python scripts/run_demo_check.py
 
 ## 3. Reproducing Training, Indexing & Codabench Submissions
 
-> **Strict mode.** `build_index.py` and `run_retrieval.py` refuse to run unless the real models (and the DAG-CIR checkpoint) load, so every submission comes from the method in the report. `--allow-fallback` is for CPU debugging only: the output is flagged `model_mode.valid_for_submission: false` and the ZIP is renamed `*.FALLBACK_DO_NOT_SUBMIT.zip`.
+> **Default configuration.** Indexing, retrieval and the demos use [Shared Qwen](configs/shared_qwen_huy_phuc.yaml). Start at Step B. Retrieval requires the default `--phase all` so both stages share live weights. Use a matching 2,048-dimensional Qwen index. Rebuild any existing BGE index in a separate directory.
+>
+> **Strict mode.** `build_index.py` and `run_retrieval.py` require the configured weights. Indexing loads the retriever alone for Shared Qwen. Use `--allow-fallback` only for debugging. Fallback exports carry `model_mode.valid_for_submission: false` and the suffix `*.FALLBACK_DO_NOT_SUBMIT.zip`.
 >
 > **PinPoint anti-leakage.** Right after downloading PinPoint, register it as evaluation-only once: `python -m src.data.pinpoint_dataset data/pinpoint`. Training then refuses that folder even after it is renamed or copied, and refuses any training corpus whose image IDs overlap it.
 
@@ -134,7 +139,7 @@ To browse another dataset, add it to the untracked
   reads `results.jsonl` from its `output` directory. To inspect both stages,
   include `pipeline_diagnostics.json`, the matching `stage1.jsonl` and
   `rerank_scores.*.jsonl` in the declared `work` directory, and keep the
-  original YAML under `configs/`.
+  original YAML under `configs/`. Explorer checks its SHA-256 against the saved run.
 - Extra datasets use saved results. Use the benchmark CLI to generate them.
   Evaluation-only datasets remain outside the explorer.
 >
@@ -155,7 +160,9 @@ data/CIRR/
 
 Check: `CIRRDataset("data/CIRR", split="val")` must load 4,181 queries over 2,297 images (test1: 4,148 / 2,315; train: 28,225 queries over 16,939 images). The baseline configs `configs/p0_stage1_only.yaml` (backbone only) and `configs/p0_native_rerank.yaml` (backbone + reranker, no DAG head) are frozen snapshots for the P0 baseline runs in `docs/experiments/`.
 
-### Step A — Train `DAG-CIR` Head on CIRR (`train` split ONLY)
+### Step A — Optional BGE experiment with a trained DAG-CIR head
+
+The head trainer defaults to `configs/default_4b_pipeline.yaml` and requires BGE features. To use that model after training, pass `--config configs/default_4b_pipeline.yaml` to both Steps B and C and choose a separate BGE index directory.
 ```powershell
 python scripts/train_dag_head.py `
   --config configs/default_4b_pipeline.yaml `
@@ -169,11 +176,10 @@ The backbone, head size, blend weight and checkpoint path come from `--config`, 
 ### Step B — Build Offline Vector Index (Logs Offline Indexing Cost Separately)
 ```powershell
 python scripts/build_index.py `
-  --config configs/default_4b_pipeline.yaml `
   --dataset-type cirr `
   --data-dir data/CIRR `
   --split test1 `
-  --output-dir artifacts/cirr_test1_index
+  --output-dir artifacts/cirr_test1_shared_qwen_index
 ```
 
 ### Step C — Run Autonomous Inference & Export a Local ZIP + Diagnostics
@@ -182,22 +188,21 @@ This example runs inference on the local CIRR `test1` split. Training – Public
 
 ```powershell
 python scripts/run_retrieval.py `
-  --config configs/default_4b_pipeline.yaml `
   --dataset-type cirr `
   --data-dir data/CIRR `
   --split test1 `
-  --index-dir artifacts/cirr_test1_index `
+  --index-dir artifacts/cirr_test1_shared_qwen_index `
   --output-dir outputs/cirr_test1_submission `
   --top-k 50
 ```
-This produces:
+Shared Qwen marks the ZIP `*.UNCOMMITTED_DO_NOT_SUBMIT.zip` if the Git tree is dirty or the commit is unavailable. With a clean checkout and both models loaded, the command produces the following files.
 * `outputs/cirr_test1_submission/codabench_submission.zip`, containing only UTF-8 `submission.csv` at its root. The header is `input_id,image_ids` and the second column contains a JSON array of 0–50 ranked gallery IDs. `results.json` and `results.jsonl` are available alongside the ZIP for local analysis.
 * `outputs/cirr_test1_submission/pipeline_diagnostics.json` (Exact parameter audit, hardware specs, offline indexing cost, average/P95 query latency, and peak RAM/VRAM).
 
 On labeled data, diagnostics include `Overall_Score`, the harmonic mean of weighted mAP and Recall at K = 1, 5, 10, 25, 50. This score uses weights 30%, 20%, 20%, 15%, 15%, respectively.
 
-### Step C (alternative) — Two-phase run: small GPUs, resumable, offline tuning
-Produces the same ranking as Step C, but never holds both models in VRAM (stage 1: ~0.9 GB, reranker: ~4.2 GB). The reranker phase can be interrupted and re-run: it resumes where it stopped.
+### Optional BGE experiment on small GPUs
+For BGE with a trained DAG head, separate processes can run each stage and resume reranking from cached scores. Use a BGE val index for this example.
 ```powershell
 $common = @("--config", "configs/default_4b_pipeline.yaml", "--dataset-type", "cirr",
             "--data-dir", "data/CIRR", "--split", "val", "--top-k", "50",
@@ -221,14 +226,14 @@ python scripts/run_retrieval.py --phase fuse   @common   # model-free: gate + fu
   python scripts/kaggle_package.py --username <kaggle-user> --name p1fp16_val_shard0of14 `
     --config configs/p1_rerank_gate_margin_fp16.yaml --split val --shard 0/14 --score-full-pool
   ```
-  The kernel (`kaggle/kernel_entry.py`) installs the pinned `transformers`/`qwen-vl-utils` versions, finds the code and the CIRR mirror (`anhngzv/cirr-cir`) under `/kaggle/input`, downloads the models from Hugging Face, and writes everything to `/kaggle/working/out/<name>` (`kaggle_env.json` records the GPU, torch and transformers versions).
+  The packager generates `kernel/run_bge.py` with the job settings. It installs the pinned dependencies, finds the code and CIRR mirror under `/kaggle/input`, and writes results to `/kaggle/working/out/<name>`. This split-phase runner is for BGE experiments. Use the Shared Qwen notebook below for the default pipeline.
 * Per-query latency in two-phase diagnostics = stage-1 time + gate-selected candidates x measured reranker time per candidate + fusion time.
 * Cached files are bound to the exact stage-1 run (sha256) and configuration; scores from a fallback reranker, from another stage-1 run, or from an edited file are refused (strict mode) or flagged `FALLBACK_DO_NOT_SUBMIT`.
 * PinPoint (`--dataset-type pinpoint`): tune on CIRR `val` only. `--score-full-pool` is refused, and metrics on PinPoint labels are computed only with `--final-pinpoint-eval` (post-competition analysis; recorded in the diagnostics). Until the Codabench deadline (2026-12-23) that flag scores ONE method for the whole team, only from a git checkout with a clean tree, and never with `--allow-fallback`: the method fingerprint covers the models (and the DAG-head checkpoint's contents), prompt, gate, fusion, `--top-k` and the ranking code (`src/pipeline`, `src/models`, `src/indexing`, the query normalizer, `run_retrieval.py`). The first successful non-fallback run writes it to `docs/submissions/final_pinpoint_eval_lock.json` (commit that file); the same method can be re-scored and any other method is refused at the start of the phase, so the flag cannot become a tuning loop (DR-02). After the deadline every method can be scored for the report's analysis.
 
 ---
 
-### Shared Qwen retrieval and verifier
+### Shared Qwen retrieval and verifier (default)
 
 `configs/shared_qwen_huy_phuc.yaml` combines Huy's native Qwen retrieval and Phuc's per-condition verifier. The pinned checkpoints share one vision encoder and one token embedding. The audit partitions the live modules into four disjoint components totaling 3,536,942,080 parameters. An automatic rule splitter uses explicit image roles, with holistic scoring when the text is ambiguous or has a single reference. [Architecture and budget](docs/decisions/0008-shared-qwen-retrieval-verifier.md)
 
@@ -315,7 +320,7 @@ python scripts/check_retrieval_export.py --zip outputs/cirr_public_submission/co
 
 ### Offline CIRR data generation on Kaggle
 
-The workflow reuses 1,200 locked CIRR train queries. BGE-VL-MLLM-S1 retrieves 20 candidates per query, Qwen3-VL-Reranker-8B selects a 6+2 shortlist, and Qwen3-VL 32B Source-ID Direct proposes pair labels and ranking pairs.
+The workflow reuses 1,200 locked CIRR train queries. The builder reads the local backup `outputs/artifact_archive/artifacts-2026-12-09.zip` by default. On another machine, supply the original snapshot directory containing `queries.jsonl` and `manifest.json` via `--cohort`. BGE-VL-MLLM-S1 retrieves 20 candidates per query, Qwen3-VL-Reranker-8B selects a 6+2 shortlist, and Qwen3-VL 32B Source-ID Direct proposes pair labels and ranking pairs.
 
 ```powershell
 python kaggle/build_cir_s1_mining_notebooks.py --bundle-dir artifacts/kaggle/cirr-s1-mining-qwen8b --s1-batch-size 12 --rerank-batch-size 8

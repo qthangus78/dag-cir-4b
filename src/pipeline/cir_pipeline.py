@@ -35,6 +35,8 @@ from src.models.shared_qwen import (
 from src.pipeline.condition_splitter import split_conditions
 from src.pipeline.stages import Stage1Record, build_gate, fuse_record, gate_decision
 
+DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "configs/shared_qwen_huy_phuc.yaml"
+
 
 class FallbackModelError(RuntimeError):
     """Raised when strict mode is requested but a configured model is not actually running."""
@@ -123,7 +125,7 @@ class AutonomousCIRPipeline:
 
     def __init__(
         self,
-        config: dict[str, Any] | str | Path,
+        config: dict[str, Any] | str | Path = DEFAULT_CONFIG_PATH,
         allow_local_fallback: bool = True,
         load_reranker: bool = True,
     ) -> None:

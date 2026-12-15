@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import yaml
 
-from scripts import run_retrieval
+from scripts import build_index, run_retrieval
 from src.data.schemas import CIRQuery, CorpusItem
 from src.indexing.faiss_index import OfflineVectorIndex
 from src.models import shared_qwen
@@ -129,6 +129,22 @@ class SharedWeightTests(unittest.TestCase):
 class SharedPipelineTests(unittest.TestCase):
     def setUp(self) -> None:
         self.cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+
+    def test_shared_qwen_is_the_pipeline_and_cli_default(self) -> None:
+        for parse in (build_index._parse_args, run_retrieval._parse_args):
+            args = parse(["--data-dir", "data/CIRR"])
+            self.assertEqual(Path(args.config), CONFIG)
+            self.assertFalse(args.allow_fallback)
+            explicit = parse(["--data-dir", "data/CIRR", "--config", "configs/p0_stage1_only.yaml"])
+            self.assertEqual(explicit.config, "configs/p0_stage1_only.yaml")
+        self.assertEqual(run_retrieval._parse_args(["--data-dir", "data/CIRR"]).phase, "all")
+        with self.assertRaisesRegex(SystemExit, "requires --phase all"):
+            run_retrieval.main(["--phase", "rerank"])
+        with patch.object(shared_qwen, "QwenEmbeddingBackbone", side_effect=RuntimeError("offline")):
+            pipeline = AutonomousCIRPipeline()
+        self.assertTrue(pipeline.shared_qwen)
+        self.assertFalse(pipeline.dag_combiner.enabled)
+        self.assertTrue(pipeline.fallback_components)
 
     def test_revision_mismatch_and_separate_rerank_process_are_rejected(self) -> None:
         altered = copy.deepcopy(self.cfg)

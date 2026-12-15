@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import argparse
+from hashlib import sha256
+import json
 from pathlib import Path
 import pprint
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
+from typing import Any
+from zipfile import ZipFile
 
 from cir_notebook import BOOTSTRAP, DOCKER_IMAGE, ROOT, notebook_document
 from cir_labels_core import digest, file_hash, read_json, write_json
@@ -17,7 +22,9 @@ RERANK_SLUG = "cirr-bge-s1-qwen-rerank-8b-1200"
 ACCELERATOR = "NvidiaRtxPro6000"
 COMPETITION = "generalist-gaming-agent"
 INPUT_SLUGS = {"s1": "cirr-mining-s1-inputs", "rerank": "cirr-mining-rerank-8b-inputs"}
-DEFAULT_COHORT = ROOT / "artifacts/kaggle/cir-dsg-labels-full/8b/v1/output/cir_labels/mining"
+DEFAULT_COHORT = ROOT / "outputs/artifact_archive/artifacts-2026-12-09.zip"
+COHORT_PREFIX = "artifacts/kaggle/cir-dsg-labels-full/cpu-resume-check/mining/"
+COHORT_SHA256 = "8f3c07f7f22f01dfeee54acc0d07dd7c24ab394af9abb1762bc866cf2210f85b"
 MODULES = ("cir_labels_core.py", "cir_s1_dataset.py", "cir_s1_mining.py")
 SHARED = ("src/__init__.py", "src/data/__init__.py", "src/data/cirr_dataset.py", "src/data/schemas.py",
           "src/models/__init__.py", "src/models/backbones.py", "src/models/param_auditor.py",
@@ -91,11 +98,32 @@ def write_inputs_bundle(directory: Path, phase: str, model: str, revision: str) 
     ))
 
 
+def load_cohort(source: Path, dataset: Any, data_id: str) -> tuple[list[str], str]:
+    """Read the two frozen inputs only. Preserve the original digest for explicit directories."""
+    if source.is_dir():
+        snapshot = source / "queries.jsonl"
+        if read_json(source / "manifest.json")["cirr_train_id"] != data_id:
+            raise ValueError("Local CIRR train metadata differs from the frozen cohort source")
+        return frozen_ids(snapshot, dataset), file_hash(snapshot)
+
+    with ZipFile(source) as archive:
+        manifest = json.loads(archive.read(COHORT_PREFIX + "manifest.json"))
+        # The Windows backup has CRLF, while S1 pinned the LF version.
+        content = archive.read(COHORT_PREFIX + "queries.jsonl").replace(b"\r\n", b"\n")
+    if manifest["cirr_train_id"] != data_id or sha256(content).hexdigest() != COHORT_SHA256:
+        raise ValueError("Archived cohort differs from the frozen CIRR train snapshot")
+    with TemporaryDirectory() as tmp:
+        snapshot = Path(tmp) / "queries.jsonl"
+        snapshot.write_bytes(content)
+        return frozen_ids(snapshot, dataset), COHORT_SHA256
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle-dir", type=Path, required=True)
     parser.add_argument("--cirr-root", type=Path, default=ROOT / "data/CIRR")
-    parser.add_argument("--cohort", type=Path, default=DEFAULT_COHORT)
+    parser.add_argument("--cohort", type=Path, default=DEFAULT_COHORT,
+                        help="Frozen cohort directory or the original December 9 archive")
     parser.add_argument("--s1-batch-size", type=int, default=8)
     parser.add_argument("--rerank-batch-size", type=int, default=8)
     parser.add_argument("--s1-manifest", type=Path, help="Pin reranking to a downloaded S1 manifest")
@@ -104,20 +132,17 @@ def main() -> None:
         parser.error("Batch sizes must be positive")
     sys.path.insert(0, str(ROOT))
     dataset, _, data_id = load_train(args.cirr_root.resolve())
-    cohort_queries = args.cohort / "queries.jsonl"
-    ids = frozen_ids(cohort_queries, dataset)
-    if read_json(args.cohort / "manifest.json")["cirr_train_id"] != data_id:
-        raise ValueError("Local CIRR train metadata differs from the frozen cohort source")
+    ids, cohort_sha = load_cohort(args.cohort, dataset, data_id)
     if args.s1_manifest:
         s1 = read_json(args.s1_manifest)
         if (s1["cirr_train_id"], s1["cohort_sha256"], s1["s1_revision"]) != (
-            data_id, file_hash(cohort_queries), S1_REVISION,
+            data_id, cohort_sha, S1_REVISION,
         ):
             raise ValueError("Pinned S1 manifest does not match the frozen CIRR train cohort")
     code = {name: (ROOT / "kaggle" / name).read_text(encoding="utf-8") for name in MODULES}
     code.update({name: (ROOT / name).read_text(encoding="utf-8") for name in SHARED})
     config = {
-        "query_ids": ids, "cirr_train_id": data_id, "cohort_sha256": file_hash(cohort_queries),
+        "query_ids": ids, "cirr_train_id": data_id, "cohort_sha256": cohort_sha,
         "git_commit": git("rev-parse", "HEAD"), "git_dirty": bool(git("status", "--porcelain")),
         "source_snapshot": digest([code, ENVIRONMENT]),
     }

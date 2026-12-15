@@ -2,7 +2,7 @@
 
 Writes, without uploading anything:
   <out>/code/    src/, scripts/, configs/, requirements.txt + dataset-metadata.json
-  <out>/kernel/  kaggle/kernel_entry.py + job.json + kernel-metadata.json
+  <out>/kernel/  generated run_bge.py + job.json + kernel-metadata.json
 and prints the `kaggle` commands that upload them (private dataset, private kernel,
 GPU + internet on; models are downloaded from the public Hugging Face hub).
 
@@ -21,6 +21,47 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CIRR_MIRROR = "anhngzv/cirr-cir"
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.local.*")
+
+# Embed the job in the generated script so the kernel needs no auxiliary files.
+LAUNCH = """import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+inputs = Path('/kaggle/input')
+work = Path('/kaggle/working')
+code = next((p.parent.parent for p in inputs.rglob('scripts/run_retrieval.py')), None)
+if code is None:
+    packed = next(inputs.rglob('scripts.zip')).parent
+    code = work / 'code'
+    for folder in ('scripts', 'src', 'configs'):
+        with ZipFile(packed / (folder + '.zip')) as archive:
+            archive.extractall(code / folder)
+cirr = next(inputs.rglob('cirr/captions')).parent
+images = 'dev' if job['split'] == 'val' else 'test1'
+if not (cirr / images).is_dir() and (cirr.parent / images).is_dir():
+    # The mirror may mount images next to the directory containing the split files.
+    overlay = TemporaryDirectory()
+    root = Path(overlay.name)
+    for name in ('captions', 'image_splits'):
+        (root / name).symlink_to(cirr / name, target_is_directory=True)
+    (root / images).symlink_to(cirr.parent / images, target_is_directory=True)
+    cirr = root
+subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'transformers==5.24.1',
+                'accelerate==1.16.0', 'qwen-vl-utils==0.0.14', 'faiss-cpu==1.16.0',
+                'safetensors==0.8.0'], check=True)
+cmd = [sys.executable, str(code / 'scripts/kaggle_run.py'),
+       '--config', str(code / job['config']), '--dataset-type', job['dataset_type'],
+       '--data-dir', str(cirr), '--split', job['split'],
+       '--index-dir', str(work / 'out' / ('index_' + job['split'])),
+       '--output-dir', str(work / 'out' / job['name']),
+       '--top-k', str(job['top_k']), '--shard', job['shard']]
+if job['score_full_pool']:
+    cmd.append('--score-full-pool')
+subprocess.run(cmd, cwd=code, check=True, env=dict(os.environ, HF_HOME='/tmp/hf'))
+"""
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -61,7 +102,6 @@ def main(argv: list[str] | None = None) -> Path:
     )
 
     kernel.mkdir(parents=True)
-    shutil.copy2(ROOT / "kaggle" / "kernel_entry.py", kernel / "kernel_entry.py")
     job = {
         "name": args.name,
         "config": args.config.replace("\\", "/"),
@@ -72,12 +112,13 @@ def main(argv: list[str] | None = None) -> Path:
         "top_k": args.top_k,
     }
     (kernel / "job.json").write_text(json.dumps(job, indent=2), encoding="utf-8")
+    (kernel / "run_bge.py").write_text(f"job = {job!r}\n" + LAUNCH, encoding="utf-8")
     (kernel / "kernel-metadata.json").write_text(
         json.dumps(
             {
                 "id": f"{args.username}/{args.kernel_slug}",
                 "title": args.kernel_slug,
-                "code_file": "kernel_entry.py",
+                "code_file": "run_bge.py",
                 "language": "python",
                 "kernel_type": "script",
                 "is_private": True,

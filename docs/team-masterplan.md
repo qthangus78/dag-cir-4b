@@ -35,6 +35,10 @@ PinPoint chỉ dùng để đánh giá (DR-02). Pipeline cuối dùng mô hình 
 
 ## 4. Kiến trúc và ngân sách tham số
 
+Mặc định dùng [Shared Qwen](../configs/shared_qwen_huy_phuc.yaml) để truy hồi bằng FAISS rồi chấm lại đủ 50 ứng viên và trộn điểm. Cấu hình này tắt DAG head và gate. [ADR 0009](decisions/0009-shared-qwen-default.md) ghi phạm vi áp dụng.
+
+### Nhánh BGE và DAG head
+
 Thiết kế dùng BGE-VL và FAISS để lấy tập ứng viên, sau đó dùng Qwen để chấm lại và trộn điểm. DAG head nằm trong thiết kế và được bật trong [`default_4b_pipeline.yaml`](../configs/default_4b_pipeline.yaml). Chế độ nghiêm ngặt của cấu hình này yêu cầu checkpoint đã train. Các lượt P0/P1 được ghi trong [onboarding](onboarding.md#63-những-chỗ-tài-liệu-hoặc-config-lệch-với-thực-tế) chạy với DAG head tắt.
 
 ```mermaid
@@ -86,7 +90,7 @@ flowchart LR
 3. **Gate chọn độ sâu rerank.** Gate có thể dùng chênh lệch điểm top-1 và top-5, entropy và cờ phủ định hoặc đa ảnh. P1 tắt tiêu chí entropy. Trong đối chứng giữ nguyên fusion trên shard CIRR val `7/14` gồm 299 truy vấn, P1 chấm trung bình **21,56 thay cho 50 ứng viên** (giảm khoảng **57% lượt chấm**) và `mAP@10` giảm từ **0,6559 xuống 0,6459**. Độ trễ của phép so được ước tính từ cache. [Log đối chứng gate](experiments/2026-11-25-p1-heldout-shard7.md#đối-chứng-gate-cùng-fusion)
 4. **Trộn điểm và phạt ảnh gần trùng tham chiếu.** Fusion kết hợp tuyến tính điểm tầng 1 đã hiệu chỉnh với xác suất `P(yes)` của reranker, sau đó áp mức phạt theo cấu hình.
 
-### Bảng ngân sách tham số
+### Bảng ngân sách tham số của nhánh BGE
 
 | Vai trò | Model / module | License | Số tham số | Nguồn số liệu |
 | :--- | :--- | :--- | ---: | :--- |
@@ -100,7 +104,18 @@ Nguồn số tham số và điều kiện kiểm chứng GPU nằm trong [ADR 00
 
 ---
 
-Cấu hình ứng viên `configs/shared_qwen_huy_phuc.yaml` dùng retrieval Qwen của Huy và verifier từng điều kiện của Phúc. Hai nhánh dùng chung bộ mã hóa ảnh (406.957.056 tham số) và embedding token (311.164.928), cùng hai decoder riêng (1.409.410.048 mỗi decoder). Tổng **3.536.942.080** tham số. Xem [ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md) để biết revision và cách audit.
+### Ngân sách Shared Qwen mặc định
+
+| Thành phần | Tham số |
+| --- | ---: |
+| Bộ mã hóa ảnh dùng chung | 406.957.056 |
+| Embedding token dùng chung | 311.164.928 |
+| Decoder truy hồi | 1.409.410.048 |
+| Decoder xác minh | 1.409.410.048 |
+| **Tổng** | **3.536.942.080** |
+| **Còn lại dưới trần 4B** | **463.057.920** |
+
+Hai checkpoint dùng giấy phép Apache-2.0. Xem [ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md) để biết revision và cách audit.
 
 ## 5. Chiến lược Chinh phục Điểm Tối đa (`100% + 20% Bonus`)
 

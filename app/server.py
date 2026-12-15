@@ -58,7 +58,7 @@ def _get_engine() -> tuple[AutonomousCIRPipeline, PinPointEvalDataset]:
     with _ENGINE_LOCK:
         ds = _get_demo_dataset()
         if "pipeline" not in _STATE:
-            pipeline = AutonomousCIRPipeline(ROOT / "configs" / "default_4b_pipeline.yaml")
+            pipeline = AutonomousCIRPipeline()
             pipeline.build_gallery_index(ds.corpus)
             _STATE["pipeline"] = pipeline
         return _STATE["pipeline"], ds

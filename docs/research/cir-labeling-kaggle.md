@@ -4,10 +4,12 @@ Luồng CIRR train ban đầu dùng 1.200 query đã khóa. S1 tạo pool 20 ả
 
 ## Đầu vào đã khóa
 
+**Sau khi dọn ngày 15/12**, builder mặc định đọc hai tệp trong ZIP cục bộ `outputs/artifact_archive/artifacts-2026-12-09.zip`. Nó chuẩn hóa xuống dòng CRLF thành LF trên bản tạm, kiểm tra SHA-256 theo lượt S1 v4 và giữ thứ tự 1.200 truy vấn CIRR train. Các dòng ABO trong bản sao không thuộc đầu vào S1. Máy khác có thể truyền `--cohort` trỏ đến thư mục snapshot gốc có `queries.jsonl` và `manifest.json`. Để kiểm tra kết quả đã lưu, dùng trực tiếp đoạn mã cuối mục 1.
+
 | Đầu vào | Vị trí |
 | --- | --- |
 | Ảnh và metadata CIRR train | `data/CIRR` |
-| Cohort đầu vào S1 | `queries.jsonl` và `manifest.json` dưới `artifacts/kaggle/cir-dsg-labels-full/8b/v1/output/cir_labels/mining/` |
+| Cohort đầu vào S1 | `queries.jsonl` và `manifest.json` dưới `artifacts/kaggle/cir-dsg-labels-full/cpu-resume-check/mining/` bên trong ZIP |
 | Pool S1 v4 đã tải | `queries.jsonl`, `s1_top20.jsonl` và `manifest.json` dưới `artifacts/kaggle/cirr-s1-mining-status-v4/cirr_s1/` |
 | Index S1 train để mining query mới | `gallery_index/gallery.faiss` và `gallery_index/index_metadata.json` dưới pool S1 v4. Builder mining query khó đóng gói lại index này. |
 | ZIP shortlist Qwen8B đã xác minh | `artifacts/kaggle/cirr-s1-mining-qwen8b/download/cirr-s1-mining-review.zip` |
@@ -27,15 +29,7 @@ kaggle -W kernels push -p "$bundle/inputs-s1" --timeout 3600
 kaggle -W kernels push -p "$bundle/inputs-rerank" --timeout 3600
 ```
 
-Thay hai số phiên dưới đây bằng giá trị Kaggle trả về. Watcher chờ notebook chuẩn bị, khởi chạy S1 trên RTX PRO 6000, tải manifest, khởi chạy rerank và xác minh ZIP tải về. Nếu S1 đã khởi chạy, dùng `--s1-version` với phiên S1. Khi build rerank từ pool đã tải, truyền `--s1-manifest` trỏ đến manifest đó để runtime kiểm SHA-256 của pool được gắn trên Kaggle.
-
-```powershell
-$s1InputsVersion = 1
-$rerankInputsVersion = 1
-python kaggle/watch_cir_s1_mining.py --bundle-dir $bundle --inputs-s1-version $s1InputsVersion --inputs-rerank-version $rerankInputsVersion
-```
-
-Watcher lưu `download/cirr-s1-mining-review.zip` và `download/verified.json` trong bundle. Với ZIP đã có, chạy bộ kiểm cục bộ.
+Sau khi hai notebook chuẩn bị hoàn tất, chạy notebook S1 rồi rerank theo thứ tự và lưu kết quả theo phiên. Khi dựng lại rerank với pool có sẵn, truyền `--s1-manifest` trỏ tới manifest của pool để kiểm tra SHA-256. Đoạn mã dưới đây đối chiếu ZIP đã lưu với manifest S1 v4 trên máy.
 
 ```powershell
 $check = @'
@@ -44,7 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, "kaggle")
 from cir_labels_core import file_hash, read_json
-from watch_cir_s1_mining import verify_zip
+from check_cir_s1_mining import verify_zip
 
 s1 = Path("artifacts/kaggle/cirr-s1-mining-status-v4/cirr_s1/manifest.json")
 archive = Path("artifacts/kaggle/cirr-s1-mining-qwen8b/download/cirr-s1-mining-review.zip")
