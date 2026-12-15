@@ -73,8 +73,13 @@ def _encode_split(
     import torch
     import torch.nn.functional as F
 
-    ids = [c.image_id for c in ds.corpus]
-    img_raw = backbone.encode_images_raw([c.image_path for c in ds.corpus], batch_size)
+    paths = {c.image_id: c.image_path for c in ds.corpus}
+    for query in ds.queries:
+        if not query.reference_ids:
+            continue
+        for image_id, path in zip(query.reference_ids, query.reference_paths, strict=True):
+            paths.setdefault(image_id, path)
+    img_raw = backbone.encode_images_raw(list(paths.values()), batch_size)
     norm = [normalizer.normalize(q.modification_text) for q in ds.queries]
     txt_raw = backbone.encode_texts_raw([n.canonical_text for n in norm], batch_size)
     betas = [
@@ -83,7 +88,7 @@ def _encode_split(
     img_raw_t = torch.from_numpy(img_raw).to(device)
     txt_raw_t = torch.from_numpy(txt_raw).to(device)
     return {
-        "id_to_row": {iid: r for r, iid in enumerate(ids)},
+        "id_to_row": {iid: r for r, iid in enumerate(paths)},
         "img_raw": img_raw_t,
         "img_unit": F.normalize(img_raw_t, dim=-1),
         "txt_raw": txt_raw_t,
@@ -106,16 +111,17 @@ def evaluate_cirr_val(
     import torch
 
     rows = feats["id_to_row"]
+    gallery_size = len(ds.corpus)
     q_idx, ref_rows, tgt_rows, members = [], [], [], []
     for qi, q in enumerate(ds.queries):
         tgt = _target_of(ds, q.query_id)
         ref = q.reference_ids[0]
-        if tgt is None or tgt not in rows or ref not in rows:
+        if tgt is None or rows.get(tgt, gallery_size) >= gallery_size or ref not in rows:
             continue
         q_idx.append(qi)
         ref_rows.append(rows[ref])
         tgt_rows.append(rows[tgt])
-        members.append([rows[m] for m in q.group_members if m in rows and m != ref])
+        members.append([rows[m] for m in q.group_members if rows.get(m, gallery_size) < gallery_size and m != ref])
 
     ranks: list[int] = []
     sub_ranks: list[int] = []
@@ -135,9 +141,10 @@ def evaluate_cirr_val(
                     return_attn=True,
                 )
                 q_vec = blend_with_native_torch(out, native.unsqueeze(1), attn, blend_w)
-            scores = q_vec @ feats["img_unit"].T  # [b, N]
+            scores = q_vec @ feats["img_unit"][:gallery_size].T  # [b, N]
             arange = torch.arange(scores.size(0), device=device)
-            scores[arange, ref_t] = float("-inf")  # reference is never a valid answer
+            ref_in_gallery = ref_t < gallery_size
+            scores[arange[ref_in_gallery], ref_t[ref_in_gallery]] = float("-inf")
             tgt_scores = scores[arange, tgt_t].unsqueeze(1)
             ranks.extend((scores > tgt_scores).sum(dim=1).tolist())
             for b in range(scores.size(0)):
@@ -162,6 +169,7 @@ def main() -> None:
     parser.add_argument("--config", default="configs/default_4b_pipeline.yaml")
     parser.add_argument("--dataset-name", default="CIRR")
     parser.add_argument("--data-dir", required=True, help="Path to CIRR root directory.")
+    parser.add_argument("--train-data-dir", help="Optional unified train root, with val still read from --data-dir.")
     parser.add_argument("--backbone", default=None, help="Override retriever.backbone_name.")
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=128)
@@ -175,6 +183,8 @@ def main() -> None:
     args = parser.parse_args()
 
     # Enforce strict anti-leakage guardrail before touching any data!
+    train_data_dir = args.train_data_dir or args.data_dir
+    DatasetSplitGuard.assert_trainable(args.dataset_name, train_data_dir)
     DatasetSplitGuard.assert_trainable(args.dataset_name, args.data_dir)
 
     import torch
@@ -194,11 +204,9 @@ def main() -> None:
     save_path = Path(args.save_path or dag_cfg.get("checkpoint_path") or "checkpoints/dag_cir_best.pt")
     _set_seed(int(cfg.get("project", {}).get("seed", 42)))
 
-    train_ds = CIRRDataset(args.data_dir, split="train", for_training=True)
+    train_ds = CIRRDataset(train_data_dir, split="train", for_training=True)
     # CIRR val: used for model selection only (allowed; test1 has no public labels).
-    val_ds = CIRRDataset(args.data_dir, split="val", for_training=False)
-    # Val drives checkpoint selection, so it gets the same content check as train (DR-02).
-    DatasetSplitGuard.assert_no_eval_overlap("CIRR/val", (c.image_id for c in val_ds.corpus))
+    val_ds = CIRRDataset(args.data_dir, split="val", for_training=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     ret_cfg["device"] = device
 
@@ -216,17 +224,21 @@ def main() -> None:
     va = _encode_split(backbone, val_ds, normalizer, base_beta, args.encode_batch_size, device)
 
     rows = tr["id_to_row"]
-    ex_q, ex_ref, ex_tgt, ex_hn = [], [], [], []
+    ex_q, ex_tgt, ex_hn = [], [], []
+    refs_by_query, positives_by_query = [], []
     for qi, q in enumerate(train_ds.queries):
-        tgt = _target_of(train_ds, q.query_id)
-        ref = q.reference_ids[0] if q.reference_ids else None
-        if tgt is None or tgt not in rows or ref not in rows:
+        refs = [rows[ref] for ref in q.reference_ids]
+        rel = train_ds.qrels.get(q.query_id)
+        positives = [rows[p] for p in sorted(rel.positive_ids) if p in rows] if rel else []
+        refs_by_query.append(refs)
+        positives_by_query.append(positives)
+        if not refs or not positives:
             continue
-        hn = [rows[h] for h in sorted(train_ds.qrels[q.query_id].hard_negative_ids) if h in rows]
-        ex_q.append(qi)
-        ex_ref.append(rows[ref])
-        ex_tgt.append(rows[tgt])
-        ex_hn.append(hn[: args.max_hard_negs])
+        hn = [rows[h] for h in sorted(rel.hard_negative_ids) if h in rows]
+        for positive in positives:
+            ex_q.append(qi)
+            ex_tgt.append(positive)
+            ex_hn.append(hn[: args.max_hard_negs])
     if not ex_q:
         raise SystemExit("No usable CIRR training triplets found.")
 
@@ -238,10 +250,13 @@ def main() -> None:
             hn_rows[i, : len(hn)] = torch.tensor(hn)
             hn_mask[i, : len(hn)] = True
     ex_q_t = torch.tensor(ex_q, device=device)
-    ex_ref_t = torch.tensor(ex_ref, device=device)
     ex_tgt_t = torch.tensor(ex_tgt, device=device)
+    ref_width = max(2, max(map(len, refs_by_query)))
+    pos_width = max(map(len, positives_by_query))
+    ref_rows = torch.tensor([r + [-1] * (ref_width - len(r)) for r in refs_by_query], device=device)
+    positive_rows = torch.tensor([p + [-1] * (pos_width - len(p)) for p in positives_by_query], device=device)
     hn_rows, hn_mask = hn_rows.to(device), hn_mask.to(device)
-    n_images = tr["img_unit"].size(0)
+    n_images = len(train_ds.corpus)
     print(f"[Train] {n_ex} CIRR triplets, up to {h_max} group hard negatives each.")
 
     head = build_pytorch_dag_head(
@@ -264,19 +279,24 @@ def main() -> None:
         for s in range(0, n_ex, args.batch_size):
             idx = perm[s : s + args.batch_size]
             b = idx.numel()
-            qi, ref, tgt = ex_q_t[idx], ex_ref_t[idx], ex_tgt_t[idx]
+            qi, tgt = ex_q_t[idx], ex_tgt_t[idx]
+            real_refs = ref_rows[qi]
+            real_mask = real_refs >= 0
+            refs = real_refs.clamp_min(0)
+            known_positives = positive_rows[qi]
+            positive_ref = (real_refs.unsqueeze(2) == known_positives.unsqueeze(1)).any(dim=2)
+            clone_refs = real_mask & ~positive_ref
+            ref_features = tr["img_unit"][refs] * clone_refs.unsqueeze(-1)
+            ref_agg = torch.nn.functional.normalize(ref_features.sum(dim=1), dim=-1)
+            ref_mask = real_mask.clone()
 
-            aug = torch.rand(b, device=device) < args.multi_ref_aug_prob
+            aug = (real_mask.sum(dim=1) == 1) & (torch.rand(b, device=device) < args.multi_ref_aug_prob)
             if bool(aug.any()):
                 distractor = torch.randint(0, n_images, (b,), device=device)
-                refs = torch.stack([ref, distractor], dim=1)  # [b, 2]
                 flip = aug & (torch.rand(b, device=device) < 0.5)
-                refs = torch.where(flip.unsqueeze(1), refs.flip(1), refs)
-                ref_mask = torch.ones((b, 2), dtype=torch.bool, device=device)
-                ref_mask[:, 1] = ref_mask[:, 1] & aug  # non-augmented rows: slot 1 is padding
-            else:
-                refs = ref.unsqueeze(1)
-                ref_mask = None
+                refs[:, 1] = torch.where(aug, torch.where(flip, refs[:, 0], distractor), refs[:, 1])
+                refs[:, 0] = torch.where(flip, distractor, refs[:, 0])
+                ref_mask[:, 1] |= aug
 
             native = _native(tr["img_raw"][refs], tr["txt_raw"][qi].unsqueeze(1))  # [b, M, D]
             out, attn, _ = head(
@@ -290,11 +310,13 @@ def main() -> None:
             loss, _ = compute_hard_negative_cir_loss(
                 composed_q=composed,
                 target_pos=tr["img_unit"][tgt],
-                ref_agg=tr["img_unit"][ref],  # the true reference: what a clone would match
+                ref_agg=ref_agg,
                 hard_negs=tr["img_unit"][hn_rows[idx]],
                 hard_neg_mask=hn_mask[idx],
                 target_ids=tgt,
                 temperature=args.temperature,
+                known_positive_ids=known_positives,
+                clone_mask=clone_refs.any(dim=1),
             )
             optimizer.zero_grad(set_to_none=True)
             loss.backward()

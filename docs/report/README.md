@@ -22,9 +22,16 @@ Với cấu hình ứng viên Qwen của Huy và Phúc, báo cáo revision của
 
 ## Dataset ngoài dùng để train hoặc fine-tune (DR-04)
 
+[Tập đã chuẩn bị](../research/external-cir-import.md) ở `data/cirr_augmented_multi/` có 31.116 truy vấn, 27.017 ảnh gallery và 3.878 ảnh chỉ tham chiếu. Gallery gồm 16.939 ảnh CIRR, 2.500 ảnh chung của FashionIQ và M-FashionIQ, 7.578 ảnh MERIT. Khi viết báo cáo, đối chiếu với lượt train thực tế. Shared Qwen mặc định dùng checkpoint phát hành và tắt DAG head.
+
 | Dataset | URL | License | Dùng cho | Người kiểm tra / ngày |
 | :--- | :--- | :--- | :--- | :--- |
 | CIRR | https://www.zheyuanliu.me/CIRR/ | Chú thích: MIT (repo CIRR). Ảnh: NLVR2, điều khoản nghiên cứu của NLVR2 (TODO: xác nhận) | Train, đánh giá val và public test theo gói dữ liệu Codabench. Bản dùng trên máy tải ngày 25/11/2026 từ mirror Kaggle `anhngzv/cirr-cir`; nhãn "apache-2.0" của mirror không phải license của ảnh. Số lượng khớp bản chính thức: val 4.181 truy vấn / 2.297 ảnh, test1 4.148 / 2.315, train 28.225 truy vấn / 16.939 ảnh, không thiếu ảnh nào | TODO |
+| FashionIQ | [Repo phát hành](https://github.com/XiaoxiaoGuo/fashion-iq), [công bố CVPR](https://openaccess.thecvf.com/content/CVPR2021/supplemental/Wu_Fashion_IQ_A_CVPR_2021_supplemental.pdf) | CDLA theo repo. Tác giả cho phép nghiên cứu học thuật. Biến thể CDLA chưa được xác nhận. | Chuẩn bị 500 query train dùng caption gốc, 120 query val, và kho ảnh cho cả hai bộ caption FashionIQ. | Codex / 13/12/2026 |
+| M-FashionIQ | [Bản phát hành TEMA](https://huggingface.co/datasets/iLearn-Lab/ACL26-TEMA-MCIR-Data/tree/b5051d0e668d09a65ba6b29490fb72d81d43db0e/M-FashionIQ) | Apache-2.0 cho annotation. Ảnh lấy từ nguồn FashionIQ và theo điều khoản của FashionIQ. | Chuẩn bị 500 query train dùng MMT và 30 biến thể val trên chính các cặp FashionIQ val. | Codex / 13/12/2026 |
+| MERIT | [Bản phát hành MERIT](https://huggingface.co/datasets/WeiChow/merit/tree/fd1c52c3ce3f1d53f7781afa64f350564cece6e8) | Apache-2.0 theo dataset card. | Mẫu gốc và giày gồm 585 + 150 truy vấn train. Bản mở rộng chọn thêm từ test công khai có nhiều ảnh đúng và nhiều âm khó, loại giao ID và pixel với 80 holdout và 30 giày val. Khi dùng bản này chỉ đánh giá MERIT trên hai tập đã khóa, không báo điểm độc lập trên toàn bộ MERIT test. Xem [quy trình lọc](../research/external-cir-import.md#merit-nhiều-ảnh-đúng-và-nhiều-âm-khó). | Codex / 15/12/2026 |
+
+Tập ghép dùng nhãn phát hành. Nhóm chỉ đối chiếu [annotation Shoes](https://github.com/XiaoxiaoGuo/fashion-retrieval/tree/master/dataset) và [tài liệu i-CIR](https://vrg.fel.cvut.cz/icir/). Mẫu giày trong tập ghép lấy từ MERIT.
 
 ## Dataset ngoài dùng cho pilot nghiên cứu CIR
 
@@ -34,9 +41,13 @@ Với cấu hình ứng viên Qwen của Huy và Phúc, báo cáo revision của
 
 ## Sinh dữ liệu đề xuất offline
 
-Luồng nghiên cứu dùng 1.200 query CIRR train đã khóa. BGE-VL-MLLM-S1 lấy top 20, Qwen3-VL-Reranker-8B chốt shortlist 6+2, rồi Qwen3-VL 32B Instruct đề xuất nhãn từng cặp và cặp ranking. File đầu ra có cờ `train_eligible: false` và `valid_for_submission: false`. Việc dùng nhãn để train chờ rà nhãn và kết luận Q5/Q7. Khi đưa số liệu vào báo cáo, ghi số query, số cặp, phiên notebook, checksum shortlist và phạm vi checkpoint đã kiểm. [Quy trình và định dạng dữ liệu](../research/cir-labeling-kaggle.md#sinh-dữ-liệu-đề-xuất) · [Số đo](../experiments/2026-12-11-cirr-candidate-judge-sources-top8-direct.md) · [Q5 và Q7](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
+Luồng nghiên cứu dùng 1.200 query CIRR train đã khóa. BGE-VL-MLLM-S1 lấy top 20, Qwen3-VL-Reranker-8B chốt shortlist 6+2, rồi Qwen3-VL 32B Instruct đề xuất nhãn từng cặp và cặp ranking. File đầu ra có cờ `train_eligible: false` và `valid_for_submission: false`. Khi đưa số liệu vào báo cáo, ghi số query, số cặp, phiên notebook, checksum shortlist và phạm vi checkpoint đã kiểm. [Quy trình và định dạng dữ liệu](../research/cir-labeling-kaggle.md#sinh-dữ-liệu-đề-xuất) · [Số đo](../experiments/2026-12-11-cirr-candidate-judge-sources-top8-direct.md) · [Q5 và Q7](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
 
-Mẫu CIRR val gồm 450 query từ các nhóm ảnh khác nhau. Nhãn bổ sung đã xác nhận dùng cho phép đo mở rộng trên mẫu đó. Báo cáo metric chuẩn với `target_hard` hiện hành và ghi rõ mẫu số của từng phép đo. [Shortlist val](../experiments/2026-12-12-cirr-val-s1-rerank8b-450.md) · [Rà nhãn val](../experiments/2026-12-12-cirr-val-checklist-retry-450.md)
+Ngày 15/12, nhóm chấp nhận toàn bộ phán quyết dương cuối của Qwen 32B cho [distillation ngoại tuyến](../decisions/0010-offline-label-distillation.md). Hai đợt CIRR train có 1.200 và 1.080 query riêng biệt. Giữ 750 query CIRR val để đánh giá. Bản `data/cirr_distill/` thêm 7.669 cặp dương vào tập ghép, gồm 5.689 CIRR, 1.672 FashionIQ, 181 M-FashionIQ và 127 MERIT. Không dùng âm khó do Qwen đề xuất. [Bảng tra cứu](../research/external-cir-import.md#bản-distillation-với-nhãn-qwen-32b) ghi các nguồn nhãn và rủi ro. Khi báo cáo phải phân biệt việc chuẩn bị dữ liệu với lượt huấn luyện thực tế. Q5/Q7 cho bài nộp vẫn mở.
+
+CIRR val có hai mẫu rà nhãn riêng. [450 truy vấn từ các nhóm ảnh khác nhau](../experiments/2026-12-12-cirr-val-checklist-retry-450.md) có 637 đề xuất dương bổ sung. [300 truy vấn khó](../experiments/2026-12-13-cirr-val-hard-300.md) có 502 đề xuất. Cả hai lô còn chờ rà nhãn. Đo kết quả chuẩn bằng `target_hard` trên 4.181 truy vấn CIRR val. Ghi riêng kết quả trên mẫu khó do tiêu chí chọn dựa vào lỗi của hai baseline.
+
+Đợt [gallery ngoài và shortlist ngày 14/12](../experiments/2026-12-14-external-cir.md) dùng Qwen3-VL-Embedding-2B cho ảnh gallery mới. S1 và reranker 8B đã chấm 1.735 truy vấn train ngoài và 260 truy vấn đánh giá. Trong 2.891 truy vấn train ngoài hiện tại, 1.156 truy vấn MERIT bổ sung chưa nằm trong lượt này. Các ứng viên dành cho rà nhãn, giữ `train_eligible: false` và `valid_for_submission: false`. Tách số liệu đánh giá ngoài khỏi CIRR val chính thức.
 
 ## Công cụ AI đã dùng (RR-08)
 
@@ -46,3 +57,4 @@ Mẫu CIRR val gồm 450 query từ các nhóm ảnh khác nhau. Nhãn bổ sung
 | Claude Code | Rà soát tài liệu SOTA, spike Qwen3.5-0.8B làm bộ viết lại, tải CIRR và chạy baseline P0 (25/11/2026) | |
 | Codex | Hỗ trợ phân công, thiết kế holdout theo cụm ảnh, triển khai prototype RRF và kiểm ZIP, chạy đối chứng gate và pilot CIRR (03/12/2026) | |
 | Codex | Đối chiếu slide mới, cập nhật metric, bộ xuất và kiểm tra ZIP public test (06/12/2026) | |
+| Codex | Hỗ trợ nhập và kiểm tra dữ liệu ngoài, chuẩn bị notebook Kaggle và kiểm thử xuất ứng viên để rà nhãn (13–14/12/2026) | Thắng |

@@ -44,18 +44,20 @@ class CIRRDataset:
         self._id_to_path: dict[str, str] = {}
         self._load()
         if for_training:
-            DatasetSplitGuard.assert_no_eval_overlap(
-                f"CIRR/{split}", (item.image_id for item in self.corpus)
-            )
+            image_paths = set(self._id_to_path.values())
+            image_paths.update(path for query in self.queries for path in query.reference_paths)
+            for parent in {Path(path).parent for path in image_paths}:
+                DatasetSplitGuard.assert_trainable(f"CIRR/{split}", parent)
+            DatasetSplitGuard.assert_no_eval_overlap(f"CIRR/{split}", self._id_to_path)
+            DatasetSplitGuard.assert_no_eval_overlap(f"CIRR/{split} image paths", image_paths)
 
     def _resolve_image_path(self, rel_path: str) -> str:
-        rel_clean = rel_path.lstrip("./")
-        candidate = (self.root_dir / rel_clean).resolve()
+        candidate = (self.root_dir / rel_path).resolve()
         if candidate.exists():
             return str(candidate)
         # Official CIRR sometimes stores images under root_dir/cirr_images or root_dir/images
         for sub in ("images", "cirr_images", "dev", "train", "test1"):
-            alt = (self.root_dir / sub / Path(rel_clean).name).resolve()
+            alt = (self.root_dir / sub / Path(rel_path).name).resolve()
             if alt.exists():
                 return str(alt)
         return str(candidate)
@@ -96,7 +98,7 @@ class CIRRDataset:
         for item in annotations:
             query_id = str(item["pairid"])
             ref_id = str(item["reference"])
-            ref_path = self._id_to_path.get(ref_id, self._resolve_image_path(ref_id))
+            ref_path = self._id_to_path.get(ref_id) or self._resolve_image_path(ref_id)
             caption = str(item["caption"])
             members = [str(m) for m in item.get("img_set", {}).get("members", [])]
 
@@ -158,14 +160,14 @@ class CIRRDataset:
                     [entry["reference_id"]] if "reference_id" in entry else [],
                 )
             ]
-            ref_paths = [
-                self._id_to_path.get(rid, self._resolve_image_path(rid))
-                for rid in ref_ids
-            ]
-            if "reference_paths" in entry and not ref_paths:
-                ref_paths = [
-                    self._resolve_image_path(p) for p in entry["reference_paths"]
-                ]
+            explicit_paths = entry.get("reference_paths")
+            if explicit_paths is not None and ref_ids:
+                for ref_id, ref_path in zip(ref_ids, explicit_paths, strict=True):
+                    if ref_id not in self._id_to_path:
+                        self._id_to_path[ref_id] = self._resolve_image_path(ref_path)
+            ref_paths = [self._id_to_path.get(rid) or self._resolve_image_path(rid) for rid in ref_ids]
+            if explicit_paths is not None and not ref_ids:
+                ref_paths = [self._resolve_image_path(p) for p in explicit_paths]
 
             self.queries.append(
                 CIRQuery(

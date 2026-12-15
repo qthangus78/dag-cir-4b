@@ -22,6 +22,8 @@ def compute_hard_negative_cir_loss(
     clone_margin: float = 0.10,
     hn_weight: float = 0.5,
     clone_weight: float = 0.25,
+    known_positive_ids: Any | None = None,
+    clone_mask: Any | None = None,
 ) -> tuple[Any, dict[str, float]]:
     """Computes the CIR training loss.
 
@@ -34,6 +36,9 @@ def compute_hard_negative_cir_loss(
         target_ids:    optional [B] long, image index of each target. Other rows
                        sharing the same target are masked out of the in-batch
                        negatives (CIRR reuses targets, so they are false negatives).
+        known_positive_ids: optional [B, P] long, all annotated positive image
+                            indices per query, padded with -1.
+        clone_mask:    optional [B] bool, True when the query has a non-positive reference.
     """
     import torch
     import torch.nn.functional as F
@@ -44,7 +49,8 @@ def compute_hard_negative_cir_loss(
     # 1. In-batch InfoNCE (query -> target), hard negatives added to the denominator
     logits = torch.matmul(composed_q, target_pos.T) / temperature  # [B, B]
     if target_ids is not None:
-        same_target = target_ids.unsqueeze(0) == target_ids.unsqueeze(1)
+        positives = target_ids.unsqueeze(1) if known_positive_ids is None else known_positive_ids
+        same_target = (positives.unsqueeze(2) == target_ids.reshape(1, 1, -1)).any(dim=1)
         off_diag = ~torch.eye(batch, dtype=torch.bool, device=device)
         logits = logits.masked_fill(same_target & off_diag, float("-inf"))
 
@@ -72,7 +78,11 @@ def compute_hard_negative_cir_loss(
 
     # 3. Anti-clone reference repulsion: cos(q, pos) >= cos(q, ref) + clone_margin
     ref_sim = (composed_q * ref_agg).sum(dim=-1, keepdim=True)
-    loss_clone = F.relu(ref_sim - pos_sim + clone_margin).mean()
+    clone_violations = F.relu(ref_sim - pos_sim + clone_margin).squeeze(1)
+    if clone_mask is None:
+        loss_clone = clone_violations.mean()
+    else:
+        loss_clone = (clone_violations * clone_mask).sum() / clone_mask.sum().clamp_min(1)
 
     total = loss_infonce + hn_weight * loss_hn + clone_weight * loss_clone
     stats = {

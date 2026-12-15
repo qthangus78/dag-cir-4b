@@ -160,6 +160,33 @@ data/CIRR/
 
 Check: `CIRRDataset("data/CIRR", split="val")` must load 4,181 queries over 2,297 images (test1: 4,148 / 2,315; train: 28,225 queries over 16,939 images). The baseline configs `configs/p0_stage1_only.yaml` (backbone only) and `configs/p0_native_rerank.yaml` (backbone + reranker, no DAG head) are frozen snapshots for the P0 baseline runs in `docs/experiments/`.
 
+### External CIR data import
+
+The default training command uses CIRR train. For the optional augmented set, follow the [external data guide](docs/research/external-cir-import.md). The FashionIQ importer selects queries and their images. `mine_fashion_cir_gallery.py` builds the gallery used by the merger. The MERIT importers also require `requests` (`python -m pip install requests`).
+
+The current training set is `data/cirr_augmented_multi/` with **31,116 queries and 27,017 gallery images**. For the optional BGE head experiment, add `--train-data-dir data/cirr_augmented_multi --save-path checkpoints/dag_cir_augmented.pt` to Step A. Keep `--data-dir data/CIRR` for checkpoint selection on official CIRR val. To use this checkpoint for retrieval, set `retriever.dag_head.checkpoint_path` to the same path in the BGE retrieval config. Default Shared Qwen retrieval skips Step A.
+
+To rebuild the current set, first prepare the base sources above, including both MERIT evaluation cohorts. Then run
+
+```powershell
+python scripts/import_merit_multi.py
+python scripts/merge_external_cir_train.py --include-merit-multi
+```
+
+The merger keeps 2,500 FashionIQ images by default with `--include-merit-multi`, preserving every positive and hard negative and filling the remaining slots from the saved BGE rankings. The 3,878 reference-only images remain available via `reference_paths`. To reproduce the intermediate 28,517-image gallery, add `--fashion-gallery-size 4000 --output data/cirr_augmented_multi_4000` to the merge command.
+
+#### Offline label distillation
+
+Run `python scripts/export_cir_review.py` after the merge. Keep the older `data/cirr_augmented/corpus_train.json`, the [CIRR review export](docs/research/cir-labeling-kaggle.md), Phuc's Hybrid v2 output, the [six hard CIRR train shards](docs/experiments/2026-12-12-cirr-few-shot-checklist-retry-1080.md) and all seven `artifacts/kaggle/external-cir/source32-retry-merit/*/*/output/external-retry.zip` files available locally. The script writes a separate training manifest under `data/cirr_distill/` and restores missing positive IDs from the older train gallery. For Step A, use `--train-data-dir data/cirr_distill --save-path checkpoints/dag_cir_distill.pt` and keep `--data-dir data/CIRR` for validation. The teacher is used only through exported labels. See [ADR 0010](docs/decisions/0010-offline-label-distillation.md) for label rules and [dataset counts](docs/research/external-cir-import.md).
+
+In `outputs/cir_review/`, join each source's `queries.jsonl` and `labels.jsonl` on `query_id`. Resolve ordered `reference_ids` via `images.jsonl` relative to that directory. The text-only `MERIT_queries.zip` contains three separate JSONL files and editing instructions. Review files contain rejected candidates and must stay separate from the filtered training manifest.
+
+Running the merger without flags reproduces the older Kaggle review set in `data/cirr_augmented/` (29,960 queries and 23,347 gallery images). Its cached train index covers a different set of IDs. Build a matching index before retrieval on the current gallery.
+
+This variant reuses part of the published MERIT test split for training. Only the frozen 80 MERIT holdout and 30 shoe validation queries remain evaluation sets for MERIT. Use `--plan-only` on the importer to inspect the selection before downloading images.
+
+Optionally run `python scripts/check_merit_gallery.py` to compare visual similarity to positive images for hard negatives and unjudged items of the same category in the new gallery. The frozen BGE-VL-large diagnostic writes `artifacts/merit_multi/gallery_check.json` and does not modify the gallery.
+
 ### Step A — Optional BGE experiment with a trained DAG-CIR head
 
 The head trainer defaults to `configs/default_4b_pipeline.yaml` and requires BGE features. To use that model after training, pass `--config configs/default_4b_pipeline.yaml` to both Steps B and C and choose a separate BGE index directory.
@@ -317,6 +344,25 @@ Point this example at a ZIP exported with phase IDs and at the gallery index ver
 python scripts/check_retrieval_export.py --zip outputs/cirr_public_submission/codabench_submission.zip `
   --queries-csv artifacts/codabench_public/queries.csv --index-dir artifacts/codabench_public_index
 ```
+
+### External CIR galleries and review on Kaggle
+
+The [external CIR runbook](docs/experiments/2026-12-14-external-cir.md) reproduces the historical 23,347-image gallery in `data/cirr_augmented/`. Its frozen IDs and counts apply only to that run. `python kaggle/build_external_cir.py --stage` packages that snapshot. Build each notebook with `--job embed` or `--job mine`. Run `python kaggle/collect_external_cir.py <job> <version>` with the version returned by Kaggle. Use `--local` to verify an existing download.
+
+| Job | Output under `artifacts/kaggle/external-cir/` |
+| --- | --- |
+| `embed` | `embed-v<version>/indexes/` with the merged train index and three evaluation galleries. Qwen 2B encodes only new gallery images. |
+| `mine` | `mine-v<version>/judge_train.jsonl` and `judge_val.jsonl` with candidates and controls for offline Qwen 32B review. The job stops before 32B inference. |
+
+### External Source-ID checklist retries
+
+Run `python kaggle/external_source_retry.py build` locally after downloading the versioned `output/external-source.zip` files under `artifacts/kaggle/external-cir/source32-v1/<owner>/<slug>/`. The builder verifies available ZIPs, reports missing shards and writes private notebooks and a plan under `source32-retry-v2/`. It does not launch GPU sessions. Check current quota before launching any notebook.
+
+Keep the original private Kaggle notebook attached as a kernel source. The retry notebook verifies the parent ZIP and checkpoint hashes before scoring. The first deployed shard also supports its embedded checkpoint.
+
+The notebooks reuse the original calls and repair unambiguous candidate-only responses. They retry invalid responses, negative candidates in queries with a missed official target, false-positive hard negatives and mandatory visual checks marked U or Z. They reassess eligibility after 672 px before the 896 px pass. Earlier retries count toward the two-call limit. Each task uses the latest valid independent retry for the visual decision and flags conflicting evidence for review. Official labels remain intact. These outputs are for offline research only.
+
+Save each new ZIP at `source32-retry-v2/<owner>/<slug>/output/external-retry.zip`. Run `python kaggle/external_source_retry.py verify` to replay the scheduled calls and final decisions on CPU. Check unprocessed counts before interpreting the results.
 
 ### Offline CIRR data generation on Kaggle
 
