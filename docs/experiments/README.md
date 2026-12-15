@@ -9,6 +9,7 @@ Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lượ
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
+| 2026-12-15 | [Chạy lại PinPoint holistic ở HEAD](2026-12-15-pinpoint-holistic-head.md) | PinPoint, 7.635 query | — | — | Lượt sẽ chấm. Commit sạch `f996af0`, `complete=true`, top 50 trùng hoàn toàn với v1, P95 1,98 s. |
 | 2026-12-15 | [So sánh verifier holistic và per-condition](2026-12-15-cirr-condition-compare.md) | CIRR val, 4.181 query | 64,77% | 89,50% | Số liệu của holistic/fused. Per-condition `geomean+h+s0.5/fused` đạt 64,49%, ΔAP@10 −0,27 [−0,47; −0,08], nên giữ holistic (ADR 0009). |
 | 2026-12-15 | [Inference PinPoint với verifier per-condition](2026-12-15-pinpoint-per-condition-full.md) | PinPoint, 7.635 query | — | — | Ablation, chấm sau 23/12. `complete=true`, 1.094 query đi đường per-condition, Stage 2 P95 3,55 s. |
 | 2026-12-14 | [Inference PinPoint đủ 7.635 query](2026-12-14-pinpoint-shared-qwen-full.md) | PinPoint, 7.635 query | — | — | Chưa chấm nhãn. Kết quả `complete=true`, commit sạch, verifier và trộn điểm trung bình 1,40 s/query, P95 1,98 s. Mọi query đi đường holistic. |
