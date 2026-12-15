@@ -127,9 +127,16 @@ Lần chấm đầu tiên ghi `docs/submissions/final_pinpoint_eval_lock.json`. 
    kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-per-condition" --accelerator NvidiaRtxPro6000 --timeout 32400
    ```
 
-3. **Chấm.** Chỉ chấm YAML của phương pháp đã chọn theo luật trong ADR 0009, sau khi ADR được chuyển sang "Đã chọn":
+3. **Chấm.** Chỉ chấm YAML của phương pháp đã chọn theo luật trong ADR 0009, sau khi ADR được chuyển sang "Đã quyết định". Ngày 2026-12-15, ADR 0009 đã chọn **holistic**:
    - Nếu chọn per-condition: dùng `--config configs/shared_qwen_per_condition.yaml` với lượt chạy ở bước 2.
-   - Nếu chọn holistic: chạy lại PinPoint ở HEAD với `--config configs/shared_qwen_huy_phuc.yaml`, rồi chấm lượt đó. Trước hạn, không chấm lượt v1 ở **bất kỳ commit nào cũ hơn commit thêm `_locks_in_git_history`** (gồm `33bf254`, `0b35c38`, `0c3fc4e`), vì code khóa ở các commit đó chưa đọc lịch sử git.
+   - Nếu chọn holistic: chạy lại PinPoint ở HEAD với `--config configs/shared_qwen_huy_phuc.yaml`, rồi chấm lượt đó.
+
+     ```powershell
+     py -3.14 kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_huy_phuc.yaml --slug cs419-pinpoint-holistic-head
+     kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-holistic-head" --accelerator NvidiaRtxPro6000 --timeout 32400
+     ```
+
+   - Trước hạn, không chấm lượt v1 ở **bất kỳ commit nào cũ hơn commit thêm `_locks_in_git_history`** (gồm `33bf254`, `0b35c38`, `0c3fc4e`), vì code khóa ở các commit đó chưa đọc lịch sử git.
    - Ngay trước khi chấm, chạy `git fetch --all --prune` để thấy khóa mà thành viên khác vừa push. Nếu không đọc được lịch sử git, script sẽ dừng.
    - Trước hạn, khóa chỉ cho chấm **một** phương pháp. Từ bản này, khóa còn đọc mọi bản `final_pinpoint_eval_lock.json` từng được commit trên mọi ref. Vì vậy sau khi chấm phải **commit và push file khóa ngay**.
    - Sau hạn, script replay thêm mọi cách gộp điểm từ `verifier_detail`. Lúc đó lượt v1 có thể chấm làm ablation, bằng cách checkout `33bf254`.

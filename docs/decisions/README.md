@@ -15,4 +15,4 @@ ADR chỉ được thêm, không sửa nội dung cũ. Muốn đổi một quy�
 | [0006](0006-cirr-on-demand-judge-graphs.md) | Sinh graph bổ sung bằng Qwen3-VL 32B đã nạp | Bị thay thế bởi [0007](0007-cirr-source-id-top8-direct.md) |
 | [0007](0007-cirr-source-id-top8-direct.md) | Source-ID Top 8 với một lượt chấm trực tiếp | Đã chọn cho đợt gán nhãn offline |
 | [0008](0008-shared-qwen-retrieval-verifier.md) | Truy hồi và verifier Qwen dùng chung trọng số | Cấu hình ứng viên. Đã [benchmark trên CIRR val và đối chiếu index](../experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md). |
-| [0009](0009-clause-condition-splitter.md) | Bộ tách điều kiện theo mệnh đề cho verifier per-condition | Đề xuất, chờ so sánh trên CIRR val |
+| [0009](0009-clause-condition-splitter.md) | Bộ tách điều kiện theo mệnh đề cho verifier per-condition | Đã quyết định giữ holistic: per-condition thua trên [CIRR val](../experiments/2026-12-15-cirr-condition-compare.md) (ΔmAP@10 −0,27, CI 95% [−0,47; −0,08]). |

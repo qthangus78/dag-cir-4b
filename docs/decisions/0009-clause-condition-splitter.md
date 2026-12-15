@@ -1,6 +1,6 @@
 # 0009. Bộ tách điều kiện theo mệnh đề cho verifier per-condition
 
-- **Trạng thái:** Đề xuất. Chờ kết quả so sánh trên CIRR val.
+- **Trạng thái:** Đã quyết định ngày 2026-12-15: **giữ verifier holistic**, không dùng per-condition. Per-condition thua trên CIRR val theo luật chọn ở mục 3, xem [kết quả so sánh](../experiments/2026-12-15-cirr-condition-compare.md).
 - **Ngày:** 2026-12-15
 - **Yêu cầu liên quan:** DR-02, CR-03, CR-04, CR-05, CR-06
 
@@ -35,6 +35,18 @@ Vì vậy hiện chưa có số đo nào cho phần per-condition.
    - Mỗi dòng `stage2.jsonl` lưu điểm thô trong `verifier_detail`.
    - Trước hạn 23/12, `scripts/score_pinpoint.py --config <yaml>` chỉ chấm bản trộn điểm của phương pháp đã chọn.
    - Phần replay các biến thể trên PinPoint chỉ chạy sau hạn, như một ablation.
+
+## Kết quả
+
+Lượt chạy `tnina2612/cs419-cirr-condition-compare` (commit `4fec7e9`) so sánh trên 4.181 query CIRR val. Bộ tách đã tách 719 query.
+
+| Tập | `holistic/fused` mAP@10 | `geomean+h+s0.5/fused` mAP@10 | ΔAP@10 [CI 95%] |
+| :--- | ---: | ---: | :--- |
+| Toàn bộ (4.181) | 64,77 | 64,49 | −0,27 [−0,47; −0,08] |
+| Query được tách (719) | 65,60 | 64,02 | −1,59 [−2,73; −0,44] |
+
+- Theo luật ở mục 3, per-condition không đạt: mAP@10 thấp hơn, và cả khoảng tin cậy nằm dưới 0. Mọi biến thể gộp điểm khác cũng thua holistic.
+- Phương pháp chính thức vẫn là `configs/shared_qwen_huy_phuc.yaml`. Config `shared_qwen_per_condition.yaml` và lượt PinPoint `tnina2612/cs419-pinpoint-per-condition` được giữ lại làm ablation. Ablation này chỉ được chấm sau hạn 23/12.
 
 ## Hệ quả
 
