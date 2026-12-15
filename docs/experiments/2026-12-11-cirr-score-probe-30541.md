@@ -16,7 +16,7 @@ python -m unittest discover -s tests -q
 kaggle -W kernels push -p artifacts/kaggle/cirr-candidate-judge/score-probe-30541/notebook --accelerator NvidiaRtxPro6000 --timeout 1800
 ```
 
-76 test đạt, 3 bỏ qua. Notebook kiểm đủ chín đường dẫn ảnh train và tám cặp khóa. Phiên 1 đã được Kaggle nhận. [Log phiên](https://www.kaggle.com/code/thngtrnnhquc/cirr-top8-score-probe-30541/versions/1/log)
+76 test đạt, 3 bỏ qua. [Notebook phiên 1](../../artifacts/kaggle/cirr-candidate-judge/score-probe-30541/notebook/cirr-top8-score-probe-30541.ipynb) kiểm đủ chín đường dẫn ảnh train và tám cặp khóa. Kaggle đã hoàn tất phiên này.
 
 ## Rà ảnh và kết quả lịch sử
 
@@ -34,11 +34,11 @@ Chỉ số rà nhãn là giá trị nhỏ hơn giữa precision của nhãn dư�
 
 ## Kết quả hai điều kiện direct
 
-Đã tải kết quả phiên 1 và đối chiếu SHA-256 của cấu hình và 16 phản hồi. Mỗi điều kiện trả bảy A và một B hợp lệ, khớp cả tám nhãn rà ảnh. Cả hai chỉ chấm ảnh 4 âm vì thấy bốn chó. Thêm điểm S1 và reranker không làm đổi nhãn cặp nào.
+Đã đối chiếu SHA-256 của [cấu hình](../../artifacts/kaggle/cirr-candidate-judge/score-probe-30541/verified-output/run_config.json) và [16 phản hồi](../../artifacts/kaggle/cirr-candidate-judge/score-probe-30541/verified-output/rows.jsonl) với [manifest phiên 1](../../artifacts/kaggle/cirr-candidate-judge/score-probe-30541/verified-output/manifest.json). Mỗi điều kiện trả bảy A và một B hợp lệ, khớp cả tám nhãn rà ảnh. Cả hai chỉ chấm ảnh 4 âm vì thấy bốn chó. Thêm điểm S1 và reranker không làm đổi nhãn cặp nào.
 
 | Điều kiện | Token đầu vào | Token sinh | Thời gian sinh theo batch |
 | --- | ---: | ---: | ---: |
 | Hai ảnh và modification | 3.656 | 235 | 15,35 giây |
 | Thêm điểm và hạng S1/rerank | 4.451 | 204 | 3,67 giây |
 
-Tải Qwen 32B mất 672,54 giây. Hai điều kiện chạy theo thứ tự cố định với một lần tải model. Tỷ lệ thời gian sinh giữa hai điều kiện có thể chịu ảnh hưởng khởi động. Một query dùng để chẩn đoán khác biệt giữa prompt, chưa đủ để ước lượng độ tin cậy của cả tập. [Output phiên](https://www.kaggle.com/code/thngtrnnhquc/cirr-top8-score-probe-30541/versions/1/output)
+Tải Qwen 32B mất 672,54 giây. Hai điều kiện chạy theo thứ tự cố định với một lần tải model. Tỷ lệ thời gian sinh giữa hai điều kiện có thể chịu ảnh hưởng khởi động. Một query dùng để chẩn đoán khác biệt giữa prompt, chưa đủ để ước lượng độ tin cậy của cả tập. [Bảng đối chiếu cục bộ](../../artifacts/kaggle/cirr-candidate-judge/score-probe-30541/verified-output/comparison.json)

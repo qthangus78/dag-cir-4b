@@ -18,8 +18,8 @@ kaggle -W kernels push -p artifacts/kaggle/cirr-candidate-judge/direct-probe-547
 
 ## Kết quả
 
-75 test đạt, 3 test bỏ qua do thiếu dependency. Kiểm tra notebook xác nhận cùng tám ảnh cho cả hai model, trần 900 token và nhãn U giả lập được phân xử bằng xác suất. Kaggle nhận phiên 1. [Log Kaggle](https://www.kaggle.com/code/thngtrnnhquc/cirr-direct-probe-5477-8b-32b/versions/1/log)
+75 test đạt, 3 test bỏ qua do thiếu dependency. Kiểm tra [notebook phiên 1](../../artifacts/kaggle/cirr-candidate-judge/direct-probe-5477/cirr-direct-probe-5477-8b-32b.ipynb) xác nhận cùng tám ảnh cho cả hai model, trần 900 token và nhãn U giả lập được phân xử bằng xác suất.
 
-Kaggle báo `CANCEL_ACKNOWLEDGED`. Phiên này chưa cho số đo 8B/32B. Sau khi làm rõ yêu cầu, tám ảnh được rà trực tiếp trên ảnh gốc.
+Kaggle xác nhận đã hủy phiên 1 (`CANCEL_ACKNOWLEDGED`). Phiên này chưa cho số đo 8B/32B. Tám ứng viên sau đó được rà trực tiếp trên ảnh gốc.
 
 Hai file nguồn của probe đã được chuyển vào [bản lưu cục bộ](../../outputs/artifact_archive/cleanup-2026-12-12/kaggle/). Để dựng lại notebook bằng lệnh trên, chép `build_cir_direct_probe.py` và `cir_candidate_direct_probe.py` từ bản lưu về `kaggle/`. Notebook đã dựng và ảnh rà vẫn nằm trong thư mục probe dưới `artifacts/kaggle/cirr-candidate-judge/`.

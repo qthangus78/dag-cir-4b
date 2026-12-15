@@ -1,6 +1,6 @@
 # Hướng dẫn đọc hiểu dự án DAG-CIR-4B
 
-- **Ngày viết:** 26/11/2026. Viết sau khi đọc toàn bộ repo: tài liệu, config, code, test và các thí nghiệm đã chạy.
+- **Cập nhật ngày 15/12/2026** cho hai cấu hình truy hồi và tập train mở rộng.
 - **Dành cho:** thành viên nhóm muốn hiểu mọi phần đã làm, biết còn thiếu gì và cần học gì để làm tiếp.
 - **Cách đọc:** §1–2 đọc trước (khoảng 15 phút). §3–5 đọc khi ngồi cạnh code. §6–8 trước khi nhận việc. §9–11 là giáo trình tự học.
 
@@ -34,24 +34,25 @@ Tra luật trong [requirements.md](requirements.md), lý do thiết kế trong [
 | Tập | Vai trò | Đặc điểm cần nhớ |
 | :--- | :--- | :--- |
 | CIRR | `train` để huấn luyện, `val` để đánh giá cục bộ và đối chiếu phase Training – Public Test theo Q6 | Ảnh NLVR2. Mỗi truy vấn có **1 ảnh tham chiếu** và **1 ảnh đúng** (`target_hard`). Có nhóm 6 ảnh gần giống nhau (`img_set`) dùng làm hard negative. CIRR `test1` giữ kín nhãn. |
+| [FashionIQ, M-FashionIQ và MERIT](research/external-cir-import.md) | Bổ sung cho train và đánh giá riêng | 2.891 truy vấn train gồm 500 FashionIQ, 500 M-FashionIQ và 1.891 MERIT. Đánh giá riêng trên 260 truy vấn. |
 | PinPoint | Private test, **chỉ chấm**, cấm train | 109.601 ảnh, trung bình **9,1 ảnh đúng** và **32,8 hard negative** mỗi truy vấn, **13,4% truy vấn 2 ảnh**, **16,7% dạng câu hỏi**, 6 paraphrase mỗi truy vấn. |
 
-Điểm mấu chốt: train trên CIRR (một ảnh đúng, ảnh tự nhiên) nhưng bị chấm trên PinPoint (nhiều ảnh đúng, ảnh Pinterest, nhiều bẫy). Mọi quyết định thiết kế xoay quanh khoảng cách này.
+Bản ghép đã chốt `data/cirr_augmented_multi/` có 31.116 truy vấn và 27.017 ảnh gallery. Khi train head BGE, truyền `--train-data-dir data/cirr_augmented_multi` và chọn checkpoint trên CIRR val. Shared Qwen mặc định chạy trực tiếp bằng trọng số phát hành. Tách các phép đo trên tập ngoài và trên các nhóm truy vấn khó khỏi kết quả toàn bộ CIRR val.
 
 **Chấm điểm.** 60% hiệu năng (chất lượng mAP@K / Recall@K với K ∈ {1, 5, 10, 25, 50} **và** hiệu quả tính toán: độ trễ, bộ nhớ). 40% báo cáo (tính mới, phân tích sâu, so baseline). +20% bonus (sản phẩm demo).
 
-**Luật "tử hình".** Không train trên PinPoint. Tổng tham số ≤ 4B. Chỉ model open-weight, không API đóng. Inference tự động 100%. Kết quả nộp phải đến từ đúng phương pháp trong báo cáo. Chi tiết: [requirements.md](requirements.md) §2–4.
+**Luật thi.** Không train trên PinPoint. Tổng tham số ≤ 4B. Chỉ model open-weight, không API đóng. Inference tự động 100%. Kết quả nộp phải đến từ đúng phương pháp trong báo cáo. Chi tiết: [requirements.md](requirements.md) §2–4.
 
 Tra hạn chính thức trong [yêu cầu môn học §10](requirements.md#10-liêm-chính-học-thuật--mốc-thời-gian) và lịch nội bộ trong [kế hoạch ba tuần §5](three-week-execution-plan.md#5-timeline-và-mốc-ra-quyết-định).
 
-**Hệ thống hiện tại** (bản thực sự chạy được, không phải bản trong kế hoạch):
+**Nhánh BGE-VL và DAG-CIR.** Sơ đồ dưới mô tả các đối chứng P0/P1. Cấu hình train `default_4b_pipeline.yaml` bật head và cần checkpoint đã train.
 
 ```
 câu văn bản ──► Stage 0: QueryNormalizer (regex, 0 tham số)
                      │ canonical_text, cờ phủ định / swap
 ảnh tham chiếu ─┐    ▼
                 └► Stage 1: BGE-VL-large (0,428B) → truy vấn composed → FAISS FlatIP → top-50
-                     │ (DAG head 0,010B có trong code nhưng CHƯA TRAIN, đang tắt)
+                     │ (P0/P1 tắt DAG head)
                      ▼
                 Gate: chọn rerank 15 hay 50 ứng viên (theo margin top1–top5, phủ định, nhiều ảnh)
                      ▼
@@ -61,6 +62,10 @@ câu văn bản ──► Stage 0: QueryNormalizer (regex, 0 tham số)
 ```
 
 Tổng tham số đo chính xác: **2.555.148.545** (không head) hoặc **2.565.578.497** (có head), khoảng 64% trần 4B.
+
+**Shared Qwen mặc định.** Cấu hình [shared_qwen_huy_phuc.yaml](../configs/shared_qwen_huy_phuc.yaml) dùng Qwen3-VL-Embedding-2B cho toàn bộ ảnh tham chiếu cùng câu sửa đổi. Verifier Qwen3-VL-Reranker-2B dùng chung bộ mã hóa ảnh và embedding token với nhánh truy hồi. [ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md) giải thích cách đếm 3.536.942.080 tham số. Chạy cả hai tầng với `--phase all` và dùng index Shared Qwen 2.048 chiều.
+
+**Rà nhãn offline.** S1, reranker 8B và bộ chấm 32B chỉ dùng cho nghiên cứu. Đầu ra giữ `train_eligible: false` và `valid_for_submission: false`. Xem [quy trình CIRR](research/cir-labeling-kaggle.md) và [quy trình tập ngoài](experiments/2026-12-14-external-cir.md).
 
 ---
 
@@ -93,7 +98,8 @@ Tổng tham số đo chính xác: **2.555.148.545** (không head) hoặc **2.565
 1. [Spike rewriter Qwen](experiments/README.md#spike-rewriter-qwen): thử VLM 0,8B làm bộ viết lại truy vấn, **thất bại**.
 2. [experiments/2026-11-25-p0-stage1-baseline-cirr-val.md](experiments/2026-11-25-p0-stage1-baseline-cirr-val.md): mốc tầng 1 trên cả CIRR val.
 3. [experiments/2026-11-25-p0-rerank-cirr-val-subset.md](experiments/2026-11-25-p0-rerank-cirr-val-subset.md): reranker + quét 8.064 điểm grid trên shard 0/14.
-4. [experiments/2026-11-25-p1-heldout-shard7.md](experiments/2026-11-25-p1-heldout-shard7.md): kiểm chứng cấu hình P1 trên shard chưa dùng. Đây là kết luận hiện hành.
+4. [experiments/2026-11-25-p1-heldout-shard7.md](experiments/2026-11-25-p1-heldout-shard7.md): kiểm chứng cấu hình P1 trên shard chưa dùng.
+5. [Benchmark Shared Qwen](experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md) đo trên đủ 4.181 truy vấn CIRR val.
 
 ### Bước 4. Code (khoảng 4–6 giờ)
 
@@ -117,9 +123,10 @@ src/submission/codabench_exporter.py   kiểm tra + ghi file nộp
 scripts/run_retrieval.py       CLI chính (một pha / hai pha, cache, khóa PinPoint)
 scripts/sweep_fusion.py        quét grid offline
 src/training/losses.py + scripts/train_dag_head.py   train head
-scripts/kaggle_run.py, scripts/kaggle_package.py, kaggle/kernel_entry.py   chạy trên Kaggle
+kaggle/build_shared_qwen_notebook.py   dựng notebook Shared Qwen
+scripts/kaggle_run.py, scripts/kaggle_package.py   đối chứng BGE trên Kaggle
 scripts/run_demo_check.py, app/server.py               demo + web app bonus
-tests/test_pipeline_and_metrics.py                     54 test về pipeline và cách đo
+tests/test_pipeline_and_metrics.py                     test về pipeline và cách đo
 ```
 
 ### Bước 5. Thực hành (khoảng 1 giờ)
@@ -130,7 +137,7 @@ Xem §11. Ít nhất chạy unit test, `run_demo_check.py`, và một lần `--p
 
 ## 3. Một truy vấn đi qua hệ thống như thế nào
 
-Phần này theo một truy vấn từ đầu đến cuối, kèm công thức đúng như code đang chạy.
+Phần này mô tả nhánh BGE-VL. Cách tạo truy vấn và chấm ứng viên của Shared Qwen nằm trong [ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md).
 
 ### Stage 0. Chuẩn hóa câu (`QueryNormalizer.normalize`)
 
@@ -153,7 +160,7 @@ File: [../src/pipeline/cir_pipeline.py](../src/pipeline/cir_pipeline.py).
 3. Tính **truy vấn composed gốc** của BGE-VL cho **từng** ảnh tham chiếu (đúng công thức của model MMRet-CLIP):
    `q_native_i = normalize(raw_text + raw_image_i)` (dùng feature **chưa** chuẩn hóa).
 4. Ghép thành một vector truy vấn `q` (`DAGCIRCombiner.compose_single`):
-   - **Head tắt** (cấu hình đang dùng): `q = normalize(mean_i q_native_i)`.
+   - **Head tắt** (P0/P1): `q = normalize(mean_i q_native_i)`.
    - **Head bật, đã train:** head tính attention của câu lên các ảnh tham chiếu, ra vector `h` và trọng số `a_i`. Sau đó `q = normalize(w · normalize(Σ a_i q_native_i) + (1 − w) · h)`, với `w = native_blend_weight = 0.55`.
    - **Head bật, chưa train, `checkpoint_path: null`:** công thức giải tích không cần train (attention bằng tích vô hướng, cổng cố định, trừ thành phần trực giao).
 5. Tìm `top-50` trên FAISS `IndexFlatIP`. Mọi vector đã chuẩn hóa L2 nên tích vô hướng chính là cosine. Ảnh tham chiếu bị loại khỏi kết quả.
@@ -241,7 +248,8 @@ File: [../src/evaluation/metrics.py](../src/evaluation/metrics.py).
 | :--- | :--- | :--- |
 | [schemas.py](../src/data/schemas.py) | `CIRQuery`, `CorpusItem`, `QueryPrediction`, `RelevanceJudgment`, `DatasetSplitGuard` | `CIRQuery.reference_ids` là list: hỗ trợ 1..N ảnh từ gốc |
 | [query_normalizer.py](../src/data/query_normalizer.py) | `QueryNormalizer` | Regex tiếng Anh + một ít tiếng Việt. Chỉ thử regex tiền tố khớp đầu tiên |
-| [cirr_dataset.py](../src/data/cirr_dataset.py) | `CIRRDataset` | Positive chỉ là `target_hard`. Ảnh `target_soft ≥ 0.5` không là positive, cũng không là negative. Hard negative = các ảnh còn lại của `img_set` |
+| [cirr_dataset.py](../src/data/cirr_dataset.py) | `CIRRDataset` | CIRR dùng `target_hard` làm ảnh đúng, bỏ `target_soft ≥ 0.5` khỏi các nhãn âm. Tập ghép đọc danh sách ảnh đúng và đường dẫn nhiều ảnh tham chiếu từ manifest. |
+| [shared_qwen.py](../src/models/shared_qwen.py) | `QwenEmbeddingBackbone` | Mã hóa chung ảnh tham chiếu và câu, kiểm tra trọng số dùng chung và chữ ký của index. |
 | [pinpoint_dataset.py](../src/data/pinpoint_dataset.py) | `PinPointEvalDataset` | Đọc bản chính thức (`.parquet` + `index_signatures.txt`). Paraphrase trùng `query_id` bị thêm hậu tố `_p<n>`. `base_query_id` = cặp ảnh tham chiếu. Tự đăng ký eval-only khi nạp |
 | [backbones.py](../src/models/backbones.py) | `BGEVLLargeBackbone`, `LightweightLocalVisualTextBackbone`, `build_backbone` | Hai bản sửa lỗi transformers 5: `_restore_checkpoint_weights` (remote code khởi tạo lại embedding sau khi nạp) và `_rebuild_position_ids`. Giải mã ảnh song song nhiều luồng. Backbone dự phòng dùng đặc trưng màu/sọc thủ công, chỉ để test |
 | [dag_cir_head.py](../src/models/dag_cir_head.py) | `build_pytorch_dag_head`, `DAGCIRCombiner`, `effective_ortho_beta`, `blend_with_native_torch` | Cùng một công thức có hai bản (torch cho train, numpy/torch cho inference). Checkpoint lưu `backbone_model`; sai backbone bị từ chối |
@@ -254,14 +262,15 @@ File: [../src/evaluation/metrics.py](../src/evaluation/metrics.py).
 | [profiler.py](../src/evaluation/profiler.py) | `SystemProfiler` | Độ trễ TB/trung vị/P95, RAM/VRAM đỉnh, phần cứng |
 | [losses.py](../src/training/losses.py) | `compute_hard_negative_cir_loss` | InfoNCE có hard negative trong mẫu số + hinge với hard negative + hinge chống bản sao |
 | [codabench_exporter.py](../src/submission/codabench_exporter.py) | `validate_predictions`, `export_codabench_submission` | ZIP public test chứa `submission.csv` theo Slide 9. Mỗi dòng có 0–50 ID ảnh duy nhất theo thứ hạng và phải có đủ truy vấn. |
-| [run_retrieval.py](../scripts/run_retrieval.py) | `phase_all/stage1/rerank/fuse`, khóa `--final-pinpoint-eval` | File dài nhất (900 dòng), phần lớn là kiểm tra toàn vẹn cache |
+| [run_retrieval.py](../scripts/run_retrieval.py) | `phase_all/stage1/rerank/fuse`, khóa `--final-pinpoint-eval` | Kiểm tra tính toàn vẹn của cache và nguồn gốc bản xuất |
 | [sweep_fusion.py](../scripts/sweep_fusion.py) | Quét grid + 2-fold + bootstrap + Pareto | Chỉ chạy trên cache CIRR |
-| [train_dag_head.py](../scripts/train_dag_head.py) | Cache feature một lần, train head, chọn epoch trên CIRR val | Augment thêm ảnh nhiễu làm tham chiếu thứ hai để attention có gradient |
-| [kaggle_run.py](../scripts/kaggle_run.py), [kaggle_package.py](../scripts/kaggle_package.py), [kernel_entry.py](../kaggle/kernel_entry.py) | Chạy hai pha trên Kaggle 2×T4 | T4 không có bf16 nhanh, nên phải dùng config fp16. fp16 là phương pháp riêng, phải kiểm chứng với bf16 |
+| [train_dag_head.py](../scripts/train_dag_head.py) | Cache feature một lần, train head, chọn epoch trên CIRR val | Giữ thứ tự nhiều ảnh thật. Chỉ thêm ảnh nhiễu cho truy vấn một ảnh theo xác suất cấu hình. |
+| [build_shared_qwen_notebook.py](../kaggle/build_shared_qwen_notebook.py) | Notebook mặc định trên Kaggle | Shared Qwen dùng chung trọng số giữa hai tầng trong một tiến trình. |
+| [kaggle_run.py](../scripts/kaggle_run.py), [kaggle_package.py](../scripts/kaggle_package.py) | Đối chứng BGE trên Kaggle 2×T4 | Khi đóng gói, script sinh `kernel/run_bge.py`. Dùng cấu hình FP16 trên T4 và kiểm chứng với BF16. |
 | [run_demo_check.py](../scripts/run_demo_check.py) | Bộ ảnh tổng hợp 22 ảnh, 4 truy vấn | Smoke test trên CPU |
-| [app/server.py](../app/server.py) | FastAPI "ComposeSearch Studio" | Dùng `default_4b_pipeline.yaml` và cho phép fallback (xem §6) |
+| [app/server.py](../app/server.py) | FastAPI "ComposeSearch Studio" | Dùng `shared_qwen_huy_phuc.yaml` và cho phép fallback (xem §6) |
 
-**Config.** [default_4b_pipeline.yaml](../configs/default_4b_pipeline.yaml) là config "đích" (có head). Các file `p0_*.yaml`, `p1_*.yaml` là ảnh chụp đóng băng cho từng thí nghiệm: **không sửa sau khi đã log**, muốn đổi thì copy ra file mới.
+**Config.** [default_4b_pipeline.yaml](../configs/default_4b_pipeline.yaml) dành cho train DAG head và các lượt BGE có head. Các đối chứng P0, P1, Top 50 và RRF được lưu nguyên bản trong [configs/](../configs/). Khi thay đổi thông số, tạo bản mới để giữ checksum của lượt cũ.
 
 ---
 
@@ -280,7 +289,7 @@ Phần lớn code không phải thuật toán mà là cơ chế bảo vệ. Cầ
 | Index khác backbone | Index ghi `backbone_model`, nạp sai thì báo lỗi | `load_gallery_index` |
 | Không tái lập được (RR-10) | Diagnostics ghi `run_config`: config + sha256, git commit, cờ dirty | `_run_config` |
 
-Quy trình review: mọi thay đổi trong `src/models`, `src/training`, `src/data`, `src/pipeline`, `configs`, `scripts` phải qua subagent `compliance-auditor` ([../.claude/agents/compliance-auditor.md](../.claude/agents/compliance-auditor.md)). Trước khi nộp chạy `/prepare-submission`.
+Xem [quy trình rà luật trong AGENTS.md](../AGENTS.md) để chọn rule theo phạm vi sửa, chạy `compliance-auditor` và kiểm tra trước khi nộp.
 
 ---
 
@@ -303,7 +312,7 @@ Quy trình review: mọi thay đổi trong `src/models`, `src/training`, `src/da
 - **P1 là đối chứng gate đã đo** trên shard 7/14 với mAP@10 thấp hơn P0 0,0085 và độ trễ trung bình ước tính khoảng một nửa. [Log P1](experiments/2026-11-25-p1-heldout-shard7.md)
 - Reranker giúp chắc chắn: +0,108 mAP@10, CI 95% [0,072; 0,142].
 - Kết quả baseline tầng 1 trên CIRR `test1` còn ở `outputs/p0_cirr_test1_stage1/results.jsonl`. Bản ZIP JSON cũ đã dọn. Phase Training – Public Test khớp `val`, gồm 4.181 truy vấn và 2.297 ảnh. [Log P0](experiments/2026-11-25-p0-stage1-baseline-cirr-val.md) · [Đối chiếu Q6](requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
-- Cấu hình ứng viên Shared Qwen dùng chung bộ mã hóa ảnh và embedding token, với 3.536.942.080 tham số đo trực tiếp. Benchmark 4.181 query val đạt mAP@10 64,79% và Recall@10 89,40% sau trộn điểm. Phép đo P1 trong bảng trên dùng shard 299 query. [Benchmark Shared Qwen](experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md)
+- Cấu hình Shared Qwen mặc định dùng chung bộ mã hóa ảnh và embedding token, với 3.536.942.080 tham số đo trực tiếp. Benchmark 4.181 query val đạt mAP@10 64,79% và Recall@10 89,40% sau trộn điểm. Phép đo P1 trong bảng trên dùng shard 299 query. [Benchmark Shared Qwen](experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md)
 - Luồng rà nhãn ngoại tuyến trên 450 query val có 3.194 ứng viên bổ sung sau khi loại ảnh trùng theo pixel. Nhãn do judge đề xuất cần rà trước khi dùng cho phép đo mở rộng. [Mining val](experiments/2026-12-12-cirr-val-s1-rerank8b-450.md) · [Checklist val](experiments/2026-12-12-cirr-val-checklist-retry-450.md)
 
 ### 6.2. Bài học rút ra từ thí nghiệm
@@ -321,9 +330,9 @@ Các điểm cần đối chiếu khi chọn cấu hình để chạy:
 | Tài liệu nói | Thực tế |
 | :--- | :--- |
 | DAG head trong thiết kế | Các lượt P0/P1 ghi ở §2 chạy với `retriever.dag_head.enabled: false`. Xem [bảng ngân sách](team-masterplan.md#bảng-ngân-sách-tham-số) để đối chiếu hai cấu hình hai tầng có và không có head. |
-| README Step C dùng `configs/default_4b_pipeline.yaml` | Config bật head với `checkpoint_path: checkpoints/dag_cir_best.pt`. Chế độ nghiêm ngặt báo `FallbackModelError` khi thiếu checkpoint. Dùng config P0/P1 tương ứng khi tái lập các lượt baseline. |
+| README Step C dùng Shared Qwen | Nếu cần tái lập BGE, chỉ định `--config` và index BGE tương ứng. Riêng `configs/default_4b_pipeline.yaml` yêu cầu checkpoint DAG head khi truy hồi nghiêm ngặt. |
 | Chú thích config ghi gate giảm khoảng 55% độ trễ | Gate mặc định giảm khoảng 9% lượt chấm trên shard tune. Kết quả P1 trên shard `7/14` phụ thuộc đối chứng. Khi giữ nguyên fusion, P1 giảm khoảng 57% lượt chấm và giảm 0,0100 mAP@10 so với rerank đủ top-50. Độ trễ của phép so này được ước tính từ cache. [Log đối chứng](experiments/2026-11-25-p1-heldout-shard7.md#đối-chứng-gate-cùng-fusion) |
-| Web app (`app/server.py`) | Dùng `default_4b_pipeline.yaml` và cho phép fallback, nên head chạy bản giải tích chưa train. Nếu quay video demo bằng model thật, nên chuyển sang config P1 |
+| Web app (`app/server.py`) | Dùng Shared Qwen và cho phép fallback. Kiểm tra trạng thái model trước khi quay video demo. |
 
 ### 6.4. Trạng thái repo
 
@@ -339,34 +348,24 @@ Theo dõi người phụ trách và đầu ra tại [kế hoạch ba tuần §4]
 - **Training – Public Test.** Dùng gói từ tài khoản nhóm trưởng đã được duyệt. Theo Q6, đối chiếu trên CIRR `val` và giữ ID phase `cirr:val:q:<pairid>` và `cirr:img:<image_id>` theo `queries.csv` và `images.csv`. Sinh bản nộp từ commit sạch, kiểm ZIP và ghi lại lần nộp. [Preflight](../README.md#local-export-preflight) · [Nhật ký nộp](submissions/log.md)
 - **Câu hỏi cho TA.** Ưu tiên quy cách Private Test (Q1), ngân sách model offline (Q5), điều kiện dùng nhãn do LLM đề xuất (Q7) và cách chọn kết quả leaderboard (Q9). [Bảng câu hỏi](requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
 - **Chuẩn bị PinPoint.** Dự trù ổ đĩa cho 109.601 ảnh và đăng ký tập chỉ đánh giá bằng `python -m src.data.pinpoint_dataset data/pinpoint` ngay sau khi tải. Ước tính lập index khoảng 30 phút ở 60–70 ảnh/s. Với P1 ở mức 5,7 s/truy vấn, rerank 7.635 query mất khoảng 12 giờ, còn khoảng 45.000 dòng paraphrase mất khoảng 70 giờ trên laptop. Xác nhận số dòng thực tế để tính số shard và ngân sách rerank.
-- **Đối chứng bổ sung.** Xem §6.3 khi chọn config và checkpoint. Có thể dùng CIRCO val và FashionIQ val để đối chiếu với CIRR. Quét lại `min_rerank_k` ∈ {15, 25, 50} trên CIRCO. Chỉ bật DAG head nếu vượt baseline trên cả CIRR val và CIRCO. Ghi kết quả của cả hai tập. [Kế hoạch đối chứng](three-week-execution-plan.md#3-thí-nghiệm-và-điều-kiện-kết-luận) · [Các hướng nghiên cứu](research/2026-11-25-sota-review.md)
+- **Đối chứng bổ sung.** Đối chiếu hai lần train head trên CIRR gốc và [tập ghép](research/external-cir-import.md), cùng đo trên CIRR val. Đánh giá khả năng ghép nhiều ảnh bằng các tập MERIT được giữ riêng.
 - **Báo cáo và demo.** Hoàn tất khai báo license ảnh CIRR/NLVR2, người chạy thí nghiệm và người sử dụng công cụ AI. Chuẩn bị video nếu chọn nộp demo bonus. [Checklist báo cáo](report/README.md)
 
 ---
 
 ## 8. Ý tưởng: đóng góp hiện có và hướng đi
 
-### 8.1. Bốn đóng góp trong masterplan: đánh giá thẳng thắn
+### 8.1. Đối chứng có thể tái lập
 
-| # | Đóng góp | Trạng thái | Nhận xét |
-| :---: | :--- | :--- | :--- |
-| 1 | Attention nhiều ảnh có điều kiện theo câu (DAG head) | Có code, chưa train, chưa đo | CIRR chỉ có 1 ảnh tham chiếu, nên augment ảnh nhiễu chỉ dạy head **bỏ qua** nhiễu, chưa dạy **ghép** hai ảnh có ích. Chưa có dữ liệu train 2 ảnh thật |
-| 2 | Loss hard negative + đẩy xa phần trực giao | Có code, chưa train | Rủi ro: head 10M tham số train trên CIRR có thể kéo embedding lệch khỏi domain gốc của BGE-VL |
-| 3 | Gate bất định cho rerank | **Đã đo** | Đóng góp có bằng chứng nhất: P1 giảm 54% độ trễ, độ chính xác giảm không có ý nghĩa thống kê. Đường cong Pareto từ `sweep_fusion.py` là hình rất tốt cho báo cáo |
-| 4 | Trộn điểm hiệu chỉnh + phạt bản sao | Có code, đã tune α | α ≈ 0,8 ổn định giữa các fold. Phạt bản sao ít ý nghĩa với PinPoint |
+| Thành phần | Bằng chứng và cách đọc |
+| --- | --- |
+| DAG head và loss | Có hỗ trợ nhiều tham chiếu và nhiều ảnh đúng. So sánh cùng backbone và gallery để đo tác động của dữ liệu MERIT. |
+| Gate và trộn điểm | [P1 trên shard 7/14](experiments/2026-11-25-p1-heldout-shard7.md) giảm số ứng viên cần chấm. Phần độ trễ ước tính từ cache phải ghi rõ phương pháp. |
+| Shared Qwen | [Benchmark toàn bộ val](experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md) có kết quả riêng cho truy hồi, verifier và trộn điểm. |
 
-### 8.2. Hướng đáng làm nhất (theo research review)
+### 8.2. Phân tích lỗi
 
-1. **Mô tả trạng thái đích bằng chữ** (target-state rewriting). Bằng chứng mạnh nhất trong bảng PinPoint: GPT-5 viết mô tả ảnh đích rồi tìm text→image đạt mAP@10 0,266, cao hơn model 7,57B. Muốn làm bản open-weight cần VLM nhỏ biết làm theo chỉ dẫn. Qwen3.5-0.8B đã thất bại; ứng viên tiếp theo là InternVL3.5-1B (kiểm tra license), hoặc thử lại trên Linux có kernel. Caption được encode bằng text tower của BGE-VL, nên không cần index mới.
-2. **Truy vấn nhiều ảnh**: tăng recall tầng 1 bằng cách chạy nhiều truy vấn (từng ảnh, trung bình, caption đích) rồi gộp bằng RRF hoặc z-score, pool 100.
-3. **Tăng tốc reranker**: dùng chung prefix (system + ảnh tham chiếu + câu) cho cả 50 ứng viên; độ phân giải bất đối xứng (tham chiếu cao, ứng viên thấp); dừng sớm theo khối.
-4. **Chưng cất reranker vào head** (stretch): dùng điểm reranker trên tập train làm nhãn mềm, train head bằng KL listwise. Đây là cách hợp lý để đóng góp #1–2 có ý nghĩa.
-
-Những hướng **không nên** làm (lý do trong research §4): thêm SigLIP2, đổi tầng 1 sang Qwen3-VL-Embedding-2B, LoRA reranker trên CIRR, rerank dạng lưới ảnh, gộp paraphrase của tập test.
-
-### 8.3. Câu chuyện cho báo cáo
-
-Một mạch kể hợp lý: "PinPoint có 4 bẫy → baseline hợp lệ mạnh nhất là CLIP-L + rerank (0,236) → nhóm dựng pipeline cùng họ dưới 4B → đóng góp đo được là gate thích nghi (Pareto độ trễ – mAP) và quy trình tune không rò rỉ → các ablation và phân tích lỗi theo loại truy vấn". Mỗi tuyên bố cần một số đo có CI.
+Dùng [750 truy vấn đã rà trên CIRR val](experiments/2026-12-13-cirr-val-hard-300.md) để phân tích trường hợp ảnh đích rơi khỏi Top 20 hoặc bị hạ hạng sau khi chấm lại. Trong đó 300 truy vấn được chọn theo lỗi của hai baseline. Giữ `target_hard` khi tính chỉ số chuẩn. Ghi riêng kết quả theo nhãn mở rộng nếu đã rà và xác nhận.
 
 ---
 
@@ -519,7 +518,7 @@ Trả lời được hết là đã nắm dự án:
 | Shard `i/n` | Lấy mỗi truy vấn thứ n bắt đầu từ i; dùng để chia việc hoặc lấy tập con cố định |
 | Fingerprint | Hash của phần config quyết định đầu ra; dùng để phát hiện cache lệch cấu hình |
 | `exact_pytorch` / `declared_architecture` | Số tham số đếm thật từ module / lấy từ config. Báo cáo phải dùng số đếm thật |
-| P0 / P1 | Cấu hình baseline (gate mặc định) / cấu hình gate chỉ dùng margin, đang chọn để nộp |
+| P0 / P1 | Cấu hình baseline (gate mặc định) / đối chứng gate chỉ dùng margin |
 | ADR | Architecture Decision Record, ghi một quyết định quan trọng |
 | Ling. Sens. | Độ nhạy điểm giữa các paraphrase của cùng một truy vấn |
 | ΔmAP%, NegRecall@10 | Độ đo mức bị hard negative lừa (chẩn đoán, không chấm điểm) |

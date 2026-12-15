@@ -42,7 +42,7 @@ Seed 419 chọn 40/80 query từ nhóm lỗi của v4. Pilot giữ 320 cặp sho
 
 ## Source-ID Top 8 có retry và kiểm lại ảnh
 
-Kế hoạch dùng 1.200 query, 9.600 cặp shortlist và 213 anchor probe, chia mười lô. Lượt chính và retry có giới hạn 900 token, lượt kiểm lại có giới hạn 350 token và dùng Grounding DINO. Hai lô tài khoản Thắng đã dừng. [Kaggle Thắng 01](https://www.kaggle.com/code/thngtrnnhquc/cirr-candidate-judge-32b-sources-top-8-thang-01/versions/1/log) · [Kaggle Thắng 02](https://www.kaggle.com/code/thngtrnnhquc/cirr-candidate-judge-32b-sources-top-8-thang-02/versions/1/log)
+Kế hoạch dùng 1.200 query, 9.600 cặp shortlist và 213 anchor probe, chia mười lô. Lượt chính và retry có giới hạn 900 token, lượt kiểm lại có giới hạn 350 token và dùng Grounding DINO. Kaggle xác nhận đã hủy cả hai lô của Thắng ở phiên 1. Mã notebook cục bộ của [lô 01](../../artifacts/kaggle/cirr-candidate-judge/sources-top8-full/thang/thang-01/cirr-candidate-judge-32b-sources-top-8-thang-01.ipynb) và [lô 02](../../artifacts/kaggle/cirr-candidate-judge/sources-top8-full/thang/thang-02/cirr-candidate-judge-32b-sources-top-8-thang-02.ipynb) ghi lại cấu hình đã dùng.
 
 ## Hybrid Top 8 32B
 
