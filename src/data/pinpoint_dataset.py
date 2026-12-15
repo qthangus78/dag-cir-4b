@@ -25,6 +25,15 @@ OFFICIAL_PARQUET = "pinpoint_licensed.parquet"
 OFFICIAL_INDEX = "index_signatures.txt"
 
 
+_MISSING_SIGNATURES = frozenset({"", "none", "nan", "null"})
+
+
+def _signature(value: Any) -> str | None:
+    """Image signature of a parquet cell, or None for the release's missing markers."""
+    text = "" if value is None else str(value).strip()
+    return None if text.lower() in _MISSING_SIGNATURES else text
+
+
 def signature_to_url(signature: str) -> str:
     """Pinterest CDN URL of a PinPoint image (from the official README)."""
     s = signature
@@ -196,10 +205,15 @@ class PinPointEvalDataset:
             seen[raw_qid] = n + 1
             qid = raw_qid if n == 0 else f"{raw_qid}_p{n}"
 
-            ref_ids = [str(row["query_image_signature"])]
-            second = row.get("query_image_signature2")
-            if second:
-                ref_ids.append(str(second))
+            first = _signature(row.get("query_image_signature"))
+            if first is None:
+                raise ValueError(f"PinPoint row {raw_qid} has no reference image signature")
+            ref_ids = [first]
+            # The release stores the string "None" (not null) when there is no second
+            # reference; treating it as an ID would make every query multi-image.
+            second = _signature(row.get("query_image_signature2"))
+            if second is not None:
+                ref_ids.append(second)
             ref_paths = [self._id_to_path.get(r, self._resolve_path(r)) for r in ref_ids]
             # Official evaluate.py groups paraphrases by the reference image pair.
             base_qid = "|".join(ref_ids)

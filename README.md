@@ -260,6 +260,23 @@ Download `cirr_shared_qwen_benchmark.zip` from the GPU notebook output. It conta
 python kaggle/check_shared_qwen_benchmark.py path/to/cirr_shared_qwen_benchmark.zip --cirr-root data/CIRR
 ```
 
+#### PinPoint on RTX PRO 6000
+
+`python kaggle/build_pinpoint_shared_qwen.py` writes three private Kaggle notebooks:
+
+- **`inputs`** (CPU, Internet on) stages the pinned checkpoints and wheels.
+- **`gallery`** (CPU, Internet on) mirrors the PinPoint release at commit `059d6e4` and its 109,600 images into ZIP shards. The images are stored as the notebook's output on Kaggle.
+- **The RTX notebook** (offline) indexes the gallery, then runs Stage 1, the verifier and fusion for all 7,635 queries.
+
+The RTX notebook never scores labels. It saves the gallery index, the rankings and `run.json` for provenance. Use `--query-limit 20` for a smoke run. Use `--resume-from owner/slug` to reuse an earlier run's gallery index, its Stage 1 and the Stage 2 lines it already wrote.
+
+`scripts/score_pinpoint.py` scores a finished run locally. It uses the one-method lock of `--final-pinpoint-eval` (DR-02) and refuses dirty trees, mismatched code or config, and incomplete or fallback runs. Before the deadline, only the fused ranking is scored. [Runbook](docs/handoff/pinpoint-kaggle-runbook.md)
+
+```powershell
+python kaggle/build_pinpoint_shared_qwen.py --query-limit 20 --slug cs419-pinpoint-shared-qwen-smoke
+python scripts/score_pinpoint.py --run-dir outputs/kaggle_runs/pinpoint/pinpoint_shared_qwen --data-dir data/pinpoint
+```
+
 ### Grouped CIRR validation and full Top-50 control
 
 Generate query-ID lists before inspecting scores. The generator groups queries by shared `img_set` images, keeps the same gallery for both splits, and excludes the queries in the historical `0/14` and `7/14` shards from the holdout. Set sample sizes according to the measured GPU budget.
