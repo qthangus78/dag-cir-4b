@@ -107,6 +107,40 @@ Script từ chối chấm trong các trường hợp sau:
 
 Lần chấm đầu tiên ghi `docs/submissions/final_pinpoint_eval_lock.json`. Phải commit file khóa này.
 
+## Verifier per-condition (ADR 0012)
+
+[ADR 0012](../decisions/0012-clause-condition-splitter.md) thêm bộ tách điều kiện theo mệnh đề. Các bước:
+
+1. **So sánh trên CIRR val trước.** Notebook này dùng lại `cs419-shared-qwen-inputs` và dataset CIRR công khai:
+
+   ```powershell
+   py -3.14 kaggle/build_cirr_condition_compare.py
+   kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-cirr-condition-compare" --accelerator NvidiaRtxPro6000 --timeout 32400
+   ```
+
+   Kết quả nằm ở `cirr_condition_compare/summary.md` và `metrics.json`. Chọn phương pháp theo luật đã chốt trong ADR 0012.
+
+2. **Chạy PinPoint với config per-condition.** Không dùng lại được index của lượt holistic, vì config và code xếp hạng đã đổi. Lượt này sẽ index lại gallery, mất khoảng 18 phút:
+
+   ```powershell
+   py -3.14 kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_per_condition.yaml --slug cs419-pinpoint-per-condition
+   kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-per-condition" --accelerator NvidiaRtxPro6000 --timeout 32400
+   ```
+
+3. **Chấm.** Chỉ chấm YAML của phương pháp đã chọn theo luật trong ADR 0012, sau khi ADR được chuyển sang "Đã quyết định". Ngày 2026-12-15, ADR 0012 đã chọn **holistic**:
+   - Nếu chọn per-condition: dùng `--config configs/shared_qwen_per_condition.yaml` với lượt chạy ở bước 2.
+   - Nếu chọn holistic: chạy lại PinPoint ở HEAD với `--config configs/shared_qwen_huy_phuc.yaml`, rồi chấm lượt đó.
+
+     ```powershell
+     py -3.14 kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_huy_phuc.yaml --slug cs419-pinpoint-holistic-head
+     kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-holistic-head" --accelerator NvidiaRtxPro6000 --timeout 32400
+     ```
+
+   - Trước hạn, không chấm lượt v1 ở **bất kỳ commit nào cũ hơn commit thêm `_locks_in_git_history`** (gồm `33bf254`, `0b35c38`, `0c3fc4e`), vì code khóa ở các commit đó chưa đọc lịch sử git.
+   - Ngay trước khi chấm, chạy `git fetch --all --prune` để thấy khóa mà thành viên khác vừa push. Nếu không đọc được lịch sử git, script sẽ dừng.
+   - Trước hạn, khóa chỉ cho chấm **một** phương pháp. Từ bản này, khóa còn đọc mọi bản `final_pinpoint_eval_lock.json` từng được commit trên mọi ref. Vì vậy sau khi chấm phải **commit và push file khóa ngay**.
+   - Sau hạn, script replay thêm mọi cách gộp điểm từ `verifier_detail`. Lúc đó lượt v1 có thể chấm làm ablation, bằng cách checkout `33bf254`.
+
 ## Ghi chú cho báo cáo (RR-05)
 
 Khi chạy theo chuỗi resume, `performance_new_queries` trong mỗi `run.json` chỉ tính các query mới chấm ở lượt đó. Khi báo cáo độ trễ và VRAM đỉnh, gộp số liệu từ mọi lượt trong chuỗi. Báo cáo phần index gallery riêng.

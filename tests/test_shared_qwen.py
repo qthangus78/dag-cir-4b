@@ -220,6 +220,7 @@ class SharedPipelineTests(unittest.TestCase):
         pipeline.gate = None
         pipeline.reranker = Mock()
         pipeline.condition_verifier = ConditionVerifier(pipeline.reranker, self.cfg)
+        pipeline.split_conditions = split_conditions
         record = Stage1Record(
             query_id="query", reference_ids=["red", "round"], reference_paths=["red.png", "round.png"],
             canonical_text="Use color from image 1 and keep shape from image 2",

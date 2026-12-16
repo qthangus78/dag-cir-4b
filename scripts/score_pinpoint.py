@@ -7,8 +7,8 @@ scores ONE method for the whole team, through the same lock as
 - it refuses a dirty git tree, a run whose ranking code or config differs from
   this checkout, an incomplete run and a fallback run;
 - it refuses a method other than the one already claimed;
-- before the deadline it scores only the fused ranking. The Stage 1 and
-  verifier-only ablations are scored only after the deadline (EV-03).
+- before the deadline it scores only the fused ranking. The Stage 1, verifier-only
+  and aggregation-replay ablations are scored only after the deadline (EV-03).
 
 Never use these numbers to choose a model, prompt, threshold or weight.
 
@@ -48,11 +48,12 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def embedded_source_sha() -> str:
+def embedded_source_sha(config_path: str = "configs/shared_qwen_huy_phuc.yaml") -> str:
     """sha256 of the code bundle the RTX notebook embeds, rebuilt from this checkout."""
+    from build_pinpoint_shared_qwen import run_bundle_paths
     from build_shared_qwen_notebook import source_bundle
 
-    return source_bundle((ROOT / "kaggle/pinpoint_shared_qwen.py", ROOT / "kaggle/pinpoint_gallery.py"))[1]
+    return source_bundle(run_bundle_paths(config_path))[1]
 
 
 def check_run(run_dir: Path, data_dir: Path, config: dict[str, Any],
@@ -92,6 +93,28 @@ def check_run(run_dir: Path, data_dir: Path, config: dict[str, Any],
     return run, rows
 
 
+def replay_variants(run_dir: Path, rows: list[dict[str, Any]], config: dict[str, Any],
+                    qrels: dict[str, Any]) -> dict[str, Any]:
+    """After the deadline: holistic vs every per-condition aggregation, replayed from raw scores."""
+    from src.evaluation.condition_replay import default_variants, replay
+    from src.pipeline.stages import Stage1Record
+
+    details = {row["query_id"]: row["verifier_detail"] for row in rows if row.get("verifier_detail")}
+    stage1 = run_dir / "stage1.jsonl"
+    if len(details) != len(rows) or not stage1.is_file():
+        print("\nNo raw verifier scores in this run: aggregation ablations skipped.")
+        return {}
+    with stage1.open(encoding="utf-8") as fh:
+        records = {r.query_id: r for r in (Stage1Record.from_json(line) for line in fh if line.strip())}
+    rankings = replay(records, details, config["fusion"], TOP_K, default_variants())
+    out = {}
+    for name, predictions in rankings.items():
+        out[f"replay:{name}"] = evaluate_predictions(predictions, qrels)
+        print(f"\n=== PinPoint · replay {name} ===")
+        print(format_metrics_markdown(out[f"replay:{name}"]))
+    return out
+
+
 def main(argv: list[str] | None = None) -> dict[str, Any]:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
@@ -102,10 +125,17 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     parser.add_argument("--output", type=Path, help="Metrics JSON (default: <run-dir>/pinpoint_metrics.json).")
     args = parser.parse_args(argv)
 
-    config = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
-    run, rows = check_run(args.run_dir, args.data_dir, config, embedded_source_sha())
+    config_file = Path(args.config).resolve()
+    try:
+        config_rel = config_file.relative_to(ROOT).as_posix()
+    except ValueError:
+        raise SystemExit(f"--config must be a YAML inside the repo, got {config_file}") from None
+    config = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    run, rows = check_run(args.run_dir, args.data_dir, config, embedded_source_sha(config_rel))
+    if run.get("config_path", config_rel) != config_rel:
+        raise SystemExit(f"The run used {run['config_path']}, not {config_rel}.")
     # Claim check BEFORE any label is read: refuses a second method before the deadline.
-    claim = _check_final_pinpoint_eval(config, TOP_K, args.config, git_dirty=_git_state()["git_dirty"])
+    claim = _check_final_pinpoint_eval(config, TOP_K, config_rel, git_dirty=_git_state()["git_dirty"])
 
     ds = PinPointEvalDataset(args.data_dir, for_training=False)
     query_ids = [q.query_id for q in ds.queries]
@@ -126,8 +156,10 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
             results.write_text(json.dumps(official_results(rows, key)), encoding="utf-8")
         print(f"\n=== PinPoint · {name} ===")
         print(format_metrics_markdown(report["metrics"][name]))
-    if not claim["after_deadline"]:
-        print("\nStage 1 and verifier-only ablations are scored only after the deadline (DR-02).")
+    if claim["after_deadline"]:
+        report["metrics"].update(replay_variants(args.run_dir, rows, config, ds.qrels))
+    else:
+        print("\nStage 1, verifier-only and aggregation ablations are scored only after the deadline (DR-02).")
     output = args.output or args.run_dir / "pinpoint_metrics.json"
     output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     _record_final_pinpoint_eval(claim)

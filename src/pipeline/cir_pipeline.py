@@ -10,6 +10,7 @@ Strictly adheres to all CS419 rules:
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 import time
 from typing import Any
@@ -32,7 +33,7 @@ from src.models.shared_qwen import (
     shared_qwen_enabled,
     validate_shared_qwen_config,
 )
-from src.pipeline.condition_splitter import split_conditions
+from src.pipeline.condition_splitter import splitter_for
 from src.pipeline.stages import Stage1Record, build_gate, fuse_record, gate_decision
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "configs/shared_qwen_huy_phuc.yaml"
@@ -234,6 +235,7 @@ class AutonomousCIRPipeline:
                 register_reranker(self.auditor, self.reranker, self.cfg)
             if self.shared_qwen:
                 self.condition_verifier = ConditionVerifier(self.reranker, self.cfg)
+        self.split_conditions = splitter_for(self.cfg)
 
         # Verify strict <= 4B compliance before serving any request
         self.auditor.verify_all()
@@ -491,8 +493,19 @@ class AutonomousCIRPipeline:
 
     def rerank_record(self, record: Stage1Record) -> tuple[dict[str, float], int, str | None]:
         """Stage 2 on the gate-selected head of the candidate pool."""
+        probs, k, route, _ = self.rerank_record_detail(record)
+        return probs, k, route
+
+    def rerank_record_detail(
+        self, record: Stage1Record
+    ) -> tuple[dict[str, float], int, str | None, dict[str, Any] | None]:
+        """`rerank_record` plus the raw verifier scores, so aggregations can be replayed offline.
+
+        The detail holds the candidate order, the holistic P(yes) when it was computed, and,
+        on the per-condition route, the condition set and each condition's satisfaction.
+        """
         if not (self.reranker_enabled and record.candidate_ids):
-            return {}, 0, None
+            return {}, 0, None, None
         if self.reranker is None:
             raise RuntimeError(
                 "Reranker not loaded (load_reranker=False): use the two-phase CLI "
@@ -501,11 +514,14 @@ class AutonomousCIRPipeline:
         k, reason = gate_decision(record, self.gate, self.adaptive_gate_enabled)
         ids = record.candidate_ids[:k]
         if self.condition_verifier is None:
-            return score_record(self.reranker, record, ids), k, reason
+            return score_record(self.reranker, record, ids), k, reason, None
 
-        conditions = split_conditions(record.query_id, record.canonical_text, record.reference_ids)
+        conditions = self.split_conditions(record.query_id, record.canonical_text, record.reference_ids)
+        detail: dict[str, Any] = {"candidate_ids": ids, "conditions": asdict(conditions)}
         if conditions.status != "ok":
-            return score_record(self.reranker, record, ids), k, f"{reason}:holistic"
+            probs = score_record(self.reranker, record, ids)
+            detail["holistic"] = [probs[cid] for cid in ids]
+            return probs, k, f"{reason}:holistic", detail
 
         verifier = self.condition_verifier
         paths = record.candidate_paths[:k]
@@ -516,6 +532,8 @@ class AutonomousCIRPipeline:
             holistic = verifier.score_holistic(
                 record.reference_paths, record.canonical_text, paths, record.removed_concepts
             )
+            detail["holistic"] = [float(p) for p in holistic]
+        detail["condition_scores"] = {key: [float(p) for p in values] for key, values in scores.items()}
         probs = {
             cid: aggregate(
                 {key: float(values[i]) for key, values in scores.items()},
@@ -523,7 +541,7 @@ class AutonomousCIRPipeline:
             )
             for i, cid in enumerate(ids)
         }
-        return probs, k, f"{reason}:per_condition"
+        return probs, k, f"{reason}:per_condition", detail
 
     def retrieve_one(self, query: CIRQuery, top_k: int | None = None) -> QueryPrediction:
         """Executes full Stage 0 -> Stage 1 -> Gate -> Stage 2 -> Fusion for one query."""

@@ -17,3 +17,4 @@ ADR chỉ được thêm, không sửa nội dung cũ. Muốn đổi một quy�
 | [0008](0008-shared-qwen-retrieval-verifier.md) | Truy hồi và verifier Qwen dùng chung trọng số | Đã [benchmark trên CIRR val và đối chiếu index](../experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md). |
 | [0009](0009-shared-qwen-default.md) | Dùng Shared Qwen làm mặc định cho truy hồi và demo | Đã chấp nhận |
 | [0010](0010-offline-label-distillation.md) | Dùng toàn bộ nhãn dương cuối của Qwen 32B cho distillation ngoại tuyến | Đã chấp nhận cho nghiên cứu |
+| [0012](0012-clause-condition-splitter.md) | Bộ tách điều kiện theo mệnh đề cho verifier per-condition | Đã quyết định giữ holistic: per-condition thua trên [CIRR val](../experiments/2026-12-15-cirr-condition-compare.md) (ΔmAP@10 −0,27, CI 95% [−0,47; −0,08]). |

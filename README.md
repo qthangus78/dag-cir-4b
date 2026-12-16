@@ -304,9 +304,16 @@ The RTX notebook never scores labels. It saves the gallery index, the rankings a
 
 `scripts/score_pinpoint.py` scores a finished run locally. It uses the one-method lock of `--final-pinpoint-eval` (DR-02) and refuses dirty trees, mismatched code or config, and incomplete or fallback runs. Before the deadline, only the fused ranking is scored. [Runbook](docs/handoff/pinpoint-kaggle-runbook.md)
 
+`--config` picks the pipeline YAML (default `configs/shared_qwen_huy_phuc.yaml`, holistic verifier). `configs/shared_qwen_per_condition.yaml` turns on the clause splitter ([ADR 0012](docs/decisions/0012-clause-condition-splitter.md)). Every Stage 2 row stores the raw holistic and per-condition scores in `verifier_detail`. Pass the same YAML to `score_pinpoint.py --config`.
+
+`python kaggle/build_cirr_condition_compare.py` writes an offline RTX notebook that runs the per-condition config on all CIRR val queries. It replays every verifier aggregation (holistic, geomean, mean, min, each with and without the holistic score) on the same candidates, and writes `metrics.json` and `summary.md` with a paired bootstrap against the holistic verifier.
+
 ```powershell
 python kaggle/build_pinpoint_shared_qwen.py --query-limit 20 --slug cs419-pinpoint-shared-qwen-smoke
-python scripts/score_pinpoint.py --run-dir outputs/kaggle_runs/pinpoint/pinpoint_shared_qwen --data-dir data/pinpoint
+python kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_per_condition.yaml --slug cs419-pinpoint-per-condition
+python kaggle/build_cirr_condition_compare.py
+git fetch --all --prune   # the lock is also read from every committed version on every ref
+python scripts/score_pinpoint.py --run-dir <run folder> --data-dir data/pinpoint --config <YAML chosen under ADR 0012, see the runbook>
 ```
 
 ### Grouped CIRR validation and full Top-50 control
