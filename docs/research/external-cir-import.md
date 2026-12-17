@@ -2,7 +2,7 @@
 
 ## Tập train đã chốt ngày 15/12/2026
 
-Đọc `data/cirr_augmented_multi/` để lấy bản hiện tại. Xem [cách ghép](#merit-nhiều-ảnh-đúng-và-nhiều-âm-khó) và [nguồn, giấy phép](../report/README.md#dataset-ngoài-dùng-để-train-hoặc-fine-tune-dr-04).
+Đọc `data/cirr_augmented_multi/` để lấy bản dùng nhãn phát hành. Ngày 15/12 chốt tập ID và gallery. Ngày 17/12 đã thay [800 câu MERIT](merit-query-paraphrases.md) trong cả bản này và `data/cirr_distill/`, giữ nguyên số truy vấn và thứ tự ảnh tham chiếu. Xem [cách ghép](#merit-nhiều-ảnh-đúng-và-nhiều-âm-khó) và [nguồn, giấy phép](../report/README.md#dataset-ngoài-dùng-để-train-hoặc-fine-tune-dr-04).
 
 | Nguồn | Truy vấn train | Ảnh gallery | Chỉ tham chiếu | Nhãn dương | Nhãn âm khó |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -21,7 +21,7 @@ Hai cột nhãn đếm cặp truy vấn–ảnh. Hai cột ảnh đếm ID riên
 
 ## Bản distillation với nhãn Qwen 32B
 
-Chạy `python scripts/export_cir_review.py` theo [ADR 0010](../decisions/0010-offline-label-distillation.md). Dùng `--train-data-dir data/cirr_distill --save-path checkpoints/dag_cir_distill.pt` cho bản đã nhận nhãn teacher. Giữ nguyên toàn bộ ID query, thứ tự tham chiếu và văn bản. Mỗi ID ảnh được tính một lần trong từng query.
+Chạy `python scripts/export_cir_review.py` theo [ADR 0010](../decisions/0010-offline-label-distillation.md). Dùng `--train-data-dir data/cirr_distill --save-path checkpoints/dag_cir_distill.pt` cho bản đã nhận nhãn teacher. Bộ xuất kiểm tra nhãn teacher theo câu gốc và áp dụng các câu đã duyệt theo `query_id` cho bản train. Thứ tự ảnh tham chiếu phải khớp. Mỗi ID ảnh được tính một lần trong từng query.
 
 | Nguồn | Query đã chấm / tổng | Qwen dương | Dương thêm | Tổng dương | Đích bị chấm âm giữ dương | Âm khó |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -39,7 +39,7 @@ Bản distillation có **27.577 ảnh gallery** và **3.868 ảnh chỉ tham chi
 
 Không dùng Qwen để tạo âm khó. CIRR lấy `img_set.members` trừ tham chiếu và `multiple_positive`. Trong số này có **1.004 cặp** có rủi ro là âm giả, gồm 592 cặp với `target_soft = 0.5` và 412 cặp với `target_soft = 1.0`. MERIT giữ âm khó phát hành sau khi chuyển 25 cặp Qwen chấm dương sang `multiple_positive`. Hai bộ Fashion để trống âm khó.
 
-`MERIT_queries.zip` chia riêng mẫu gốc, giày và tập nhiều đích. Khi chỉ sửa câu, dùng `text_to_rewrite`, giữ nguyên thứ tự và ý nghĩa của từng mã `[REF1]`, `[REF2]`, `[REF3]`. Nếu muốn gọi tên màu hay chi tiết cụ thể thay cho quan hệ với ảnh, cần xem ảnh tương ứng. Ghép câu đã sửa bằng `query_id`. Chưa thay văn bản train bằng câu viết lại.
+`MERIT_queries.zip` chia riêng mẫu gốc, giày và tập nhiều đích. Khi chỉ sửa câu, dùng `text_to_rewrite`, giữ nguyên thứ tự và ý nghĩa của từng mã `[REF1]`, `[REF2]`, `[REF3]`. Nếu muốn gọi tên màu hay chi tiết cụ thể thay cho quan hệ với ảnh, cần xem ảnh tương ứng. Ghép câu đã sửa bằng `query_id`. Trong 1.891 dòng, 800 dòng đã có `rewritten_text`, còn 1.091 dòng trống.
 
 ## Các phiên bản trước
 
@@ -102,9 +102,13 @@ Nguồn bổ sung dùng `queries-test.json` công khai, giữ `original_split=te
 
 Riêng phần MERIT mới có 1.156 truy vấn, 5.434 ảnh gallery và 1.956 ảnh chỉ làm tham chiếu. Sau gộp các nguồn, [bảng đầu trang](#tập-train-đã-chốt-ngày-15122026) đếm mỗi ID một lần.
 
-Chạy `python scripts/check_merit_gallery.py` để đối chiếu độ giống thị giác với các ảnh cùng loại chưa gán nhãn. Xem [kết quả lọc và chẩn đoán](../experiments/2026-12-15-merit-multi.md).
+Xem [kết quả lọc và chẩn đoán](../experiments/2026-12-15-merit-multi.md) để đối chiếu độ giống thị giác với các ảnh cùng loại chưa gán nhãn.
 
 ## Tái lập trong workspace
+
+**Nếu đã có bộ ngày 17/12**, giữ ba tệp `train_queries.json` trong `data/external_cir/{merit,merit_shoes,merit_multi}/`, `data/external_cir/merit_rewrites.json` và `fashion_bge/` đã lưu. Chạy lại importer có thể ghi đè caption đã sửa. Chỉ cần xuất lại nhãn thì chạy `python scripts/export_cir_review.py` từ bản ghép hiện có với [đủ đầu vào teacher](../../README.md#offline-label-distillation).
+
+**Khi dựng từ nguồn phát hành**, các lệnh dưới đây chuẩn bị bản cơ sở. Sau đó làm tiếp [bước ghép mở rộng](#merit-nhiều-ảnh-đúng-và-nhiều-âm-khó). Bộ ghép lấy trường `caption` từ manifest nguồn. Muốn tái lập đúng 800 câu ở bản ghép, dùng ba manifest đã sửa trước bước ghép. Bộ xuất distillation đọc thêm `merit_rewrites.json` nếu có và chỉ ghi bản train vào `data/cirr_distill/`. Nó không cập nhật ngược `data/cirr_augmented_multi/`.
 
 Đặt `captions/cap.<nhóm>.<split>.json` và `image_splits/split.<nhóm>.<split>.json` của [FashionIQ](https://github.com/XiaoxiaoGuo/fashion-iq/tree/f71b16c3b09ef03b02c0fed160fa072fb3b8aa16) dưới `data/external_cir/sources/fashioniq/`, với nhóm `dress`, `shirt`, `toptee` và split `train`, `val`. Đặt `asin2url.<nhóm>.txt` từ [bảng URL chính thức](https://github.com/hongwang600/fashion-iq-metadata/tree/3bb39d7d9a024d92f1b0fd0929b38d73dff24a0a/image_url) cùng thư mục. Đặt sáu file `cap.<nhóm>.<split>.mmt.json` từ [M‑FashionIQ](https://huggingface.co/datasets/iLearn-Lab/ACL26-TEMA-MCIR-Data/tree/b5051d0e668d09a65ba6b29490fb72d81d43db0e/M-FashionIQ) dưới `data/external_cir/sources/m_fashioniq/`.
 

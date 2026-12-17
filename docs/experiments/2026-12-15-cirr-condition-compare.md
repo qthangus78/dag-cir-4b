@@ -11,6 +11,8 @@
 
 ## Lệnh đã chạy
 
+> Builder trong lệnh dưới đây chỉ còn trong lịch sử Git, ví dụ tại commit `e1a758c`. Runtime `kaggle/cirr_condition_compare.py` và mã replay vẫn còn trong repo.
+
 ```powershell
 py -3.14 kaggle/build_cirr_condition_compare.py
 kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-cirr-condition-compare" --accelerator NvidiaRtxPro6000 --timeout 32400

@@ -10,6 +10,8 @@
 
 ## Lệnh đã chạy
 
+> Builder `kaggle/build_cir_direct_rejudge.py` và runtime `kaggle/cir_candidate_direct_rejudge.py` của lô 245 ca đã được dọn. Có thể xem cả hai tại commit `e1a758c`.
+
 ```powershell
 python kaggle/build_cir_direct_rejudge.py
 python -m unittest discover -s tests -v

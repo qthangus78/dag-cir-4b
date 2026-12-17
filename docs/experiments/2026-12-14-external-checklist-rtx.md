@@ -1,6 +1,6 @@
 # 2026-12-14 — Checklist Qwen 32B trên 100 truy vấn ngoài
 
-Codex chạy theo yêu cầu của Thắng bằng tài khoản `qgiaaa`. Kaggle nhận [notebook riêng tư v1](https://www.kaggle.com/code/qgiaaa/external-cir-checklist-32b-rtx/versions/1/log) lúc 11:10:53 (UTC+7). Commit `d8006813655ab67f092657974873500736d77caf`, cây Git có thay đổi. Mã pilot và [biên nhận](../../artifacts/kaggle/external-cir/checklist-rtx-v1/receipt.json) nằm cục bộ trong `artifacts/kaggle/external-cir/checklist-rtx-v1/`. SHA-256 notebook là `68ef925f165824fe9fd3c417121cea885b9d4718fec90c6fdba1059687912605`.
+Codex chạy theo yêu cầu của Thắng bằng tài khoản `qgiaaa`. Kaggle nhận [notebook riêng tư v1](https://www.kaggle.com/code/qgiaaa/external-cir-checklist-32b-rtx/versions/1/log) lúc 11:10:53 (UTC+7). Commit `d8006813655ab67f092657974873500736d77caf`, cây Git có thay đổi. Thư mục cục bộ `artifacts/kaggle/external-cir/checklist-rtx-v1/` chứa mã pilot và `receipt.json` đã được dọn. SHA-256 notebook là `68ef925f165824fe9fd3c417121cea885b9d4718fec90c6fdba1059687912605`.
 
 ## Mục tiêu và dữ liệu
 

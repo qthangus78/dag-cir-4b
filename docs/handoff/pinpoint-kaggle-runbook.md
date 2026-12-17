@@ -8,24 +8,27 @@ Tài liệu này hướng dẫn chạy `configs/shared_qwen_huy_phuc.yaml` trên
 | `cs419-pinpoint-gallery` | CPU | Bật | Tải bản phát hành PinPoint tại commit `059d6e4` (không kèm `evaluate.py`), rồi tải toàn bộ ảnh từ CDN Pinterest vào 16 file ZIP. Có file đánh dấu `.cs419_eval_only` | `pinpoint_gallery/` (khoảng 8–10 GB) |
 | `cs419-pinpoint-shared-qwen` | RTX PRO 6000 | Tắt | Index gallery, Stage 1, verifier, trộn điểm. **Không chấm nhãn** | `pinpoint_shared_qwen/` gồm index gallery (khoảng 1,8 GB) và ranking |
 
+## Trạng thái ngày 17/12/2026
+
+Nhóm đã chọn **holistic** theo [ADR 0012](../decisions/0012-clause-condition-splitter.md) trên CIRR val. [Lượt ngày 15/12](../experiments/2026-12-15-pinpoint-holistic-head.md) dùng commit sạch `f996af0`, đi đường holistic cho cả 7.635 truy vấn và đã chấm bản trộn điểm trên máy local. Hai ảnh CDN trả HTTP 403 nên index thực tế có 109.598 ảnh. Notebook vẫn ghi `labels_scored: false` và `valid_for_submission: false`.
+
+**Kiểm tra trước khi dùng GPU.** [Khóa của nhóm](../submissions/final_pinpoint_eval_lock.json) giữ fingerprint `cd1de76f590ff8b5` đến hết 23/12/2026. Ở `e1a758c`, cùng YAML và K = 50 cho `3636587c4fd3908e`. Việc đổi cấu hình mặc định trong `scripts/run_retrieval.py` và `src/pipeline/cir_pipeline.py` làm đổi hash mã xếp hạng. Bộ chấm sẽ từ chối phương pháp này trong thời gian khóa, kể cả khi Git sạch. Nếu cần số liệu cho báo cáo, dùng kết quả ngày 15/12. Giữ nguyên file khóa và lịch sử Git.
+
 ## Luật cần giữ
 
 - **DR-02.** PinPoint chỉ dùng để đánh giá. Notebook GPU không tính metric.
-- **Chỉ chấm một phương pháp trước hạn nộp.** `scripts/score_pinpoint.py` chấm trên máy local qua cùng khóa với `run_retrieval.py --final-pinpoint-eval`, tức file `docs/submissions/final_pinpoint_eval_lock.json`. Trước 23/12/2026:
-  - mỗi nhóm chỉ chấm được **một** phương pháp;
-  - chỉ chấm ranking sau trộn;
-  - Stage 1 và verifier-only chỉ được chấm sau hạn.
-
-  Lần chấm đầu tiên sẽ khóa phương pháp cho cả nhóm. Vì vậy chỉ chấm sau khi đã chốt cấu hình (16/12) và commit.
+- **Đến hết 23/12/2026**, `scripts/score_pinpoint.py` và `scripts/run_retrieval.py --final-pinpoint-eval` chỉ cho phép chấm ranking sau trộn của **một phương pháp** cho cả nhóm. Bộ chấm kiểm tra file khóa hiện tại và các phiên bản đã commit trên mọi ref.
 - **Không dùng điểm PinPoint để chọn** model, prompt, ngưỡng hay trọng số.
 - **License.** Dữ liệu PinPoint theo CC BY 4.0, ảnh theo CC BY 2.0. Giữ notebook ở chế độ riêng tư và giữ `image_attribution.json` cạnh ảnh.
-- **Rủi ro tài khoản khi dùng RTX PRO 6000.** GPU này đến từ cuộc thi `generalist-gaming-agent`. Dùng cho việc khác có thể vi phạm điều khoản Kaggle. Người dùng đã chấp nhận rủi ro này.
+- **Tài nguyên Kaggle.** Dùng GPU mà tài khoản được phép sử dụng cho đồ án. Các lệnh dưới đây minh họa cấu hình RTX PRO 6000 của lượt đã ghi nhận.
 
-## Các bước (PowerShell)
+## Các bước chạy suy luận (PowerShell)
+
+Chạy từ thư mục gốc với môi trường Python đã kích hoạt. Ví dụ dùng tài khoản mặc định `tnina2612`. Nếu chạy bằng tài khoản khác, thêm `--owner` vào cả hai lệnh dựng notebook và thay tên chủ sở hữu trong các lệnh Kaggle và `--resume-from`. Chỉ dùng kết quả từ cây Git sạch khi cần chấm.
 
 ```powershell
 # 1. Sinh notebook. Bản smoke chạy 20 query nhưng index toàn bộ gallery.
-py -3.14 kaggle/build_pinpoint_shared_qwen.py --query-limit 20 --slug cs419-pinpoint-shared-qwen-smoke
+python kaggle/build_pinpoint_shared_qwen.py --query-limit 20 --slug cs419-pinpoint-shared-qwen-smoke
 
 # 2. Hai notebook CPU, chạy song song được.
 kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\inputs" --timeout 5400
@@ -38,7 +41,7 @@ kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-shared-qwen-
 
 # 4. Smoke đạt: commit trước (scorer từ chối notebook sinh từ cây bẩn), rồi sinh bản chạy đủ.
 #    Bản này mount output smoke để dùng lại index gallery khi code và config không đổi.
-py -3.14 kaggle/build_pinpoint_shared_qwen.py --resume-from tnina2612/cs419-pinpoint-shared-qwen-smoke
+python kaggle/build_pinpoint_shared_qwen.py --resume-from tnina2612/cs419-pinpoint-shared-qwen-smoke
 kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-shared-qwen" --accelerator NvidiaRtxPro6000 --timeout 32400
 
 # 5. Tải kết quả về.
@@ -52,16 +55,16 @@ Smoke đạt khi log có đủ các dòng sau:
 - `Stage 2 20/20`;
 - `Run complete=False`. Giá trị này là đúng, vì bản smoke không bao giờ được coi là hoàn chỉnh.
 
-## Ước lượng thời gian trên RTX PRO 6000
+## Thời gian trên RTX PRO 6000
 
-Ước lượng dựa trên [benchmark CIRR của Thắng](../experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md):
+[Lượt holistic ngày 15/12](../experiments/2026-12-15-pinpoint-holistic-head.md) mất 212,1 phút cho toàn notebook. Bảng dưới đây là số đo của lượt đó.
 
-| Bước | Ước lượng |
+| Bước | Thời gian đo được |
 | --- | --- |
-| Nạp model | 2–3 phút |
-| Index 109.600 ảnh | khoảng 35–45 phút (55 ảnh/s trên CIRR train) |
-| Mã hóa 7.635 query và tìm kiếm | khoảng 2–3 phút |
-| Verifier và trộn điểm | khoảng 2,5–3,5 giờ (1,18 s/query trên CIRR; truy vấn nhiều ảnh tốn hơn) |
+| Nạp model và audit | 673 giây |
+| Index offline 109.598 ảnh | 1.090 giây |
+| Mã hóa 7.635 truy vấn và tìm kiếm | 93 giây mã hóa và 203 giây tìm kiếm |
+| Verifier và trộn điểm | Trung bình 1.396 ms, P95 1.981 ms mỗi truy vấn |
 
 Notebook dừng Stage 2 sau 7 giờ để Kaggle kịp lưu output. Nếu `run.json` có `"stopped_early": true`, sinh lại notebook với `--slug cs419-pinpoint-shared-qwen-r2 --resume-from tnina2612/cs419-pinpoint-shared-qwen`. Lượt sau dùng lại:
 
@@ -86,60 +89,26 @@ Toàn bộ output nằm trong `pinpoint_shared_qwen/`:
 
 Định dạng nộp cho Private Test trên Codabench vẫn chưa được công bố (requirements §11, Q1). Khi có quy cách, sẽ chuyển `predictions.jsonl` sang định dạng đó.
 
-## Chấm điểm (chỉ khi nhóm quyết định)
+## Chấm cục bộ khi đủ điều kiện
 
-1. Tải `pinpoint_licensed.parquet` và `index_signatures.txt` tại cùng commit vào `data/pinpoint`. Thư mục này đã được git-ignore.
-2. Chạy `python -m src.data.pinpoint_dataset data/pinpoint` một lần để đăng ký guard.
-3. Commit để cây sạch, rồi chạy:
+Chỉ dùng lệnh sau cho lượt hoàn chỉnh có mã nguồn, YAML và dữ liệu khớp với bản chạy. Đến hết 23/12 còn phải khớp fingerprint đã khóa. **Lượt tạo từ `e1a758c` không đáp ứng điều kiện này**.
+
+1. Đặt `pinpoint_licensed.parquet` và `index_signatures.txt` từ bản phát hành `059d6e4` trong `data/pinpoint/`. Đăng ký ngay bằng `python -m src.data.pinpoint_dataset data/pinpoint`.
+2. Đồng bộ các ref trước khi chấm. Kiểm tra cả cây Git hiện tại và cây dùng dựng notebook đều sạch.
+3. Chọn thư mục chứa `run.json` và `stage2.jsonl`. Bộ chấm kiểm tra hash mã nhúng, mã xếp hạng, dữ liệu, cấu hình và kết quả Stage 2. Lượt thiếu truy vấn hoặc có fallback sẽ bị từ chối.
 
 ```powershell
 $env:PYTHONIOENCODING = "utf-8"
-py -3.14 scripts/score_pinpoint.py --run-dir outputs/kaggle_runs/pinpoint/pinpoint_shared_qwen --data-dir data/pinpoint
+git fetch --all --prune
+python scripts/score_pinpoint.py --run-dir outputs/kaggle_runs/pinpoint/pinpoint_shared_qwen `
+  --data-dir data/pinpoint --config configs/shared_qwen_huy_phuc.yaml
 ```
 
-Script từ chối chấm trong các trường hợp sau:
-
-- cây git bẩn, hoặc notebook được sinh từ cây bẩn;
-- code nhúng trong notebook khác code local;
-- code xếp hạng hoặc config khác với lúc chạy trên Kaggle;
-- run chưa hoàn chỉnh hoặc dùng model fallback;
-- khóa đã được nhận cho một phương pháp khác.
-
-Lần chấm đầu tiên ghi `docs/submissions/final_pinpoint_eval_lock.json`. Phải commit file khóa này.
+Kết quả mặc định nằm trong `pinpoint_metrics.json` cạnh `run.json`. Sau 23/12, bộ chấm mới tính thêm Stage 1, verifier-only và các biến thể gộp điểm từ `verifier_detail` nếu có đủ dữ liệu.
 
 ## Verifier per-condition (ADR 0012)
 
-[ADR 0012](../decisions/0012-clause-condition-splitter.md) thêm bộ tách điều kiện theo mệnh đề. Các bước:
-
-1. **So sánh trên CIRR val trước.** Notebook này dùng lại `cs419-shared-qwen-inputs` và dataset CIRR công khai:
-
-   ```powershell
-   py -3.14 kaggle/build_cirr_condition_compare.py
-   kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-cirr-condition-compare" --accelerator NvidiaRtxPro6000 --timeout 32400
-   ```
-
-   Kết quả nằm ở `cirr_condition_compare/summary.md` và `metrics.json`. Chọn phương pháp theo luật đã chốt trong ADR 0012.
-
-2. **Chạy PinPoint với config per-condition.** Không dùng lại được index của lượt holistic, vì config và code xếp hạng đã đổi. Lượt này sẽ index lại gallery, mất khoảng 18 phút:
-
-   ```powershell
-   py -3.14 kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_per_condition.yaml --slug cs419-pinpoint-per-condition
-   kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-per-condition" --accelerator NvidiaRtxPro6000 --timeout 32400
-   ```
-
-3. **Chấm.** Chỉ chấm YAML của phương pháp đã chọn theo luật trong ADR 0012, sau khi ADR được chuyển sang "Đã quyết định". Ngày 2026-12-15, ADR 0012 đã chọn **holistic**:
-   - Nếu chọn per-condition: dùng `--config configs/shared_qwen_per_condition.yaml` với lượt chạy ở bước 2.
-   - Nếu chọn holistic: chạy lại PinPoint ở HEAD với `--config configs/shared_qwen_huy_phuc.yaml`, rồi chấm lượt đó.
-
-     ```powershell
-     py -3.14 kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_huy_phuc.yaml --slug cs419-pinpoint-holistic-head
-     kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-holistic-head" --accelerator NvidiaRtxPro6000 --timeout 32400
-     ```
-
-   - Trước hạn, không chấm lượt v1 ở **bất kỳ commit nào cũ hơn commit thêm `_locks_in_git_history`** (gồm `33bf254`, `0b35c38`, `0c3fc4e`), vì code khóa ở các commit đó chưa đọc lịch sử git.
-   - Ngay trước khi chấm, chạy `git fetch --all --prune` để thấy khóa mà thành viên khác vừa push. Nếu không đọc được lịch sử git, script sẽ dừng.
-   - Trước hạn, khóa chỉ cho chấm **một** phương pháp. Từ bản này, khóa còn đọc mọi bản `final_pinpoint_eval_lock.json` từng được commit trên mọi ref. Vì vậy sau khi chấm phải **commit và push file khóa ngay**.
-   - Sau hạn, script replay thêm mọi cách gộp điểm từ `verifier_detail`. Lúc đó lượt v1 có thể chấm làm ablation, bằng cách checkout `33bf254`.
+[So sánh trên CIRR val](../experiments/2026-12-15-cirr-condition-compare.md) đã hoàn tất. Giữ [lượt per-condition](../experiments/2026-12-15-pinpoint-per-condition-full.md) với `configs/shared_qwen_per_condition.yaml` cho ablation sau hạn. Khi chấm, dùng đúng YAML và mã nguồn của lượt đó. Không dùng điểm PinPoint để thay đổi phương pháp.
 
 ## Ghi chú cho báo cáo (RR-05)
 

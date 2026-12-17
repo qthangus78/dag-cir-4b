@@ -4,6 +4,8 @@ Codex chạy trên Windows tại commit `d8006813655ab67f092657974873500736d77ca
 
 ## Dữ liệu và lệnh
 
+> Lệnh cuối dùng `scripts/check_merit_gallery.py` tại commit `e1a758c`. Script chẩn đoán và `gallery_check.json` đã được dọn. Các bước nhập và ghép dữ liệu không phụ thuộc bước này.
+
 Dùng [MERIT bản fd1c52c](https://huggingface.co/datasets/WeiChow/merit/tree/fd1c52c3ce3f1d53f7781afa64f350564cece6e8) và hai nhóm đánh giá đã khóa. SHA-256 của `queries-test.json` là `826fc143f318e0b15847361c0a2a612680d89ba546cd5da0bd373db3a6c529b8`. Dùng CPU để đọc Parquet và kiểm tra ảnh. Lượt đầu gọi trực tiếp `index` với 24 luồng và `download_assets` với 16 luồng trên danh sách ID đã lọc. Các lệnh sau dùng lại cache đó.
 
 ```powershell
@@ -38,7 +40,7 @@ So với 2.408 ảnh MERIT trước đây, có 5.173 ảnh gia nhập gallery, g
 
 ## Độ giống thị giác của ảnh âm khó
 
-Dùng riêng encoder ảnh [BGE-VL-large](https://huggingface.co/BAAI/BGE-VL-large/tree/40fb48217f521df22a2a5bf15edd52ed1146ef05) từ `retriever` của `configs/p0_native_rerank.yaml`. Trường revision do model trả về là null. Đã đối chiếu `refs/main` và snapshot duy nhất trong cache offline với revision ở liên kết. Auditor đếm 427.616.513 tham số bằng PyTorch, MIT, `fallback_mode: false`. Mã hóa 5.434 ảnh mất 70,21 giây trên RTX 4050 Laptop, BF16, batch 48. Đây là chi phí offline. Xem `artifacts/merit_multi/gallery_check.json`.
+Dùng riêng encoder ảnh [BGE-VL-large](https://huggingface.co/BAAI/BGE-VL-large/tree/40fb48217f521df22a2a5bf15edd52ed1146ef05) từ `retriever` của `configs/p0_native_rerank.yaml`. Trường revision do model trả về là null. Đã đối chiếu `refs/main` và snapshot duy nhất trong cache offline với revision ở liên kết. Auditor đếm 427.616.513 tham số bằng PyTorch, MIT, `fallback_mode: false`. Mã hóa 5.434 ảnh mất 70,21 giây trên RTX 4050 Laptop, BF16, batch 48. Đây là chi phí offline. Kết quả lúc chạy được ghi vào `artifacts/merit_multi/gallery_check.json`.
 
 Với từng cặp truy vấn và âm khó, lấy cosine lớn nhất giữa ảnh âm và các ảnh đúng của truy vấn. Tính cùng điểm cho từng ảnh chưa gán nhãn cùng loại sản phẩm trong phần gallery mới, loại các tham chiếu và mọi nhãn của truy vấn. Phân vị là tỷ lệ ảnh đối chiếu có điểm thấp hơn cộng nửa tỷ lệ bằng điểm. Ba cặp không còn ảnh đối chiếu cùng loại.
 

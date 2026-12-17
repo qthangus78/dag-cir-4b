@@ -91,7 +91,7 @@ Trong `proposals.jsonl`, `visual_label` lưu nhãn model. `proposed_label` giữ
 
 Notebook xuất `cirr-candidate-judge-top8.zip` với `proposals.jsonl`, `ranking_proposals.jsonl`, `run_config.json` và manifest có checksum. Với lô hoàn tất, kiểm `status: complete` và đối chiếu số `pair_id` duy nhất với `pair_count`, `complete_pair_count` và danh sách cặp của cấu hình lô. Mỗi query có tám cặp gốc, tương ứng 928, 960 và 1.920 cặp ở các lô 116, 120 và 240 query. Khi gộp các lô của bản rebuild, dùng `shards.json` để đối chiếu danh sách lô, kiểm checksum và xác minh đủ 9.600 cặp duy nhất. Lô chưa đủ giữ `incomplete_pair_ids`. `first_pass_valid_rate` đo tỷ lệ qua bộ kiểm, `complete_pair_count` đo độ phủ nhãn. Độ chính xác cần bộ nhãn đối chiếu.
 
-Artifact giữ `train_eligible: false` và `valid_for_submission: false`. Việc đưa nhãn vào train còn phụ thuộc vào rà nhãn và trả lời Q5/Q7. [Câu hỏi mở](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta) · [Khai báo trong báo cáo](../report/README.md#sinh-dữ-liệu-đề-xuất-offline)
+Artifact giữ `train_eligible: false` và `valid_for_submission: false`. Theo [ADR 0010](../decisions/0010-offline-label-distillation.md), `scripts/export_cir_review.py` lấy các phán quyết dương cuối trên train để tạo bản nghiên cứu riêng `data/cirr_distill/`. Không lấy âm khó từ teacher. Q5 và Q7 vẫn mở cho bài nộp. [Câu hỏi mở](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta) · [Khai báo trong báo cáo](../report/README.md#sinh-dữ-liệu-đề-xuất-offline)
 
 ### Bản rà đã gộp ảnh trùng
 
@@ -114,6 +114,6 @@ Builder `python kaggle/build_cir_val_candidate_review.py` đọc các artifact �
 | Bundle | `sources-top8-direct-rebuild/` chứa notebook để khởi chạy. `sources-top8-direct/` giữ bundle gốc cho lô đã chạy. |
 | Checkpoint đã tải | `artifacts/kaggle/cirr-candidate-judge/sources-top8-direct/verified-output/<lô>/v1/` chứa `kaggle.log`, `download_inventory.json` và cây `cirr_candidate_judge/<run-id-prefix>/run/`. |
 | ZIP đề xuất cuối | Tìm `cirr-candidate-judge-top8.zip` trong output Kaggle của lô có manifest `complete`. Ba lô v1 đã kiểm hiện có checkpoint và chưa có ZIP cuối. |
-| Kết quả baseline/demo | `outputs/` chứa kết quả truy hồi P0/P1, holdout, demo và các bản lưu. |
+| Kết quả baseline/demo | Các lượt P0/P1 và holdout nằm trong `outputs/`. Chạy `python scripts/run_demo_check.py` để tạo lại `outputs/demo_verification/`. |
 
 [Kết quả ba lô v1](../experiments/2026-12-11-cirr-candidate-judge-sources-top8-direct.md#chi-tiết-lỗi-của-ba-lô-v1)

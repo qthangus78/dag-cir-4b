@@ -2,6 +2,8 @@
 
 Ghi mỗi lần chạy vào một file `YYYY-MM-DD-slug.md` theo [_template.md](_template.md). Khi gộp các log đã ghi theo cùng đợt, giữ một mục riêng cho mỗi lượt với cấu hình, lệnh, kết quả và nguồn artifact.
 
+**Đọc lại sau đợt dọn 17/12.** Lệnh trong từng log mô tả phiên đã chạy. Một số pilot, script kiểm tra và bản sao cục bộ đã được dọn. Có thể tra các script được Git quản lý trước đợt dọn bằng `git show e1a758c:<đường-dẫn>`. Git không lưu các artifact riêng trên máy. Xem [cách dựng index BGE](../../README.md#optional-bge-experiment-on-small-gpus), [luồng S1 → 8B → 32B](../research/cir-labeling-kaggle.md) và [hướng dẫn xuất nhãn](../research/external-cir-import.md#bản-distillation-với-nhãn-qwen-32b) để chạy lại.
+
 - **Nộp bài:** Chỉ dùng bản xuất có `model_mode.valid_for_submission: true` và đã qua kiểm tra theo phase. Xác minh commit sạch, phạm vi đủ truy vấn và phương pháp khớp với báo cáo. [Yêu cầu nộp bài](../requirements.md#6-nộp-bài-trên-codabench-submission-requirements)
 - **Báo cáo:** Lượt chạy dùng model thật trên tập con có thể cung cấp số đo theo đúng split và cỡ mẫu dù bản xuất mang cờ `valid_for_submission: false`. Ghi lý do của cờ, phân biệt số đo với ước tính khi replay. Kết quả fallback chỉ dùng để minh họa hoặc kiểm tra kỹ thuật. Nhãn đề xuất offline giữ trạng thái sử dụng riêng theo Q5 và Q7. [Q5 và Q7](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
 

@@ -16,7 +16,7 @@ python -m unittest discover -s tests -q
 kaggle -W kernels push -p artifacts/kaggle/cirr-candidate-judge/score-probe-30541/notebook --accelerator NvidiaRtxPro6000 --timeout 1800
 ```
 
-76 test đạt, 3 bỏ qua. [Notebook phiên 1](../../artifacts/kaggle/cirr-candidate-judge/score-probe-30541/notebook/cirr-top8-score-probe-30541.ipynb) kiểm đủ chín đường dẫn ảnh train và tám cặp khóa. Kaggle đã hoàn tất phiên này.
+76 test đạt, 3 bỏ qua. Notebook phiên 1 `cirr-top8-score-probe-30541.ipynb` kiểm đủ chín đường dẫn ảnh train và tám cặp khóa. Kaggle đã hoàn tất phiên này. Script dựng và notebook đã được dọn, các bản ghi trong `verified-output/` vẫn còn.
 
 ## Rà ảnh và kết quả lịch sử
 

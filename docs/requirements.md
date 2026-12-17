@@ -30,6 +30,8 @@
 | Số nhóm domain | 23 |
 | Chú thích nhân khẩu học | Monk Skin Tones |
 
+Số liệu trong bảng theo slide môn học. [Bản PinPoint dùng trên Kaggle](experiments/2026-12-15-pinpoint-holistic-head.md) tại `059d6e4` có 109.600 ID gallery. Lượt ngày 15/12 lập index cho 109.598 ảnh vì hai ảnh trả HTTP 403.
+
 Hệ quả trực tiếp cho thiết kế: hệ thống phải nhận **1..N ảnh tham chiếu**, chịu được **câu hỏi / paraphrase**, xếp được **nhiều ảnh đúng** lên đầu và tránh **hard negative**.
 
 ---
@@ -193,7 +195,7 @@ Ghi câu trả lời và nguồn khi ban tổ chức xác nhận. Các phần c�
 | :---: | :--- | :--- | :--- |
 | Q1 | Định dạng nộp của từng phase? | SR-03, `src/submission/` | 06/12/2026, Slide 9 xác nhận ZIP với `submission.csv` cho Training – Public Test. Còn mở quy cách đóng gói và ID của Private Test. |
 | Q2 | Công thức "aggregated score" cuối cùng là gì? | EV-05, ưu tiên tối ưu | 06/12/2026, Slide 7 xác nhận công thức trong §5. |
-| Q3 | mAP@K chuẩn hóa mẫu số bằng `min(K, |positives|)` hay `|positives|`? | EV-04, `src/evaluation/metrics.py` | 06/12/2026, Slide 7 xác nhận `min(K, |positives|)`. Các độ đo chẩn đoán PinPoint theo [ADR 0003](decisions/0003-model-integration-and-training-fixes.md). |
+| Q3 | mAP@K chuẩn hóa mẫu số bằng `min(K, n_pos)` hay `n_pos`? | EV-04, `src/evaluation/metrics.py` | 06/12/2026, Slide 7 xác nhận `min(K, n_pos)`. `n_pos` là số ảnh đúng của truy vấn. Các độ đo chẩn đoán PinPoint theo [ADR 0003](decisions/0003-model-integration-and-training-fixes.md). |
 | Q4 | Giới hạn nộp cụ thể theo ngày / tổng là bao nhiêu? | SR-02, kế hoạch nộp | 06/12/2026, [Codabench](https://www.codabench.org/competitions/18798/) công bố 5 lần/ngày và 50 lần tổng cộng cho mỗi participant ở Training – Public Test. Private Test sẽ có cấu hình riêng khi mở. |
 | Q5 | Có tính vào 4B: mô hình chỉ dùng **offline** (encode corpus khi indexing), mô hình dùng để sinh dữ liệu train, tokenizer, model không phải neural? | CR-03 | |
 | Q6 | `input_id` và gallery của phase khớp split CIRR nào? Tập "dev" trên Codabench là tập nào? | DR-01, EV-02, SR-03 | 08/12/2026, đã đối chiếu gói `cirr-public-data.zip` của [Codabench](https://www.codabench.org/competitions/18798/) với annotation CIRR cục bộ. `public-inputs.zip` khớp chính xác CIRR `val` với 4.181 truy vấn (ID dạng `cirr:val:q:<pairid>`) và 2.297 ảnh gallery dưới `dev/` (ID dạng `cirr:img:<image_id>`). Gói public có `queries.csv` và `images.csv`. `train-data.zip` khớp CIRR `train` với 28.225 truy vấn, 16.939 ảnh gallery và 28.225 nhãn target hard trong `gt.csv`. Bốn caption train chỉ khác khoảng trắng ở đầu hoặc cuối. ZIP chỉ chứa CSV, không kèm ảnh, nhãn public hay split CIRR `test1`. |

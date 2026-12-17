@@ -18,7 +18,7 @@ Theo dõi lịch chạy, mốc khóa cấu hình và ngày nộp trong [kế ho�
 * **Độ đo chính:** `mAP@K` và `Recall@K` tại `K ∈ {1, 5, 10, 25, 50}`.
 
 ### 2.2. Tại sao tập Private Test (`PinPoint`) là "cái bẫy" với các nhóm làm CIR truyền thống?
-Đề bài cho phép dùng **[CIRR](https://www.zheyuanliu.me/CIRR/)** làm *Train + Public Test*, nhưng chấm điểm chung cuộc ẩn trên **[PinPoint (Pinterest, 2026)](https://github.com/pinterest/pinpoint-dataset)** (7,635 câu truy vấn gốc, 109,601 ảnh). Nếu chỉ code theo format CIRR thông thường, hệ thống sẽ gãy ở 4 điểm sau trên PinPoint:
+Đề bài cho phép dùng **[CIRR](https://www.zheyuanliu.me/CIRR/)** làm *Train + Public Test*, nhưng chấm điểm chung cuộc ẩn trên **[PinPoint (Pinterest, 2026)](https://github.com/pinterest/pinpoint-dataset)** (7,635 câu truy vấn gốc, 109,601 ảnh theo slide). [Lượt chạy ngày 15/12](experiments/2026-12-15-pinpoint-holistic-head.md) lập index cho 109.598 trong 109.600 ảnh của bản phát hành `059d6e4`. Nếu chỉ code theo format CIRR thông thường, hệ thống sẽ gãy ở 4 điểm sau trên PinPoint:
 
 1. **`13.4%` là Truy vấn Đa ảnh (*Multi-Image Queries*):** Người dùng đưa vào 2+ ảnh tham chiếu cùng lúc (ví dụ: *"Lấy màu đỏ của ảnh 1 kết hợp họa tiết sọc của ảnh 2"*). Code nào chỉ nhận `1` ảnh sẽ lỗi hoặc mất trắng 13.4% tập test!
 2. **`32.8` *Explicit Hard Negatives* trên mỗi truy vấn:** Kho ảnh gài sẵn rất nhiều ảnh "gần đúng nhưng sai bản chất" (ví dụ: ảnh gốc không đổi, hoặc ảnh gối đen trơn thay vì gối trắng sọc đen). Trên bảng baseline của đề, CLIP cộng vector thường bị tụt tới **`77%` `mAP`** vì dính bẫy này!

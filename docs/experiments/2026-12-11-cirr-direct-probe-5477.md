@@ -10,6 +10,8 @@
 
 ## Lệnh đã chạy
 
+> Đây là lệnh lịch sử. Builder và thư mục notebook của probe 5477 không còn trong workspace.
+
 ```powershell
 python kaggle/build_cir_direct_probe.py
 python -m unittest discover -s tests -v
@@ -18,7 +20,7 @@ kaggle -W kernels push -p artifacts/kaggle/cirr-candidate-judge/direct-probe-547
 
 ## Kết quả
 
-75 test đạt, 3 test bỏ qua do thiếu dependency. Kiểm tra [notebook phiên 1](../../artifacts/kaggle/cirr-candidate-judge/direct-probe-5477/cirr-direct-probe-5477-8b-32b.ipynb) xác nhận cùng tám ảnh cho cả hai model, trần 900 token và nhãn U giả lập được phân xử bằng xác suất.
+75 test đạt, 3 test bỏ qua do thiếu dependency. Kiểm tra notebook phiên 1 `cirr-direct-probe-5477-8b-32b.ipynb` xác nhận cùng tám ảnh cho cả hai model, trần 900 token và nhãn U giả lập được phân xử bằng xác suất.
 
 Kaggle xác nhận đã hủy phiên 1 (`CANCEL_ACKNOWLEDGED`). Phiên này chưa cho số đo 8B/32B. Tám ứng viên sau đó được rà trực tiếp trên ảnh gốc.
 

@@ -18,7 +18,9 @@ Hạn nộp **31/12/2026**, cùng với source code. Chiếm 40% điểm (tài l
 - [ ] Phân tích kết quả private test (PinPoint) khi được công bố (EV-03)
 - [ ] Bonus: phần viết + demo (video / web app) (§9)
 
-Với cấu hình ứng viên Qwen của Huy và Phúc, báo cáo revision của hai checkpoint, bốn mục tham số rời nhau và tổng `exact_pytorch` đo được là 3.536.942.080. Bộ tách điều kiện tự động dựa trên vai trò ảnh tường minh trong câu, với verifier tổng thể cho trường hợp mơ hồ. Benchmark dùng toàn bộ 4.181 query CIRR val và ghi thời gian indexing, mã hóa query và rerank theo từng pha. [ADR 0008](../decisions/0008-shared-qwen-retrieval-verifier.md) · [Benchmark](../experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md)
+Với cấu hình mặc định Shared Qwen, báo cáo revision của hai checkpoint, bốn mục tham số rời nhau và tổng `exact_pytorch` đo được là 3.536.942.080. Bộ tách điều kiện tự động dựa trên vai trò ảnh tường minh trong câu, với verifier tổng thể cho trường hợp mơ hồ. Benchmark dùng toàn bộ 4.181 query CIRR val và ghi thời gian indexing, mã hóa query và rerank theo từng pha. [ADR 0008](../decisions/0008-shared-qwen-retrieval-verifier.md) · [Benchmark](../experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md)
+
+[ADR 0012](../decisions/0012-clause-condition-splitter.md) giữ cấu hình mặc định sau phép so sánh trên CIRR val. [Lượt PinPoint ngày 15/12](../experiments/2026-12-15-pinpoint-holistic-head.md) đi đường holistic cho cả 7.635 truy vấn, Overall Score cục bộ 0,2360. Ghi riêng chi phí indexing 109.598 ảnh và thời gian verifier cộng trộn điểm. Phân biệt kết quả chấm cục bộ với điểm Codabench. Chỉ chấm các ablation trên PinPoint sau 23/12.
 
 ## Dataset ngoài dùng để train hoặc fine-tune (DR-04)
 
@@ -32,6 +34,8 @@ Với cấu hình ứng viên Qwen của Huy và Phúc, báo cáo revision của
 | MERIT | [Bản phát hành MERIT](https://huggingface.co/datasets/WeiChow/merit/tree/fd1c52c3ce3f1d53f7781afa64f350564cece6e8) | Apache-2.0 theo dataset card. | Mẫu gốc và giày gồm 585 + 150 truy vấn train. Bản mở rộng chọn thêm từ test công khai có nhiều ảnh đúng và nhiều âm khó, loại giao ID và pixel với 80 holdout và 30 giày val. Khi dùng bản này chỉ đánh giá MERIT trên hai tập đã khóa, không báo điểm độc lập trên toàn bộ MERIT test. Xem [quy trình lọc](../research/external-cir-import.md#merit-nhiều-ảnh-đúng-và-nhiều-âm-khó). | Codex / 15/12/2026 |
 
 Tập ghép dùng nhãn phát hành. Nhóm chỉ đối chiếu [annotation Shoes](https://github.com/XiaoxiaoGuo/fashion-retrieval/tree/master/dataset) và [tài liệu i-CIR](https://vrg.fel.cvut.cz/icir/). Mẫu giày trong tập ghép lấy từ MERIT.
+
+Ngày 17/12 đã thay [800/1.891 câu MERIT](../research/merit-query-paraphrases.md) trong hai manifest nghiên cứu. Khi mô tả dữ liệu train, ghi riêng nguồn nhãn và phiên bản câu. Việc thay văn bản giữ nguyên ID và thứ tự ảnh. Chưa có đánh giá độc lập của người cho toàn bộ 800 câu.
 
 ## Dataset ngoài dùng cho pilot nghiên cứu CIR
 
@@ -58,3 +62,4 @@ CIRR val có hai mẫu rà nhãn riêng. [450 truy vấn từ các nhóm ảnh k
 | Codex | Hỗ trợ phân công, thiết kế holdout theo cụm ảnh, triển khai prototype RRF và kiểm ZIP, chạy đối chứng gate và pilot CIRR (03/12/2026) | |
 | Codex | Đối chiếu slide mới, cập nhật metric, bộ xuất và kiểm tra ZIP public test (06/12/2026) | |
 | Codex | Hỗ trợ nhập và kiểm tra dữ liệu ngoài, chuẩn bị notebook Kaggle và kiểm thử xuất ứng viên để rà nhãn (13–14/12/2026) | Thắng |
+| Codex | Đối chiếu manifest MERIT, hướng dẫn tái lập và khóa chấm PinPoint với mã nguồn sau khi dọn workspace (17/12/2026) | |

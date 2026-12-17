@@ -14,4 +14,4 @@ Khóa cohort và chạy lượt chính trước. Dùng chính engine Qwen3-VL 32
 
 ## Hệ quả
 
-Notebook chỉ nạp một model Qwen và ghi thời gian sinh graph riêng. Graph 32B cần đo lại độ phủ và chất lượng trên CIRR. Artifact thuộc pilot rà offline với `train_eligible: false` và `valid_for_submission: false`. Ngân sách dự thi áp dụng cho [pipeline hai tầng](../team-masterplan.md#bảng-ngân-sách-tham-số).
+Notebook chỉ nạp một model Qwen và ghi thời gian sinh graph riêng. Graph 32B cần đo lại độ phủ và chất lượng trên CIRR. Artifact thuộc pilot rà offline với `train_eligible: false` và `valid_for_submission: false`. Ngân sách dự thi áp dụng cho [pipeline hai tầng](../team-masterplan.md#4-kiến-trúc-và-ngân-sách-tham-số).

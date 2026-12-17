@@ -109,7 +109,7 @@ print([(i,int(x),int(y)) for i,x,y in zip(qids,a,b) if x==1 and y>10][:5])
 
 ## Kiểm tra trùng ảnh giữa hai gallery ngày 14/12
 
-Codex chạy trên cùng máy, commit và cấu hình như trên. Dùng lại xếp hạng val gốc và tìm lại top 50 trên gallery gộp bằng FAISS với cùng tham số. [Lệnh PowerShell cục bộ](../../artifacts/cirr_gallery_overlap_v1/commands.txt) · [Hash từng ảnh](../../artifacts/cirr_gallery_overlap_v1/hashes.json) · [Top 50](../../artifacts/cirr_gallery_overlap_v1/faiss50.json). Phép nhân ma trận theo batch chỉ dùng để tìm ví dụ ban đầu. Các số thống kê về thứ hạng đều dùng FAISS từng truy vấn để xử lý trường hợp đồng điểm nhất quán với lượt trước.
+Codex chạy trên cùng máy, commit và cấu hình như trên. Dùng lại xếp hạng val gốc và tìm lại top 50 trên gallery gộp bằng FAISS với cùng tham số. Ba tệp cục bộ `commands.txt`, `hashes.json` và `faiss50.json` trong `artifacts/cirr_gallery_overlap_v1/` đã được dọn. Phép nhân ma trận theo batch chỉ dùng để tìm ví dụ ban đầu. Các số thống kê về thứ hạng đều dùng FAISS từng truy vấn để xử lý trường hợp đồng điểm nhất quán với lượt trước.
 
 - Không có ID train nào trong `target_hard` hoặc `target_soft` của val. So SHA-256 file và so SHA-256 kích thước kèm pixel RGB sau chuẩn hóa EXIF đều cho 24 nội dung chung, tương ứng 25 ID val và 24 ID train. 53 truy vấn có ảnh đích trùng pixel với train, 39 truy vấn có ảnh tham chiếu trùng pixel với train.
 - Sàng lọc các cặp khác pixel bằng pHash 64 bit với khoảng cách Hamming ≤ 6, sau đó lấy sai khác tuyệt đối trung bình RGB ≤ 5 trên thang 255 khi thu về 64 × 64. Có 58 cặp nghi trùng (48 ID val, 58 ID train). Đây là tiêu chí thăm dò, có thể bỏ sót hoặc nhận nhầm.

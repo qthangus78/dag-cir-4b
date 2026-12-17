@@ -88,7 +88,7 @@ python scripts/run_demo_check.py
 >
 > **Strict mode.** `build_index.py` and `run_retrieval.py` require the configured weights. Indexing loads the retriever alone for Shared Qwen. Use `--allow-fallback` only for debugging. Fallback exports carry `model_mode.valid_for_submission: false` and the suffix `*.FALLBACK_DO_NOT_SUBMIT.zip`.
 >
-> **PinPoint anti-leakage.** Right after downloading PinPoint, register it as evaluation-only once: `python -m src.data.pinpoint_dataset data/pinpoint`. Training then refuses that folder even after it is renamed or copied, and refuses any training corpus whose image IDs overlap it.
+> **PinPoint anti-leakage.** Right after downloading PinPoint, register it as evaluation-only once: `python -m src.data.pinpoint_dataset data/pinpoint`. Training rejects directories with the evaluation marker and checks image IDs against the local registry using the overlap thresholds in `src/data/schemas.py`. PinPoint data is evaluation-only regardless of those thresholds.
 
 ### Dataset and retrieval explorer
 
@@ -166,7 +166,9 @@ The default training command uses CIRR train. For the optional augmented set, fo
 
 The current training set is `data/cirr_augmented_multi/` with **31,116 queries and 27,017 gallery images**. For the optional BGE head experiment, add `--train-data-dir data/cirr_augmented_multi --save-path checkpoints/dag_cir_augmented.pt` to Step A. Keep `--data-dir data/CIRR` for checkpoint selection on official CIRR val. To use this checkpoint for retrieval, set `retriever.dag_head.checkpoint_path` to the same path in the BGE retrieval config. Default Shared Qwen retrieval skips Step A.
 
-To rebuild the current set, first prepare the base sources above, including both MERIT evaluation cohorts. Then run
+The 17 December research snapshot replaces 800 of 1,891 MERIT texts in both training manifests. Preserve the edited source files `data/external_cir/{merit,merit_shoes,merit_multi}/train_queries.json` and `data/external_cir/merit_rewrites.json`. The merger copies source captions. The distillation exporter uses the rewrite map to verify teacher labels against the original texts. [MERIT snapshot and V4 notebook](docs/research/merit-query-paraphrases.md)
+
+For a fresh import, first prepare the base sources above, including both MERIT evaluation cohorts. The commands below rebuild the expanded set from source captions. To reproduce the edited snapshot, restore the edited source manifests after import and before the merge. Skip the import if those manifests are already in place.
 
 ```powershell
 python scripts/import_merit_multi.py
@@ -177,7 +179,7 @@ The merger keeps 2,500 FashionIQ images by default with `--include-merit-multi`,
 
 #### Offline label distillation
 
-Run `python scripts/export_cir_review.py` after the merge. Keep the older `data/cirr_augmented/corpus_train.json`, the [CIRR review export](docs/research/cir-labeling-kaggle.md), Phuc's Hybrid v2 output, the [six hard CIRR train shards](docs/experiments/2026-12-12-cirr-few-shot-checklist-retry-1080.md) and all seven `artifacts/kaggle/external-cir/source32-retry-merit/*/*/output/external-retry.zip` files available locally. The script writes a separate training manifest under `data/cirr_distill/` and restores missing positive IDs from the older train gallery. For Step A, use `--train-data-dir data/cirr_distill --save-path checkpoints/dag_cir_distill.pt` and keep `--data-dir data/CIRR` for validation. The teacher is used only through exported labels. See [ADR 0010](docs/decisions/0010-offline-label-distillation.md) for label rules and [dataset counts](docs/research/external-cir-import.md).
+Run `python scripts/export_cir_review.py` after the merge. Keep the older `data/cirr_augmented/corpus_train.json`, the [CIRR review export](docs/research/cir-labeling-kaggle.md), Phuc's Hybrid v2 output, the [six hard CIRR train shards](docs/experiments/2026-12-12-cirr-few-shot-checklist-retry-1080.md) and all seven `artifacts/kaggle/external-cir/source32-retry-merit/*/*/output/external-retry.zip` files available locally. The script writes a separate training manifest under `data/cirr_distill/` and restores missing positive IDs from the older train gallery. For Step A, use `--train-data-dir data/cirr_distill --save-path checkpoints/dag_cir_distill.pt` and keep `--data-dir data/CIRR` for validation. The distillation gallery has 27,577 images. The teacher is used only through exported labels. Keep these experiments separate from the submission while [Q5 and Q7](docs/requirements.md#11-câu-hỏi-mở-cần-hỏi-ta) are open. See [ADR 0010](docs/decisions/0010-offline-label-distillation.md) for label rules and [dataset counts](docs/research/external-cir-import.md).
 
 In `outputs/cir_review/`, join each source's `queries.jsonl` and `labels.jsonl` on `query_id`. Resolve ordered `reference_ids` via `images.jsonl` relative to that directory. The text-only `MERIT_queries.zip` contains three separate JSONL files and editing instructions. Review files contain rejected candidates and must stay separate from the filtered training manifest.
 
@@ -185,7 +187,7 @@ Running the merger without flags reproduces the older Kaggle review set in `data
 
 This variant reuses part of the published MERIT test split for training. Only the frozen 80 MERIT holdout and 30 shoe validation queries remain evaluation sets for MERIT. Use `--plan-only` on the importer to inspect the selection before downloading images.
 
-Optionally run `python scripts/check_merit_gallery.py` to compare visual similarity to positive images for hard negatives and unjudged items of the same category in the new gallery. The frozen BGE-VL-large diagnostic writes `artifacts/merit_multi/gallery_check.json` and does not modify the gallery.
+The [MERIT gallery experiment](docs/experiments/2026-12-15-merit-multi.md) reports the visual similarity of positives to hard negatives and unjudged images in the same category.
 
 ### Step A — Optional BGE experiment with a trained DAG-CIR head
 
@@ -229,7 +231,16 @@ Shared Qwen marks the ZIP `*.UNCOMMITTED_DO_NOT_SUBMIT.zip` if the Git tree is d
 On labeled data, diagnostics include `Overall_Score`, the harmonic mean of weighted mAP and Recall at K = 1, 5, 10, 25, 50. This score uses weights 30%, 20%, 20%, 15%, 15%, respectively.
 
 ### Optional BGE experiment on small GPUs
-For BGE with a trained DAG head, separate processes can run each stage and resume reranking from cached scores. Use a BGE val index for this example.
+Build a 768-dimensional BGE index for each split you need. The following commands use the backbone-only configuration for gallery encoding. Run the first command for the validation examples below. The second is optional for the historical `test1` baseline.
+
+```powershell
+python scripts/build_index.py --config configs/p0_stage1_only.yaml --dataset-type cirr --data-dir data/CIRR `
+  --split val --output-dir artifacts/cirr_val_index
+python scripts/build_index.py --config configs/p0_stage1_only.yaml --dataset-type cirr --data-dir data/CIRR `
+  --split test1 --output-dir artifacts/cirr_test1_index
+```
+
+For BGE with a trained DAG head, complete Step A before running the following stages. Separate processes can resume reranking from cached scores.
 ```powershell
 $common = @("--config", "configs/default_4b_pipeline.yaml", "--dataset-type", "cirr",
             "--data-dir", "data/CIRR", "--split", "val", "--top-k", "50",
@@ -256,7 +267,7 @@ python scripts/run_retrieval.py --phase fuse   @common   # model-free: gate + fu
   The packager generates `kernel/run_bge.py` with the job settings. It installs the pinned dependencies, finds the code and CIRR mirror under `/kaggle/input`, and writes results to `/kaggle/working/out/<name>`. This split-phase runner is for BGE experiments. Use the Shared Qwen notebook below for the default pipeline.
 * Per-query latency in two-phase diagnostics = stage-1 time + gate-selected candidates x measured reranker time per candidate + fusion time.
 * Cached files are bound to the exact stage-1 run (sha256) and configuration; scores from a fallback reranker, from another stage-1 run, or from an edited file are refused (strict mode) or flagged `FALLBACK_DO_NOT_SUBMIT`.
-* PinPoint (`--dataset-type pinpoint`): tune on CIRR `val` only. `--score-full-pool` is refused, and metrics on PinPoint labels are computed only with `--final-pinpoint-eval` (post-competition analysis; recorded in the diagnostics). Until the Codabench deadline (2026-12-23) that flag scores ONE method for the whole team, only from a git checkout with a clean tree, and never with `--allow-fallback`: the method fingerprint covers the models (and the DAG-head checkpoint's contents), prompt, gate, fusion, `--top-k` and the ranking code (`src/pipeline`, `src/models`, `src/indexing`, the query normalizer, `run_retrieval.py`). The first successful non-fallback run writes it to `docs/submissions/final_pinpoint_eval_lock.json` (commit that file); the same method can be re-scored and any other method is refused at the start of the phase, so the flag cannot become a tuning loop (DR-02). After the deadline every method can be scored for the report's analysis.
+* PinPoint (`--dataset-type pinpoint`) is evaluation-only. Tune on CIRR `val`. The CLI refuses `--score-full-pool`. Computing metrics requires `--final-pinpoint-eval` and shares the [team lock](docs/submissions/final_pinpoint_eval_lock.json) with `scripts/score_pinpoint.py`. Through 23 December 2026, the lock permits only the fused ranking of the claimed method from a clean checkout without fallback. The fingerprint covers the models, prompts, gate, fusion, K and ranking code. See the [PinPoint runbook](docs/handoff/pinpoint-kaggle-runbook.md) before scheduling a GPU run.
 
 ---
 
@@ -304,21 +315,19 @@ The RTX notebook never scores labels. It saves the gallery index, the rankings a
 
 `scripts/score_pinpoint.py` scores a finished run locally. It uses the one-method lock of `--final-pinpoint-eval` (DR-02) and refuses dirty trees, mismatched code or config, and incomplete or fallback runs. Before the deadline, only the fused ranking is scored. [Runbook](docs/handoff/pinpoint-kaggle-runbook.md)
 
-`--config` picks the pipeline YAML (default `configs/shared_qwen_huy_phuc.yaml`, holistic verifier). `configs/shared_qwen_per_condition.yaml` turns on the clause splitter ([ADR 0012](docs/decisions/0012-clause-condition-splitter.md)). Every Stage 2 row stores the raw holistic and per-condition scores in `verifier_detail`. Pass the same YAML to `score_pinpoint.py --config`.
+The [15 December run](docs/experiments/2026-12-15-pinpoint-holistic-head.md) used `configs/shared_qwen_huy_phuc.yaml` at `f996af0` and took the holistic route on every query. Its fingerprint is `cd1de76f590ff8b5`. At `e1a758c` the same YAML and K = 50 yield `3636587c4fd3908e` because the ranking code changed. The scorer rejects this newer method through 23 December. Use the recorded metrics for the locked run. The clause splitter in `configs/shared_qwen_per_condition.yaml` is an ablation for scoring after the deadline ([ADR 0012](docs/decisions/0012-clause-condition-splitter.md)).
 
-`python kaggle/build_cirr_condition_compare.py` writes an offline RTX notebook that runs the per-condition config on all CIRR val queries. It replays every verifier aggregation (holistic, geomean, mean, min, each with and without the holistic score) on the same candidates, and writes `metrics.json` and `summary.md` with a paired bootstrap against the holistic verifier.
+See the [CIRR validation experiment](docs/experiments/2026-12-15-cirr-condition-compare.md) for the comparison of verifier aggregations on the same candidates.
 
 ```powershell
 python kaggle/build_pinpoint_shared_qwen.py --query-limit 20 --slug cs419-pinpoint-shared-qwen-smoke
-python kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_per_condition.yaml --slug cs419-pinpoint-per-condition
-python kaggle/build_cirr_condition_compare.py
-git fetch --all --prune   # the lock is also read from every committed version on every ref
-python scripts/score_pinpoint.py --run-dir <run folder> --data-dir data/pinpoint --config <YAML chosen under ADR 0012, see the runbook>
+# Generate a full inference notebook only. Scoring is a separate local step.
+python kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_huy_phuc.yaml
 ```
 
 ### Grouped CIRR validation and full Top-50 control
 
-Generate query-ID lists before inspecting scores. The generator groups queries by shared `img_set` images, keeps the same gallery for both splits, and excludes the queries in the historical `0/14` and `7/14` shards from the holdout. Set sample sizes according to the measured GPU budget.
+First [build the BGE val index](#optional-bge-experiment-on-small-gpus) if it is missing. Generate query-ID lists before inspecting scores. The generator groups queries by shared `img_set` images, keeps the same gallery for both splits, and excludes the queries in the historical `0/14` and `7/14` shards from the holdout. Set sample sizes according to the measured GPU budget.
 
 ```powershell
 python scripts/make_cirr_holdout.py --data-dir data/CIRR --output-dir artifacts/cirr_grouped_val `
