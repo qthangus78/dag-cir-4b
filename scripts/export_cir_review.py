@@ -19,6 +19,7 @@ from src.data.schemas import DatasetSplitGuard
 
 Row = dict[str, Any]
 DATA = ROOT / "data/cirr_augmented_multi"
+REWRITES = ROOT / "data/external_cir/merit_rewrites.json"
 DISTILL = ROOT / "data/cirr_distill"
 REVIEW = ROOT / "outputs/cir_review"
 CIRR = ROOT / "artifacts/cirr_review_dedup/proposals.jsonl"
@@ -40,8 +41,32 @@ def lines(rows: Iterable[Row]) -> str:
     return "".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows)
 
 
+def apply_rewrites(rows: list[Row], edits: dict[str, Row]) -> dict[str, Row]:
+    """Keep original text for teacher checks and use edited text in training views."""
+    originals = {}
+    seen = set()
+    for row in rows:
+        key = row["query_id"]
+        original = row
+        if key in edits:
+            edit = edits[key]
+            text = edit["rewritten_text"]
+            refs = row["reference_ids"]
+            if (row["source"] != "MERIT" or key in seen or refs != edit["reference_ids"]
+                    or row["modification_text"] not in (edit["original_text"], text)
+                    or re.findall(r"\[REF\d+\]", text) != [f"[REF{i+1}]" for i in range(len(refs))]):
+                raise ValueError(f"Invalid MERIT rewrite: {key}")
+            original = dict(row, modification_text=edit["original_text"])
+            row["modification_text"] = text
+            seen.add(key)
+        originals[row["base_query_id"]] = original
+    if seen != set(edits):
+        raise ValueError("Unmatched MERIT rewrite IDs")
+    return originals
+
+
 def rewrite_row(query: Row) -> Row:
-    text = query["modification_text"]
+    text = query.get("original_text", query["modification_text"])
     refs = query["reference_ids"]
     matches = list(PRODUCT.finditer(text))
     if not refs or [int(m[1]) for m in matches] != list(range(1, len(refs) + 1)):
@@ -50,7 +75,7 @@ def rewrite_row(query: Row) -> Row:
         "query_id": query["query_id"], "category": query["category"],
         "reference_ids": refs, "original_text": text,
         "text_to_rewrite": PRODUCT.sub(lambda m: f"[REF{m[1]}]", text),
-        "rewritten_text": "",
+        "rewritten_text": query["modification_text"] if text != query["modification_text"] else "",
     }
 
 
@@ -255,7 +280,11 @@ def main() -> None:
         DatasetSplitGuard.assert_trainable("Offline teacher", path)
     corpus = read_json(DATA / "corpus_train.json")
     rows = read_json(DATA / "queries_train.json")
-    queries = {r["base_query_id"]: r for r in rows}
+    edits = {}
+    if REWRITES.exists():
+        DatasetSplitGuard.assert_trainable("MERIT rewrites", REWRITES)
+        edits = read_json(REWRITES)
+    queries = apply_rewrites(rows, edits)
     if len(queries) != len(rows) or len({r["query_id"] for r in rows}) != len(rows):
         raise ValueError("Duplicate query ID")
     original_count = len(corpus)
@@ -301,7 +330,8 @@ def main() -> None:
         ), encoding="utf-8")
         (folder / "labels.jsonl").write_text(lines(labels), encoding="utf-8")
         if source == "MERIT":
-            write_kit(subset, REVIEW / "MERIT_queries.zip")
+            write_kit([dict(q, original_text=queries[q["base_query_id"]]["modification_text"])
+                       for q in subset], REVIEW / "MERIT_queries.zip")
     report = json.dumps(summary, indent=2, ensure_ascii=False)
     (REVIEW / "summary.json").write_text(report + "\n", encoding="utf-8")
     # Both manifests are siblings under data/, so their relative image paths are identical.
@@ -310,6 +340,8 @@ def main() -> None:
     inputs = [DATA / "corpus_train.json", DATA / "queries_train.json",
               ROOT / "data/CIRR/captions/cap.rc2.train.json", CIRR, HYBRID, HYBRID.with_name("manifest.json"),
               OLD_CORPUS, *hard_shards, *shards]
+    if edits:
+        inputs.append(REWRITES)
     train_summary = {
         "train_eligible": True, "valid_for_submission": False, "purpose": "offline_label_distillation",
         "teacher": "Qwen3-VL-32B-Instruct", "queries": len(train), "gallery": len(gallery),
