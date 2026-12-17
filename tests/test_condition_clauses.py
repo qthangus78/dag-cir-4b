@@ -191,21 +191,6 @@ class ReplayTest(unittest.TestCase):
 
 
 class CompareNotebookTest(unittest.TestCase):
-    def test_cirr_compare_notebook_is_offline_and_bundles_the_config(self) -> None:
-        import build_cirr_condition_compare as compare_builder
-
-        with tempfile.TemporaryDirectory() as folder:
-            compare_builder.main(["--output", folder, "--owner", "me", "--query-limit", "8"])
-            out = Path(folder) / compare_builder.RUN_SLUG
-            meta = json.loads((out / "kernel-metadata.json").read_text(encoding="utf-8"))
-            self.assertFalse(meta["enable_internet"])
-            self.assertEqual(meta["dataset_sources"], ["anhngzv/cirr-cir"])
-            self.assertEqual(meta["kernel_sources"], ["me/cs419-shared-qwen-inputs"])
-            cells = json.loads((out / f"{compare_builder.RUN_SLUG}.ipynb").read_text(encoding="utf-8"))["cells"]
-            settings = "".join(next(c for c in cells if c["id"] == "settings")["source"])
-            self.assertIn("QUERY_LIMIT = 8", settings)
-            self.assertIn("configs/shared_qwen_per_condition.yaml", settings)
-
     def test_pinpoint_run_bundles_the_chosen_config(self) -> None:
         import build_pinpoint_shared_qwen as builder
         from scripts.score_pinpoint import embedded_source_sha

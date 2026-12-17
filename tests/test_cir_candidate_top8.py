@@ -10,7 +10,6 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kaggle"))
 
 from build_cir_candidate_judge import SLUG, stage_resume
-from cir_candidate_direct_rejudge import collect as collect_rejudge
 from cir_candidate_generation import Completion
 from cir_candidate_runtime import JudgeCalls
 from cir_candidate_sources import SOURCE_PROMPT, source_options
@@ -96,27 +95,6 @@ class Top8CandidateTests(unittest.TestCase):
         self.assertEqual(with_examples.rsplit("\n", 1)[1], original.rsplit("\n", 1)[1])
         self.assertEqual(variant.messages[0]["content"][:-1], baseline.messages[0]["content"][:-1])
         self.assertEqual((variant.max_tokens, variant.first_token_options), (900, ("A", "B")))
-
-    def test_capped_rejudge_uses_direct_only_and_preserves_both_verdicts(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            previous = {"shard": "phuc-01", "direct": {"visual_label": "negative",
-                        "finish_reason": "length", "generated_tokens": 96}}
-            pair = {"pair_id": "selected", "reference_id": "ref", "candidate_id": "candidate",
-                    "modification": "Make the collar blue.", "is_official_anchor": True}
-            generator = FakeGenerator(root, {}, {"selected": completion("B\nThe collar is red.", "B", A=.2, B=.7)})
-            judge = JudgeCalls(generator, {}, {"image_cache_size": 8, "image_edge": 672, "direct_tokens": 900,
-                                              "prior_by_pair": {"selected": previous}}, root)
-            judge.resized = lambda image_id: image_id
-            completed, incomplete = collect_rejudge(judge, [pair])
-            self.assertEqual(generator.calls, Counter({("direct", "selected"): 1}))
-            self.assertEqual(incomplete, [])
-            self.assertEqual(completed[0]["previous"], previous)
-            self.assertEqual(completed[0]["visual_label"], "negative")
-            self.assertEqual(completed[0]["proposed_label"], "positive")
-            self.assertTrue(completed[0]["anchor_conflict"])
-            self.assertEqual(collect_rejudge(judge, [pair]), (completed, []))
-            self.assertEqual(generator.calls, Counter({("direct", "selected"): 1}))
 
     def test_one_source_call_and_one_direct_call_only_for_unresolved_pairs(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

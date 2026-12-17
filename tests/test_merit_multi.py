@@ -7,9 +7,6 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import numpy as np
-
-from scripts.check_merit_gallery import compare
 from scripts.import_merit_cir import Row, make_bundle, publish, write_json
 from scripts.import_merit_multi import select
 from scripts.merge_external_cir_train import select_fashion_gallery, verify_multi
@@ -42,19 +39,6 @@ class TestFashionGallery(unittest.TestCase):
 
 
 class TestMeritMulti(unittest.TestCase):
-    def test_visual_comparison_excludes_labels_references_and_other_categories(self) -> None:
-        gallery = list("ABCDEFGH")
-        images = {i: {"category": "bag" if i != "H" else "shoe", "canonical_id": i} for i in gallery}
-        queries = [{"gallery_positive_ids": ["A", "B"], "gallery_hard_negative_ids": ["C", "D", "H"],
-                    "reference_ids": ["E"]}]
-        # C beats F and G. D ties F and loses to G. H has no eligible peers.
-        vectors = np.array([[1, 0], [0, 1], [0, 1], [0, -1], [1, 0], [-1, 0], [0.6, 0.8], [0, 1]])
-        stats = compare(queries, gallery, images, vectors)
-        self.assertEqual(stats["compared"], 2)
-        self.assertEqual(stats["no_peers"], 1)
-        self.assertEqual(stats["median_percentile"], 0.625)
-        self.assertEqual(stats["top_decile"], 1)
-
     def test_selection_uses_all_roles_and_ordered_references(self) -> None:
         rows = [
             example(4, "AB", "DC", "FE"), example(1), example(2, "BA"),

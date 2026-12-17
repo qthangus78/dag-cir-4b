@@ -1,7 +1,6 @@
 """Compare the holistic verifier with per-condition verification on all CIRR val queries.
 
-Called from the RTX notebook written by kaggle/build_cirr_condition_compare.py. One
-run indexes the CIRR val gallery, keeps the Stage 1 top 50 of every val query and
+One run indexes the CIRR val gallery, keeps the Stage 1 top 50 of every val query and
 verifies it with the clause splitter configuration. The raw holistic and
 per-condition scores are stored per query, so every aggregation (and the holistic
 baseline itself) is replayed from the same candidates: the comparison isolates the
