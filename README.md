@@ -325,3 +325,7 @@ Open [CIRR shortlist review](http://127.0.0.1:8000/cirr-review) to browse the 1,
 The review groups candidates with identical RGB pixels within each query. It keeps the official target ID when present in a group and otherwise keeps the best reranker rank. The proposed label takes the highest priority in this order `positive > uncertain > hard_negative > negative`. The original labels and merged IDs remain available for review. Run `python -m app.cirr_review` to write the deduplicated proposals to `artifacts/cirr_review_dedup/proposals.jsonl`. [Review export format](docs/research/cir-labeling-kaggle.md#bản-rà-đã-gộp-ảnh-trùng)
 
 Search by ID, edit text, or target image ID. The review page shows the official target, up to eight distinct shortlist candidates, and available model judgments. Manual labels, notes, and progress are stored in the current browser. Use **Xuất CSV** to save a copy of the review.
+
+## Cập nhật 18/12
+
+[A9, A9 + R5 và Full Fusion · checkpoint, bảng kết quả và lệnh chạy](kaggle/huy_retrieval/dec18/README.md)

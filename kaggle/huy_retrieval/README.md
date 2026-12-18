@@ -37,3 +37,7 @@ foreach ($e in 0,2) {
 Kiểm tra số câu đúng ở top 50 lần lượt bằng 4.094 và 4.101 với đầu vào gốc. `top50.jsonl` chứa ứng viên cho bước sau. `ranks.csv` ghi hạng ảnh đích của từng nhánh, 51 nghĩa là ngoài top 50. Khi huấn luyện lại trên GPU khác, dữ liệu số có thể sai khác.
 
 Phần chấm điểm cần nhãn CIRR val. Hàm `fuse` trong [replay.py](replay.py) chỉ dùng ID ứng viên, điểm BGE, ảnh tham chiếu và độ tương đồng gallery. [Nhật ký thí nghiệm](../../docs/experiments/2026-12-14-huy-retrieval.md) ghi các giới hạn, kết quả và nguồn số liệu. Chưa kiểm toán tổng tham số khi ghép verifier. Giữ nguyên [Shared Qwen](../../configs/shared_qwen_huy_phuc.yaml) của nhóm cho đến khi đo xong pipeline tích hợp.
+
+## Cập nhật 18/12
+
+[A9, A9 + R5 và Full Fusion · checkpoint, bảng kết quả và lệnh chạy](dec18/README.md)
