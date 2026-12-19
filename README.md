@@ -218,6 +218,18 @@ The training loss follows that objective. Every `history[].dev.loss` uses pairwi
 Intermediate snapshots live under `epoch_1/`, `epoch_2/` etc. The final snapshot is at
 the run root. Repeat the original options for replay, including the total epoch count.
 
+For the fixed-budget BCE sweep, run all four percentages explicitly. The flag enables
+per-query pair sampling with independent random streams for substitution and shuffling.
+Omitting the flag preserves the earlier MERIT-only sampler. At 5%, 10% and 20%, replace
+78, 156 and 313 of the 1,564 training queries with nested samples from official CIRR
+train. The 174 MERIT dev queries remain unchanged. Use the same flag for replay.
+
+```powershell
+foreach ($p in 0,5,10,20) {
+    python scripts/train_merit_lora.py --loss bce --epochs 3 --cirr-percent $p --output "outputs/bce_mix/train/bce_mix_$p"
+}
+```
+
 Alternatively, run `python kaggle/build_merit_lora.py` and open `outputs/merit_lora.ipynb`
 in a fresh private GPU runtime with Internet. Attach the ZIP privately or pass
 `--drive-id <file-id>` to the builder to download it in the notebook. Keep the generated

@@ -40,6 +40,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=ROOT / "outputs/merit_lora")
     parser.add_argument("--loss", choices=("pairwise", "bce", "hybrid"))
     parser.add_argument("--epochs", type=int)
+    parser.add_argument("--cirr-percent", type=int, choices=range(101), metavar="PERCENT",
+                        help="Replace this percentage of MERIT train queries with CIRR train")
     parser.add_argument("--bce-weight", type=float, help="BCE fraction of the hybrid objective")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check-only", action="store_true", help="Verify data without loading torch or weights")
@@ -49,11 +51,15 @@ def main() -> None:
     DatasetSplitGuard.assert_trainable("MERIT", args.archive)
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     training = cfg["training"]
-    for key in ("loss", "epochs", "bce_weight"):
+    for key in ("loss", "epochs", "bce_weight", "cirr_percent"):
         if getattr(args, key) is not None:
             training[key] = getattr(args, key)
     if training["epochs"] < 1:
         parser.error("Expected positive --epochs")
+    if "cirr_percent" in training and not 0 <= training["cirr_percent"] <= 100:
+        parser.error("Invalid CIRR percentage")
+    if training.get("cirr_percent"):
+        DatasetSplitGuard.assert_trainable("CIRR", args.archive)
     if training.get("loss") == "hybrid" and not 0 < training.get("bce_weight", 0) < 1:
         parser.error("Hybrid requires --bce-weight between zero and one")
     if args.smoke:
@@ -76,6 +82,7 @@ def main() -> None:
         "model_mode": {"valid_for_submission": False, "fallback_mode": False},
         "config": cfg, "reranker": shared["reranker"], "images_verified": len(images),
         "train": len(train), "dev": len(dev), "skipped_no_negative": skipped,
+        "cirr_train": sum(q.query_id.startswith("cirr:train:") for q in train),
         "dev_pairs": sum(len(q.positives) * len(q.negatives) for q in dev),
     }
 

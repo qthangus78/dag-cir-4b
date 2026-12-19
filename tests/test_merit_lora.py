@@ -33,6 +33,29 @@ def row(i: int) -> dict:
 
 
 class TestMeritData(unittest.TestCase):
+    def test_nested_cirr_sweep(self) -> None:
+        import random
+        from src.data.merit_pairs import cirr_query, mix_cirr
+
+        item = dict(pairid=1, caption="change", reference="a", target_hard="b",
+                    target_soft={"c": 0.5}, img_set={"members": ["a", "b", "c", "d"]})
+        query = cirr_query(item)
+        self.assertEqual(query.negatives, ("d",))
+        self.assertIsNone(cirr_query(dict(item, target_soft={"c": 1, "d": 0.5})))
+        train, _ = parse_merit([row(i) for i in range(100)])
+        candidates = [cirr_query(dict(item, pairid=i)) for i in range(20)]
+        previous = set()
+        for percent in (0, 5, 10, 20):
+            mixed = mix_cirr(train, candidates, percent, 42)
+            self.assertEqual(len(mixed), len(train))
+            changes = {(i, q.query_id) for i, q in enumerate(mixed) if q != train[i]}
+            self.assertEqual(len(changes), percent)
+            self.assertTrue(previous <= changes)
+            previous = changes
+            if percent:
+                random.Random(42).shuffle(mixed)
+                self.assertTrue(any(q.query_id.startswith("cirr:") for q in mixed[percent:]))
+
     def test_private_notebook_bundles_cli_without_dataset(self) -> None:
         builder = runpy.run_path(str(ROOT / "kaggle/build_merit_lora.py"))
         notebook = builder["notebook"]()

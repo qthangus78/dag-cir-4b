@@ -156,7 +156,9 @@ def fit(
             group = train[start:start + acc]
             optimizer.zero_grad(set_to_none=True)
             for q in group:
-                ids = (rng.choice(q.positives), rng.choice(q.negatives))
+                # Keep shared queries' pair draws identical across the mixture sweep.
+                draw = random.Random(f"{seed}:{epoch}:{q.query_id}") if "cirr_percent" in cfg else rng
+                ids = (draw.choice(q.positives), draw.choice(q.negatives))
                 pos, neg = logits(verifier, images, q, ids)
                 loss = training_loss(pos, neg, cfg)
                 (loss / len(group)).backward()

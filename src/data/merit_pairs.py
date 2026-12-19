@@ -14,6 +14,11 @@ from zipfile import ZipFile
 
 from src.data.schemas import DatasetSplitGuard
 
+CIRR_TRAIN_SHA = {
+    "captions/cap.rc2.train.json": "ca21ead38fb9487e432cb01339e5bc1a0693a982daff52197eab8e517e8c8a36",
+    "image_splits/split.rc2.train.json": "7b3f2211ff67e527190754ab778321a3c83f0baa6150d1e6c19646ec25c3bcb9",
+}
+
 
 @dataclass(slots=True, frozen=True)
 class MeritQuery:
@@ -94,6 +99,32 @@ def parse_merit(rows: list[dict[str, Any]]) -> tuple[list[MeritQuery], int]:
     return queries, skipped
 
 
+def cirr_query(item: dict[str, Any]) -> MeritQuery | None:
+    ref, target = item["reference"], item["target_hard"]
+    plausible = {k for k, v in item.get("target_soft", {}).items() if float(v) >= 0.5}
+    negatives = sorted(set(item["img_set"]["members"]) - plausible - {ref, target})
+    if not negatives or target == ref:
+        return None
+    return MeritQuery(f"cirr:train:{item['pairid']}", item["caption"], (ref,), (target,), tuple(negatives))
+
+
+def mix_cirr(train: list[MeritQuery], candidates: list[MeritQuery], percent: int, seed: int) -> list[MeritQuery]:
+    """Nested substitutions at fixed positions, leaving the epoch length unchanged."""
+    count = round(len(train) * percent / 100)
+    if not 0 <= percent <= 100 or count > len(candidates):
+        raise ValueError("Invalid CIRR mixture")
+    positions = list(range(len(train)))
+    mixed = list(train)
+    pool = list(candidates)
+    # A separate stream avoids placing all substitutions first in epoch one.
+    rng = random.Random(f"mixture:{seed}")
+    rng.shuffle(positions)
+    rng.shuffle(pool)
+    for i, query in zip(positions[:count], pool[:count], strict=True):
+        mixed[i] = query
+    return mixed
+
+
 def load_merit(
     path: Path, config: dict[str, Any],
 ) -> tuple[list[MeritQuery], list[MeritQuery], dict[str, bytes], int]:
@@ -118,10 +149,33 @@ def load_merit(
                     raise ValueError(f"Gallery path mismatch for {key}")
         hashes = {key: records[key]["sha256"] for key in ids}
         train, dev = split_queries(queries, hashes, config["dev_fraction"], config["seed"])
+        percent = config.get("training", {}).get("cirr_percent", 0)
+        if percent:
+            DatasetSplitGuard.assert_trainable("CIRR", path)
+            data = {}
+            for name, expected in CIRR_TRAIN_SHA.items():
+                raw = archive.read(f"data/CIRR/{name}")
+                if sha256(raw).hexdigest() != expected:
+                    raise ValueError(f"Unexpected CIRR train manifest: {name}")
+                data[name] = json.loads(raw)
+            gallery = data["image_splits/split.rc2.train.json"]
+            DatasetSplitGuard.assert_no_eval_overlap("CIRR", gallery)
+            dev_hashes = {hashes[k] for q in dev for k in q.images}
+            candidates = [q for item in data["captions/cap.rc2.train.json"]
+                          if (q := cirr_query(item)) is not None
+                          and all(k in gallery and records[k]["sha256"] not in dev_hashes for k in q.images)]
+            train = mix_cirr(train, candidates, percent, config["seed"])
+            ids = {key for q in train + dev for key in q.images}
+            DatasetSplitGuard.assert_no_eval_overlap("MERIT+CIRR", ids)
+            hashes = {key: records[key]["sha256"] for key in ids}
         images = {}
         for key in sorted(ids):
             member = posixpath.normpath(posixpath.join(root, records[key]["image_path"]))
-            if not member.startswith("data/external_cir/merit"):
+            if key.startswith("train-") and percent:
+                expected_path = posixpath.normpath(posixpath.join("data/CIRR", gallery[key]))
+                if member != expected_path or not member.startswith("data/CIRR/train/"):
+                    raise ValueError(f"Unexpected CIRR train image: {member}")
+            elif not member.startswith("data/external_cir/merit"):
                 raise ValueError(f"Unexpected MERIT image path: {member}")
             raw = archive.read(member)
             if sha256(raw).hexdigest() != hashes[key]:
