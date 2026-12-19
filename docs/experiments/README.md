@@ -11,6 +11,8 @@ Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lượ
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
+| 2026-12-20 | [So sánh bốn tỷ lệ CIRR](2026-12-20-bce-cirr-val.md) | CIRR val, 4.181 câu | 69,46% | 91,37% | Mốc 0% dẫn Overall. Chưa thấy khác biệt mAP@10 rõ ràng. |
+| 2026-12-19 | [BCE trộn CIRR train với MERIT](2026-12-19-bce-cirr-mix.md) | MERIT dev, 174 câu | — | — | Cố định 588 bước cập nhật, bốn tỷ lệ 0/5/10/20%. |
 | 2026-12-19 | [Qwen gốc và 3 adapter MERIT](2026-12-19-cirr-merit-compare.md) | CIRR val, 4.181 câu | 69,44% | 91,41% | Hybrid E2. BCE E3 đạt Overall cao nhất. |
 | 2026-12-19 | [BCE, Hybrid và Pairwise qua 3 epoch](2026-12-19-merit-three-losses.md) | MERIT dev, 174 câu | — | — | Pairwise epoch 3 đạt 75,22% đúng cặp. |
 | 2026-12-19 | [LoRA xếp cặp trên RTX PRO 6000](2026-12-19-merit-pairwise-lora.md) | MERIT dev nội bộ, 174 câu | — | — | Tỷ lệ xếp đúng cặp 72,74% → 72,73%. |
