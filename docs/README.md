@@ -6,7 +6,7 @@ Tri thức dự án cho cả người và coding agent. Hướng dẫn cho agent
 
 **Chọn đúng tập train.** Cả hai [manifest nghiên cứu](research/external-cir-import.md) có 31.116 truy vấn và đã thay 800 câu MERIT ngày 17/12. Bản `data/cirr_augmented_multi/` dùng nhãn phát hành với 27.017 ảnh gallery. Bản `data/cirr_distill/` thêm 7.669 cặp dương từ Qwen 32B và có 27.577 ảnh gallery. Các lượt Kaggle ngày 13–14/12 dùng bản cũ có 23.347 ảnh.
 
-**PinPoint.** Nhóm đã [khóa phương pháp holistic](submissions/final_pinpoint_eval_lock.json) ngày 15/12. Xem [kết quả chấm cục bộ](experiments/2026-12-15-pinpoint-holistic-head.md) và [nhật ký nộp Codabench](submissions/log.md) riêng.
+**PinPoint.** Áp dụng [ADR 0016](decisions/0016-pinpoint-evaluation.md) về suy luận, chấm điểm và kiểm tra trước khi nộp. Xem [kết quả chấm cục bộ](experiments/2026-12-15-pinpoint-holistic-head.md) và [nhật ký nộp Codabench](submissions/log.md) riêng.
 
 | Đường dẫn | Mục đích | Cập nhật khi |
 | :--- | :--- | :--- |
@@ -17,7 +17,7 @@ Tri thức dự án cho cả người và coding agent. Hướng dẫn cho agent
 | [decisions/](decisions/) | Architecture Decision Record (ADR): mỗi quyết định quan trọng một file | Thêm, đổi hay thay kích thước model; diễn giải lại một luật |
 | [research/](research/) | Rà soát tài liệu, paper, repo SOTA và đề xuất áp dụng (chưa phải quyết định) | Sau mỗi đợt research. Đề xuất được chọn thì chuyển thành ADR |
 | [Sinh dữ liệu CIRR offline trên Kaggle](research/cir-labeling-kaggle.md) | Mining S1, rerank Qwen8B, chấm Source-ID 32B, kiểm artifact và tiếp tục theo checkpoint | Đổi cohort, artifact, định dạng nhãn hoặc cách tiếp tục |
-| [Chạy Shared Qwen trên PinPoint bằng Kaggle](handoff/pinpoint-kaggle-runbook.md) | Lưu gallery và index PinPoint trên Kaggle, chạy RTX ngoại tuyến, chấm điểm local qua khóa một phương pháp | Đổi notebook, khóa chấm điểm hoặc định dạng Private Test |
+| [Chạy Shared Qwen trên PinPoint bằng Kaggle](handoff/pinpoint-kaggle-runbook.md) | Lưu gallery và index PinPoint trên Kaggle, chạy RTX ngoại tuyến, chấm điểm tùy chọn | Đổi notebook, quy trình chấm điểm hoặc định dạng Private Test |
 | [Dữ liệu CIR bổ sung](research/external-cir-import.md) | Nhập FashionIQ, M-FashionIQ và MERIT, ghép tập train với CIRR và tách gallery đánh giá | Thay đổi nguồn, cách chọn mẫu, manifest hoặc gallery |
 | [Viết lại truy vấn MERIT](research/merit-query-paraphrases.md) | Đã ghép 800/1.891 câu, còn 1.091 câu. Xem riêng [pilot 200 câu](research/merit-paraphrase-pilot-200.md) | Chuẩn bị và kiểm tra câu trước khi ghép vào tập train |
 | [experiments/](experiments/) | Mỗi lần chạy thí nghiệm hoặc ablation một file, kèm bảng chỉ mục | Sau mỗi lần chạy có thể trích dẫn trong báo cáo |

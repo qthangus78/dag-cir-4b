@@ -281,7 +281,7 @@ Phần lớn code không phải thuật toán mà là cơ chế bảo vệ. Cầ
 | Rủi ro | Cơ chế | Ở đâu |
 | :--- | :--- | :--- |
 | Train trên PinPoint (DR-02) | Guard 3 lớp: (1) token "pinpoint" trong tên/đường dẫn đã resolve; (2) file `.cs419_eval_only` trong thư mục; (3) registry hash ID ảnh trong `.cs419/`. Lớp 2–3 chỉ hiệu lực **sau khi** đã chạy `python -m src.data.pinpoint_dataset data/pinpoint` | `DatasetSplitGuard` |
-| Tune trên nhãn PinPoint (DR-02) | `--score-full-pool` và `fuse --shard` bị từ chối với PinPoint. `--final-pinpoint-eval` và script chấm cục bộ kết quả từ Kaggle dùng [chung khóa](submissions/final_pinpoint_eval_lock.json) đến hết 23/12/2026. Chỉ chấm ranking sau trộn của phương pháp đã khóa. | `run_retrieval.py`, `score_pinpoint.py` |
+| Tune trên nhãn PinPoint (DR-02) | `--score-full-pool` và `fuse --shard` bị từ chối với PinPoint. Chỉ dùng điểm để báo cáo. Xem [ADR 0016](decisions/0016-pinpoint-evaluation.md). | `run_retrieval.py`, `score_pinpoint.py` |
 | Vượt 4B (CR-03) | Auditor ném lỗi khi tổng vượt trần | `PipelineComplianceAuditor` |
 | Dùng API đóng (CR-02) | Kiểm tra `sys.modules` | như trên |
 | Nộp kết quả từ model dự phòng (CR-06) | Script mặc định nghiêm ngặt, ném `FallbackModelError`. Với `--allow-fallback`, zip bị đổi tên `*.FALLBACK_DO_NOT_SUBMIT.zip`. Export tập con thì thành `*.SUBSET_DO_NOT_SUBMIT.zip` | `cir_pipeline.py`, `run_retrieval.py` |
@@ -346,8 +346,8 @@ Các điểm cần đối chiếu khi chọn cấu hình để chạy:
 Theo dõi người phụ trách và đầu ra tại [kế hoạch ba tuần §4](three-week-execution-plan.md#4-phân-công-và-bàn-giao-song-song). Lịch khóa cấu hình, nộp, viết báo cáo và tái lập nằm ở [§5](three-week-execution-plan.md#5-timeline-và-mốc-ra-quyết-định).
 
 - **Training – Public Test.** Dùng gói từ tài khoản nhóm trưởng đã được duyệt. Theo Q6, đối chiếu trên CIRR `val` và giữ ID phase `cirr:val:q:<pairid>` và `cirr:img:<image_id>` theo `queries.csv` và `images.csv`. Sinh bản nộp từ commit sạch, kiểm ZIP và ghi lại lần nộp. [Preflight](../README.md#local-export-preflight) · [Nhật ký nộp](submissions/log.md)
-- **Câu hỏi cho TA.** Ưu tiên quy cách Private Test (Q1), ngân sách model offline (Q5), điều kiện dùng nhãn do LLM đề xuất (Q7) và cách chọn kết quả leaderboard (Q9). [Bảng câu hỏi](requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
-- **PinPoint.** [Lượt holistic ngày 15/12](experiments/2026-12-15-pinpoint-holistic-head.md) đã chấm đủ 7.635 truy vấn. Giữ khóa phương pháp đến hết 23/12. Code ở `e1a758c` có fingerprint khác lượt đã chấm. Đọc [runbook](handoff/pinpoint-kaggle-runbook.md) trước khi tạo notebook mới.
+- **Câu hỏi cho TA.** Ưu tiên quy cách Private Test (Q1), phần còn mở về lập chỉ mục (Q5), sinh dữ liệu ngoài phạm vi [gán nhãn đã được phép](decisions/0015-offline-labeling-approval.md) (Q7) và cách chọn kết quả leaderboard (Q9). [Bảng câu hỏi](requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
+- **PinPoint.** [Lượt holistic ngày 15/12](experiments/2026-12-15-pinpoint-holistic-head.md) đã chấm đủ 7.635 truy vấn. Có thể chấm các phương pháp đã chọn độc lập với nhãn PinPoint. Đọc [runbook](handoff/pinpoint-kaggle-runbook.md) trước khi tạo notebook mới.
 - **Đối chứng bổ sung.** Đối chiếu hai lần train head trên CIRR gốc và [tập ghép](research/external-cir-import.md), cùng đo trên CIRR val. Đánh giá khả năng ghép nhiều ảnh bằng các tập MERIT được giữ riêng.
 - **Báo cáo và demo.** Hoàn tất khai báo license ảnh CIRR/NLVR2, người chạy thí nghiệm và người sử dụng công cụ AI. Chuẩn bị video nếu chọn nộp demo bonus. [Checklist báo cáo](report/README.md)
 

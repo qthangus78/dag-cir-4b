@@ -6,18 +6,18 @@ Tài liệu này hướng dẫn chạy `configs/shared_qwen_huy_phuc.yaml` trên
 | --- | --- | --- | --- | --- |
 | `cs419-shared-qwen-inputs` | CPU | Bật | Tải checkpoint Qwen3-VL-Embedding-2B và Reranker-2B theo revision đã pin, kèm wheel | `shared_qwen_inputs/` (khoảng 9 GB) |
 | `cs419-pinpoint-gallery` | CPU | Bật | Tải bản phát hành PinPoint tại commit `059d6e4` (không kèm `evaluate.py`), rồi tải toàn bộ ảnh từ CDN Pinterest vào 16 file ZIP. Có file đánh dấu `.cs419_eval_only` | `pinpoint_gallery/` (khoảng 8–10 GB) |
-| `cs419-pinpoint-shared-qwen` | RTX PRO 6000 | Tắt | Index gallery, Stage 1, verifier, trộn điểm. **Không chấm nhãn** | `pinpoint_shared_qwen/` gồm index gallery (khoảng 1,8 GB) và ranking |
+| `cs419-pinpoint-shared-qwen` | RTX PRO 6000 | Tắt | Index gallery, Stage 1, verifier, trộn điểm. Mặc định chỉ suy luận | `pinpoint_shared_qwen/` gồm index gallery (khoảng 1,8 GB) và ranking |
 
 ## Trạng thái ngày 17/12/2026
 
-Nhóm đã chọn **holistic** theo [ADR 0012](../decisions/0012-clause-condition-splitter.md) trên CIRR val. [Lượt ngày 15/12](../experiments/2026-12-15-pinpoint-holistic-head.md) dùng commit sạch `f996af0`, đi đường holistic cho cả 7.635 truy vấn và đã chấm bản trộn điểm trên máy local. Hai ảnh CDN trả HTTP 403 nên index thực tế có 109.598 ảnh. Notebook vẫn ghi `labels_scored: false` và `valid_for_submission: false`.
+Nhóm đã chọn **holistic** theo [ADR 0012](../decisions/0012-clause-condition-splitter.md) trên CIRR val. [Lượt ngày 15/12](../experiments/2026-12-15-pinpoint-holistic-head.md) dùng commit sạch `f996af0`, đi đường holistic cho cả 7.635 truy vấn và đã chấm bản trộn điểm trên máy local. Hai ảnh CDN trả HTTP 403 nên index thực tế có 109.598 ảnh. Notebook của lượt đó ghi `labels_scored: false` và `valid_for_submission: false`.
 
-**Kiểm tra trước khi dùng GPU.** [Khóa của nhóm](../submissions/final_pinpoint_eval_lock.json) giữ fingerprint `cd1de76f590ff8b5` đến hết 23/12/2026. Ở `e1a758c`, cùng YAML và K = 50 cho `3636587c4fd3908e`. Việc đổi cấu hình mặc định trong `scripts/run_retrieval.py` và `src/pipeline/cir_pipeline.py` làm đổi hash mã xếp hạng. Bộ chấm sẽ từ chối phương pháp này trong thời gian khóa, kể cả khi Git sạch. Nếu cần số liệu cho báo cáo, dùng kết quả ngày 15/12. Giữ nguyên file khóa và lịch sử Git.
+## Quy định hiện hành
 
-## Luật cần giữ
+Theo [ADR 0016](../decisions/0016-pinpoint-evaluation.md), nhóm bỏ khóa một phương pháp. Có thể chấm các phương pháp đã xác định trên CIRR. Chấm cục bộ tách khỏi việc kiểm tra trước khi nộp.
 
-- **DR-02.** PinPoint chỉ dùng để đánh giá. Notebook GPU không tính metric.
-- **Đến hết 23/12/2026**, `scripts/score_pinpoint.py` và `scripts/run_retrieval.py --final-pinpoint-eval` chỉ cho phép chấm ranking sau trộn của **một phương pháp** cho cả nhóm. Bộ chấm kiểm tra file khóa hiện tại và các phiên bản đã commit trên mọi ref.
+- **DR-02.** Cấm train và fine-tune trên PinPoint. Mặc định chỉ suy luận.
+- **Phiên bản công cụ.** Bộ chấm ở commit `c85e9af` vẫn kiểm tra [tệp khóa cũ](../submissions/final_pinpoint_eval_lock.json) đến hết 23/12/2026. Đây là giới hạn của phiên bản đó.
 - **Không dùng điểm PinPoint để chọn** model, prompt, ngưỡng hay trọng số.
 - **License.** Dữ liệu PinPoint theo CC BY 4.0, ảnh theo CC BY 2.0. Giữ notebook ở chế độ riêng tư và giữ `image_attribution.json` cạnh ảnh.
 - **Tài nguyên Kaggle.** Dùng GPU mà tài khoản được phép sử dụng cho đồ án. Các lệnh dưới đây minh họa cấu hình RTX PRO 6000 của lượt đã ghi nhận.
@@ -85,13 +85,13 @@ Toàn bộ output nằm trong `pinpoint_shared_qwen/`:
 | `query_embeddings.npy`, `stage1.jsonl` | Vector query và top 50 của Stage 1 |
 | `stage2.jsonl` | Mỗi query một dòng: ranking sau trộn, ranking Stage 1, ranking verifier-only, P(yes), route |
 | `predictions.jsonl` | Ranking sau trộn |
-| `pinpoint_results_fused.json` | Ranking sau trộn theo định dạng `evaluate.py` chính thức của PinPoint. Key có 5 chữ số, giá trị `retrieved_items`. File cho Stage 1 và verifier-only chỉ do `score_pinpoint.py` sinh ra sau hạn |
+| `pinpoint_results_fused.json` | Ranking sau trộn theo định dạng `evaluate.py` chính thức của PinPoint. Key có 5 chữ số, giá trị `retrieved_items`. Báo cáo riêng điểm từng giai đoạn khi có đủ dữ liệu |
 
-Định dạng nộp cho Private Test trên Codabench vẫn chưa được công bố (requirements §11, Q1). Khi có quy cách, sẽ chuyển `predictions.jsonl` sang định dạng đó.
+Trước khi nộp, đối chiếu `queries.csv` và gallery của Private Test với ranking, kiểm tra quy cách đóng gói chính thức theo [Q1](../requirements.md), chạy kiểm tra ZIP trong README §3 và đối chiếu phương pháp với báo cáo. Không dùng lượt có `valid_for_submission: false`.
 
 ## Chấm cục bộ khi đủ điều kiện
 
-Chỉ dùng lệnh sau cho lượt hoàn chỉnh có mã nguồn, YAML và dữ liệu khớp với bản chạy. Đến hết 23/12 còn phải khớp fingerprint đã khóa. **Lượt tạo từ `e1a758c` không đáp ứng điều kiện này**.
+Chỉ dùng lệnh sau cho lượt hoàn chỉnh có mã nguồn, YAML và dữ liệu khớp với bản chạy.
 
 1. Đặt `pinpoint_licensed.parquet` và `index_signatures.txt` từ bản phát hành `059d6e4` trong `data/pinpoint/`. Đăng ký ngay bằng `python -m src.data.pinpoint_dataset data/pinpoint`.
 2. Đồng bộ các ref trước khi chấm. Kiểm tra cả cây Git hiện tại và cây dùng dựng notebook đều sạch.
@@ -104,11 +104,11 @@ python scripts/score_pinpoint.py --run-dir outputs/kaggle_runs/pinpoint/pinpoint
   --data-dir data/pinpoint --config configs/shared_qwen_huy_phuc.yaml
 ```
 
-Kết quả mặc định nằm trong `pinpoint_metrics.json` cạnh `run.json`. Sau 23/12, bộ chấm mới tính thêm Stage 1, verifier-only và các biến thể gộp điểm từ `verifier_detail` nếu có đủ dữ liệu.
+Kết quả mặc định nằm trong `pinpoint_metrics.json` cạnh `run.json`. Điểm chỉ dùng để báo cáo.
 
 ## Verifier per-condition (ADR 0012)
 
-[So sánh trên CIRR val](../experiments/2026-12-15-cirr-condition-compare.md) đã hoàn tất. Giữ [lượt per-condition](../experiments/2026-12-15-pinpoint-per-condition-full.md) với `configs/shared_qwen_per_condition.yaml` cho ablation sau hạn. Khi chấm, dùng đúng YAML và mã nguồn của lượt đó. Không dùng điểm PinPoint để thay đổi phương pháp.
+[So sánh trên CIRR val](../experiments/2026-12-15-cirr-condition-compare.md) đã hoàn tất. Giữ [lượt per-condition](../experiments/2026-12-15-pinpoint-per-condition-full.md) với `configs/shared_qwen_per_condition.yaml` cho phân tích riêng. Khi chấm, dùng đúng YAML và mã nguồn của lượt đó. Không dùng điểm PinPoint để thay đổi phương pháp.
 
 ## Ghi chú cho báo cáo (RR-05)
 

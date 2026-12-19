@@ -1,6 +1,6 @@
 # 0010. Dùng toàn bộ nhãn dương cuối của Qwen 32B cho distillation ngoại tuyến
 
-- **Trạng thái** Đã chấp nhận cho nghiên cứu ngày 15/12/2026 theo quyết định của người phụ trách dữ liệu.
+- **Trạng thái** Đã chấp nhận cho nghiên cứu ngày 15/12/2026. Phần chờ xác nhận về nhãn được thay thế bởi [ADR 0015](0015-offline-labeling-approval.md).
 - **Yêu cầu liên quan** DR-02, DR-04, CR-01 đến CR-03, CR-06, Q5 và Q7.
 
 ## Bối cảnh
