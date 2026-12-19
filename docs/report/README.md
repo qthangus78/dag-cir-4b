@@ -33,6 +33,8 @@ Với cấu hình ứng viên Qwen của Huy và Phúc, báo cáo revision của
 
 Tập ghép dùng nhãn phát hành. Nhóm chỉ đối chiếu [annotation Shoes](https://github.com/XiaoxiaoGuo/fashion-retrieval/tree/master/dataset) và [tài liệu i-CIR](https://vrg.fel.cvut.cz/icir/). Mẫu giày trong tập ghép lấy từ MERIT.
 
+Trong [thử nghiệm LoRA của Phúc](../decisions/0013-merit-pairwise-lora.md), dùng riêng MERIT trong gói train 18/12. Chọn đích phát hành và âm khó đã ghi nhãn, không dùng ảnh chưa chấm làm âm. Dev nội bộ 174 câu được tách từ tập train đã ghép, độc lập với 80 câu holdout và 30 câu giày val đã khóa. Vì một phần dữ liệu gốc đến từ MERIT test công khai, không dùng toàn bộ MERIT test để đánh giá độc lập.
+
 ## Dataset ngoài dùng cho pilot nghiên cứu CIR
 
 | Dataset | URL | License | Dùng cho | Người kiểm tra / ngày |

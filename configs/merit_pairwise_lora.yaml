@@ -1,0 +1,18 @@
+# Research only. Fixed manifest hashes for CS419_CIR_train.zip (2026-12-18).
+seed: 42
+dev_fraction: 0.10
+manifest_sha256:
+  queries_train.json: da6c26333869b5f851e9ceb67a44a205eeb4aa7f685c168465605d14ba2a7730
+  corpus_train.json: 7b9e641ffcfb4c56e2a99584b311ee3720fc788508f3644eba6fe3ec31c27ab7
+  images.jsonl: 1bb5615322fefc55718ef2e769fb094f09c3f3367a4d2a6b2fab941196c234b1
+lora:
+  r: 8
+  lora_alpha: 16
+  lora_dropout: 0.05
+  target_modules: 'model\.language_model\.layers\.\d+\.self_attn\.(q_proj|v_proj)'
+training:
+  epochs: 1
+  learning_rate: 0.00001
+  accumulation: 8
+  max_grad_norm: 1.0
+  weight_decay: 0.01

@@ -11,6 +11,10 @@ Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lượ
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
+| 2026-12-19 | [BCE, Hybrid và Pairwise qua 3 epoch](2026-12-19-merit-three-losses.md) | MERIT dev, 174 câu | — | — | Pairwise epoch 3 đạt 75,22% đúng cặp. |
+| 2026-12-19 | [LoRA xếp cặp trên RTX PRO 6000](2026-12-19-merit-pairwise-lora.md) | MERIT dev nội bộ, 174 câu | — | — | Tỷ lệ xếp đúng cặp 72,74% → 72,73%. |
+| 2026-12-18 | [Kiểm tra GPU Kaggle cho LoRA](2026-12-18-merit-kaggle-gpu.md) | MERIT | — | — | Kiểm tra cấp RTX PRO 6000 trước khi train. |
+| 2026-12-18 | [Kiểm tra dữ liệu LoRA](2026-12-18-merit-lora-preflight.md) | MERIT 1.564 train, 174 dev | — | — | Đã kiểm SHA-256 và bộ chia. Chưa train 2B. |
 | 2026-12-15 | [Mở rộng gallery MERIT theo nhãn](2026-12-15-merit-multi.md) | MERIT train, 1.891 truy vấn | — | — | Thêm 1.156 truy vấn. Gallery MERIT tăng từ 2.408 lên 7.578 ảnh, giữ riêng 110 truy vấn đánh giá. |
 | 2026-12-15 | [MERIT v4, màu CIELAB và bằng chứng v2](2026-12-15-merit-color-cpu-v4.md) | 940 GT và 450 âm khó | — | — | Bản đồng thuận thăm dò đạt 137 GT dương, tăng ròng 1 so với v3. Giữ 27 dương giả, thêm 1 âm khó chưa rõ. Val không tăng GT dương. |
 | 2026-12-15 | [Kiểm tra màu MERIT v3 trên cả bảy phần](2026-12-15-merit-color-cpu-v3-all.md) | 845 truy vấn train và val | — | — | GT dương tăng từ 134 lên 136/940. Cả hai thuộc phần 02. Giữ nguyên 27/450 âm khó bị chấm dương. |

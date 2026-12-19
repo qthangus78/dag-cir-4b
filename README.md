@@ -187,6 +187,48 @@ This variant reuses part of the published MERIT test split for training. Only th
 
 Optionally run `python scripts/check_merit_gallery.py` to compare visual similarity to positive images for hard negatives and unjudged items of the same category in the new gallery. The frozen BGE-VL-large diagnostic writes `artifacts/merit_multi/gallery_check.json` and does not modify the gallery.
 
+### MERIT pairwise LoRA for the holistic verifier (research only)
+
+Keep the team's 18 December `CS419_CIR_train.zip` in `data/`. The loader reads the ZIP directly.
+It checks the three manifests, the evaluation guard and the hashes of the MERIT images it uses.
+The CPU check needs PyYAML. GPU training additionally requires a CUDA build of PyTorch and
+torchvision, a native BF16 GPU, the packages below and access to the pinned Qwen weights.
+Use a separate environment for this experiment.
+
+```powershell
+python scripts/train_merit_lora.py --check-only --output outputs/merit_check
+python -m pip install "transformers==4.57.6" "peft==0.18.1" "qwen-vl-utils==0.0.14" pyyaml
+python scripts/train_merit_lora.py --smoke --output outputs/merit_smoke
+python scripts/train_merit_lora.py --output outputs/merit_full
+python scripts/train_merit_lora.py --evaluate outputs/merit_full/adapter --output outputs/merit_replay
+```
+
+For the three-epoch comparison, each command starts from the same pinned base weights.
+
+```powershell
+python scripts/train_merit_lora.py --loss bce --epochs 3 --output outputs/merit_bce
+python scripts/train_merit_lora.py --loss hybrid --bce-weight 0.3 --epochs 3 --output outputs/merit_hybrid
+python scripts/train_merit_lora.py --loss pairwise --epochs 3 --output outputs/merit_pairwise
+python scripts/train_merit_lora.py --loss hybrid --bce-weight 0.3 --epochs 3 --evaluate outputs/merit_hybrid/epoch_2/adapter --output outputs/replay_hybrid_2
+```
+
+`--loss` defaults to pairwise and `--epochs` defaults to the YAML value. Hybrid combines
+the given fraction of positive/negative BCE with the remaining fraction of pairwise loss.
+The training loss follows that objective. Every `history[].dev.loss` uses pairwise loss.
+Intermediate snapshots live under `epoch_1/`, `epoch_2/` etc. The final snapshot is at
+the run root. Repeat the original options for replay, including the total epoch count.
+
+Alternatively, run `python kaggle/build_merit_lora.py` and open `outputs/merit_lora.ipynb`
+in a fresh private GPU runtime with Internet. Attach the ZIP privately or pass
+`--drive-id <file-id>` to the builder to download it in the notebook. Keep the generated
+notebook private. Run the smoke cell before the final training cell.
+
+Use a fresh output folder per run. `--config` defaults to `configs/merit_pairwise_lora.yaml`.
+Save the entire run directory for replay, including `adapter/`, `split.json` and `run.json`.
+The latter compares the base and adapted verifier on the identical internal MERIT dev pairs.
+This is a pairwise diagnostic, independent of end-to-end retrieval. The adapter is excluded
+from submission inference. See [ADR 0013](docs/decisions/0013-merit-pairwise-lora.md).
+
 ### Step A — Optional BGE experiment with a trained DAG-CIR head
 
 The head trainer defaults to `configs/default_4b_pipeline.yaml` and requires BGE features. To use that model after training, pass `--config configs/default_4b_pipeline.yaml` to both Steps B and C and choose a separate BGE index directory.
