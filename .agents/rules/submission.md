@@ -4,4 +4,4 @@
 - Inference chạy hoàn toàn tự động (CR-04, CR-05). Cấm `input()`, ghi đè theo từng truy vấn và sửa tay kết quả.
 - `run_retrieval.py` mặc định chạy nghiêm ngặt. Giữ cờ `model_mode.valid_for_submission: false` và hậu tố `.FALLBACK_DO_NOT_SUBMIT.zip` khi dùng fallback. Giữ cờ và nhãn `DO_NOT_SUBMIT` cho export tập con.
 - Đối chiếu quy cách phase chính thức ở Codabench với Q1 trong `docs/requirements.md` trước khi đổi schema. Dùng `scripts/check_retrieval_export.py` để kiểm tra ZIP theo định dạng hiện tại của repo.
-- Chỉ nộp kết quả truy vết được về commit sạch và phương pháp ghi trong báo cáo (CR-06). Dùng tài khoản nhóm trưởng (SR-04) và ghi mỗi lần upload thật vào `docs/submissions/log.md`.
+- Cả hai phase truy vết pipeline theo [ADR 0018](../../docs/decisions/0018-yaml-submission-trace.md). Đối chiếu đường dẫn, SHA-256 và bản YAML đã nạp trong `run_config` với phương pháp trong báo cáo (CR-06). Cho phép pipeline đã train hoặc fine-tune hợp lệ. Git và bản chụp mã là thông tin bổ sung. Chỉ nộp bản xuất đầy đủ có `valid_for_submission: true`, giữ nguyên cờ của artifact cũ. Dùng tài khoản nhóm trưởng (SR-04) và ghi mỗi lần upload thật vào `docs/submissions/log.md`.

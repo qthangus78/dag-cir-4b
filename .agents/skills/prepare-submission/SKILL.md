@@ -9,17 +9,18 @@ description: Kiểm tra ZIP CS419 trước khi nhóm trưởng nộp Codabench, 
 
 1. Xác định ZIP, phase/split và thư mục output từ yêu cầu. Nếu người dùng không chỉ định thư mục, dùng output mới nhất khớp phase/split khi có thể xác định rõ.
 2. Chạy `python -m unittest discover -s tests -v`. Giao `compliance-auditor` rà phần code, config và artifact liên quan. Cung cấp kết quả test đã chạy để tránh chạy lặp. Nếu thiếu công cụ subagent, áp dụng `.agents/agents/compliance-auditor.md` trực tiếp.
-3. Kiểm tra `git status --porcelain` và `run_config` trong `pipeline_diagnostics.json`, kèm `stage1_run_config` nếu có. Xác nhận cây Git sạch, output được sinh từ commit sạch, truy vết được commit và hash config, và phương pháp khớp báo cáo (CR-06).
-4. Chuẩn bị danh sách ID truy vấn độc lập từ split đích và index của đúng gallery. Chạy trình kiểm tra ZIP theo ví dụ trong `README.md` §3 với các đường dẫn thực tế.
+3. Chuẩn bị danh sách ID truy vấn độc lập từ split đích và index của đúng gallery. Chạy trình kiểm tra ZIP theo ví dụ trong `README.md` §3 với các đường dẫn thực tế.
 
    ```powershell
-   python scripts/check_retrieval_export.py --zip $zipPath --query-ids $queryIdsJson --index-dir $galleryIndexDir
+   python scripts/check_retrieval_export.py --zip $zipPath --queries-csv $queriesCsv --index-dir $galleryIndexDir
    ```
 
-   Kiểm tra đủ truy vấn, mỗi truy vấn có 1–50 ID duy nhất thuộc gallery, cờ hợp lệ, audit `exact_pytorch` và giới hạn 4B. Dừng khi một bước kiểm tra bắt buộc thất bại, nêu cụ thể bằng chứng và bước cần xử lý.
+   Khi kiểm tra cục bộ, có thể thay `--queries-csv $queriesCsv` bằng `--query-ids $queryIdsJson`. Kiểm tra đủ truy vấn, ID duy nhất thuộc gallery theo quy cách phase, cờ hợp lệ, audit `exact_pytorch` và giới hạn 4B.
+
+4. Truy vết theo [ADR 0018](../../../docs/decisions/0018-yaml-submission-trace.md). Đọc `run_config` trong `pipeline_diagnostics.json`, đối chiếu YAML, SHA-256 và checkpoint thực dùng với báo cáo. Pipeline đầy đủ đã train hoặc fine-tune hợp lệ được nộp kể cả khi Git có thay đổi hoặc thiếu commit. Không yêu cầu bản chụp mã. Giữ nguyên cờ cấm nộp của bản xuất cũ.
 
 5. Đối chiếu bố cục ZIP với quy cách phase trên Codabench và Q1 trong `docs/requirements.md`. Khi Q1 chưa được xác nhận, báo kết quả kiểm tra cục bộ và phần cần xác nhận. Khi đủ điều kiện, bàn giao đường dẫn ZIP để nhóm trưởng upload (SR-04).
 
 ## Ghi nhận upload
 
-Sau khi có xác nhận đã upload, thêm hoặc cập nhật dòng tương ứng trong `docs/submissions/log.md` với ngày, commit, config, thư mục output, phase/split và ghi chú. Điền điểm khi Codabench trả kết quả. Giữ nhật ký chuẩn bị ZIP ở kết quả kiểm tra và dùng `$log-experiment` nếu cần ghi lần chạy đã sinh ZIP đó.
+Sau khi có xác nhận đã upload, ghi ngày, commit nếu có, đường dẫn YAML và SHA-256, thư mục output, phase/split và ghi chú vào `docs/submissions/log.md`. Điền điểm khi Codabench trả kết quả. Dùng `$log-experiment` nếu cần ghi lần chạy đã sinh ZIP đó.

@@ -17,6 +17,6 @@ Chuẩn bị submission trong `$ARGUMENTS` (mặc định là thư mục `output
 4. **Định dạng**:
    - Nạp file kết quả. Mỗi truy vấn phải có 1–50 ID không trùng, và số truy vấn phải khớp với split.
    - So bố cục file với định dạng đã ghi ở `docs/requirements.md` §11 Q1. Nếu Q1 chưa có câu trả lời, bảo người dùng xác nhận định dạng trên trang Codabench trước.
-5. **Commit sạch**: `git status --porcelain` phải rỗng, để submission ứng với đúng một commit (CR-06).
-6. **Ghi nhật ký**: thêm một dòng vào `docs/submissions/log.md` (ngày, commit, config, thư mục output, split, ghi chú). Để trống cột điểm cho người dùng điền.
+5. **Truy vết YAML.** Cả hai phase áp dụng [ADR 0018](../../../docs/decisions/0018-yaml-submission-trace.md). Đối chiếu YAML, SHA-256 trong `run_config` và checkpoint thực dùng với báo cáo. Cho phép train và fine-tune hợp lệ. Git và bản chụp mã là thông tin bổ sung. Giữ kiểm tra ở bước 3.
+6. **Ghi nhật ký.** Chỉ sau khi upload được xác nhận, ghi ngày, commit nếu có, YAML và SHA-256, thư mục output, split và ghi chú vào `docs/submissions/log.md`.
 7. Báo người dùng đường dẫn zip cần upload. Chỉ tài khoản nhóm trưởng được nộp (SR-04). Không tự upload bất cứ thứ gì.

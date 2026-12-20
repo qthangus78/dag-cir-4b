@@ -19,8 +19,7 @@ Vi phạm có thể khiến cả đồ án bị 0 điểm. Nếu một yêu cầ
 2. **Tổng tham số ≤ 4B** cho mọi mô hình neural trong pipeline cuối (CR-03). Mô hình mới phải đăng ký với `PipelineComplianceAuditor` (`src/models/param_auditor.py`).
 3. **Chỉ dùng mô hình open-source, open-weight; cấm API AI độc quyền** (CR-01, CR-02). Không thêm `openai`, `anthropic`, `google.generativeai` hay SDK tương tự vào luồng inference hoặc `requirements.txt`.
 4. **Inference tự động 100%** (CR-04, CR-05). Không sửa tay từng truy vấn, không prompt viết tay, không bước tương tác trong `scripts/run_retrieval.py`.
-5. **Kết quả nộp phải đến từ đúng phương pháp mô tả trong báo cáo** (CR-06). Không bao giờ nộp output có `model_mode.valid_for_submission: false`.
-6. **Dataset ngoài**: chỉ dùng dataset công khai, có license hợp lệ, và khai báo từng cái trong `docs/report/README.md` (DR-04).
+5. **Dataset ngoài**: chỉ dùng dataset công khai, có license hợp lệ, và khai báo từng cái trong `docs/report/README.md` (DR-04).
 
 ## Cài đặt và lệnh (PowerShell, Windows; Python 3.13)
 
