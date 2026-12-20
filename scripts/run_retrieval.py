@@ -90,11 +90,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run autonomous CIR retrieval & export.")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG_PATH), help="Pipeline YAML (default: %(default)s).")
     parser.add_argument("--phase", choices=["all", "stage1", "rerank", "fuse"], default="all")
+    parser.add_argument("--lora-adapter", type=Path, metavar="DIR",
+                        help="Local MERIT PEFT adapter for strict Shared Qwen CIRR evaluation (--phase all).")
     parser.add_argument("--dataset-type", choices=["cirr", "pinpoint"], default="cirr")
     parser.add_argument("--data-dir", default=None, help="Dataset root (all/stage1/fuse).")
     parser.add_argument("--split", default="val", choices=["train", "val", "test1"])
     parser.add_argument("--index-dir", default=None, help="Optional prebuilt index dir.")
-    parser.add_argument("--output-dir", default="outputs/submission")
+    parser.add_argument("--output-dir", default=None)
     parser.add_argument(
         "--submission-queries", type=Path,
         help="Official phase queries.csv. Require its input IDs to match the full CIRR export.",
@@ -128,6 +130,16 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "Output is marked NOT valid for submission.",
     )
     args = parser.parse_args(argv)
+    if args.output_dir is None:
+        args.output_dir = "outputs/merit_lora_eval" if args.lora_adapter else "outputs/submission"
+    if args.lora_adapter is not None:
+        if args.phase != "all" or args.dataset_type != "cirr" or args.allow_fallback or args.final_pinpoint_eval:
+            parser.error("--lora-adapter requires --phase all and strict CIRR inference")
+        if not shared_qwen_enabled(_load_cfg(args.config)):
+            parser.error("--lora-adapter requires Shared Qwen")
+        for name in ("adapter_config.json", "adapter_model.safetensors"):
+            if not (args.lora_adapter / name).is_file():
+                parser.error(f"Missing LoRA file: {args.lora_adapter / name}")
     if args.phase in ("all", "stage1", "fuse") and not args.data_dir:
         parser.error(f"--data-dir is required for --phase {args.phase}")
     if args.query_ids is not None and (
@@ -577,6 +589,7 @@ def _finalize(
     if do_not_submit:
         reason = {
             "FALLBACK": "Fallback models were used.",
+            "LORA": "Experimental MERIT LoRA adapter.",
             "SUBSET": "Only a subset of the queries was fused.",
         }.get(do_not_submit, do_not_submit)
         print(f"\n[WARNING] {reason} This output is NOT a valid submission.")
@@ -603,7 +616,8 @@ def phase_all(args: argparse.Namespace) -> Path:
     ds = _load_dataset(args)
     expected_ids = _submission_query_ids(args.submission_queries, [q.query_id for q in ds.queries])
     # Strict by default: fail instead of silently using stand-in models (REQ CR-06).
-    pipeline = AutonomousCIRPipeline(args.config, allow_local_fallback=args.allow_fallback)
+    pipeline = AutonomousCIRPipeline(args.config, allow_local_fallback=args.allow_fallback,
+                                    lora_adapter=args.lora_adapter)
     print("\n=== Parameter & License Compliance Audit (<= 4B Cap) ===")
     print(pipeline.auditor.to_markdown_table())
     _prepare_index(pipeline, ds, args.index_dir)
@@ -614,6 +628,8 @@ def phase_all(args: argparse.Namespace) -> Path:
     diagnostics["pinpoint_labels_scored"] = bool(args.dataset_type == "pinpoint" and args.final_pinpoint_eval)
     diagnostics["final_pinpoint_eval"] = final_eval
     do_not_submit = "FALLBACK" if pipeline.fallback_components else None
+    if args.lora_adapter is not None:
+        do_not_submit = "LORA"
     if (
         pipeline.shared_qwen and do_not_submit is None
         and (run_cfg["git_dirty"] is not False or not run_cfg["git_commit"])

@@ -187,6 +187,25 @@ This variant reuses part of the published MERIT test split for training. Only th
 
 Optionally run `python scripts/check_merit_gallery.py` to compare visual similarity to positive images for hard negatives and unjudged items of the same category in the new gallery. The frozen BGE-VL-large diagnostic writes `artifacts/merit_multi/gallery_check.json` and does not modify the gallery.
 
+### Run MERIT LoRA on CIRR with Shared Qwen
+
+Use the default Shared Qwen config and a CUDA GPU with BF16 support. Extract the handoff ZIP
+and point `--lora-adapter` at the directory containing `adapter_config.json` and
+`adapter_model.safetensors`. The pinned Qwen model weights must be cached or downloadable.
+From the project root with the normal dependencies installed, run
+
+```powershell
+python -m pip install "transformers==4.57.6" "peft==0.18.1" "qwen-vl-utils==0.0.14"
+python scripts/run_retrieval.py --phase all --dataset-type cirr --split val --data-dir data/CIRR --lora-adapter adapter --output-dir outputs/merit_lora_eval
+```
+
+Use `--index-dir` to reuse a compatible Stage 1 gallery index. The reranker scores are
+computed afresh. Omit `--lora-adapter` and choose a separate output directory for stock Qwen.
+Only one-pass CIRR runs support these research adapters. PinPoint, fallback and separate
+rerank/fuse phases are rejected. The diagnostics include both SHA-256 digests under
+`lora_adapter` and the parameter count under `compliance_audit`. The experimental ZIP
+is labeled `LORA_DO_NOT_SUBMIT`. See [ADR 0014](docs/decisions/0014-merit-lora-inference.md).
+
 ### MERIT pairwise LoRA for the holistic verifier (research only)
 
 Keep the team's 18 December `CS419_CIR_train.zip` in `data/`. The loader reads the ZIP directly.
