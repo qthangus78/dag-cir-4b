@@ -11,6 +11,7 @@ Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lượ
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
+| 2026-12-20 | [Qwen gốc và BCE 20%](2026-12-20-merit-qwen-compare.md) | MERIT holdout, 78 câu | 65,36% | 83,03% | Qwen gốc hơn BCE 12,12 điểm mAP@10. BCE giảm NegRecall@10. |
 | 2026-12-20 | [BCE 0/10/20% CIRR trên MERIT](2026-12-20-merit-holdout-bce.md) | MERIT holdout, 78 câu | 53,24% | 79,44% | BCE 20% dẫn đầu. Loại hai câu trùng pixel với train. |
 | 2026-12-20 | [So sánh bốn tỷ lệ CIRR](2026-12-20-bce-cirr-val.md) | CIRR val, 4.181 câu | 69,46% | 91,37% | Mốc 0% dẫn Overall. Chưa thấy khác biệt mAP@10 rõ ràng. |
 | 2026-12-19 | [BCE trộn CIRR train với MERIT](2026-12-19-bce-cirr-mix.md) | MERIT dev, 174 câu | — | — | Cố định 588 bước cập nhật, bốn tỷ lệ 0/5/10/20%. |
