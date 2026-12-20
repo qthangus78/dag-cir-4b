@@ -203,6 +203,8 @@ python scripts/train_merit_lora.py --output outputs/merit_full
 python scripts/train_merit_lora.py --evaluate outputs/merit_full/adapter --output outputs/merit_replay
 ```
 
+To evaluate the frozen 0%, 10% and 20% CIRR mixtures, follow the [MERIT holdout preparation and Kaggle commands](docs/experiments/2026-12-20-merit-holdout-bce.md#tái-lập). Use the 78-query result for comparisons because two queries in the original 80 share image pixels with training data.
+
 For the three-epoch comparison, each command starts from the same pinned base weights.
 
 ```powershell
