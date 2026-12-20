@@ -115,6 +115,8 @@ Nguồn số tham số và điều kiện kiểm chứng GPU nằm trong [ADR 00
 | **Tổng** | **3.536.942.080** |
 | **Còn lại dưới trần 4B** | **463.057.920** |
 
+Nhánh [LoRA trên MERIT](decisions/0013-merit-pairwise-lora.md) chỉ phục vụ nghiên cứu. Khi chạy, auditor cộng số tham số adapter thực đo vào ngân sách Shared Qwen trên và dừng nếu vượt 4B. Cấu hình nộp giữ nguyên.
+
 Hai checkpoint dùng giấy phép Apache-2.0. Xem [ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md) để biết revision và cách audit.
 
 ## 5. Chiến lược Chinh phục Điểm Tối đa (`100% + 20% Bonus`)

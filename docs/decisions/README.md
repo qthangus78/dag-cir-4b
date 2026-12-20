@@ -18,3 +18,5 @@ ADR chỉ được thêm, không sửa nội dung cũ. Muốn đổi một quy�
 | [0009](0009-shared-qwen-default.md) | Dùng Shared Qwen làm mặc định cho truy hồi và demo | Đã chấp nhận |
 | [0010](0010-offline-label-distillation.md) | Dùng toàn bộ nhãn dương cuối của Qwen 32B cho distillation ngoại tuyến | Đã chấp nhận cho nghiên cứu |
 | [0012](0012-clause-condition-splitter.md) | Bộ tách điều kiện theo mệnh đề cho verifier per-condition | Đã quyết định giữ holistic: per-condition thua trên [CIRR val](../experiments/2026-12-15-cirr-condition-compare.md) (ΔmAP@10 −0,27, CI 95% [−0,47; −0,08]). |
+| [0013](0013-merit-pairwise-lora.md) | LoRA với Pairwise Loss trên MERIT | Nghiên cứu riêng, chưa áp dụng cho bài nộp |
+| [0014](0014-merit-lora-inference.md) | Nạp LoRA MERIT vào Shared Qwen qua CLI | Đánh giá CIRR, giữ nguyên bản nộp |

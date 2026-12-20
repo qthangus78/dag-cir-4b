@@ -187,6 +187,81 @@ This variant reuses part of the published MERIT test split for training. Only th
 
 Optionally run `python scripts/check_merit_gallery.py` to compare visual similarity to positive images for hard negatives and unjudged items of the same category in the new gallery. The frozen BGE-VL-large diagnostic writes `artifacts/merit_multi/gallery_check.json` and does not modify the gallery.
 
+### Run MERIT LoRA on CIRR with Shared Qwen
+
+Use the default Shared Qwen config and a CUDA GPU with BF16 support. Extract the handoff ZIP
+and point `--lora-adapter` at the directory containing `adapter_config.json` and
+`adapter_model.safetensors`. The pinned Qwen model weights must be cached or downloadable.
+From the project root with the normal dependencies installed, run
+
+```powershell
+python -m pip install "transformers==4.57.6" "peft==0.18.1" "qwen-vl-utils==0.0.14"
+python scripts/run_retrieval.py --phase all --dataset-type cirr --split val --data-dir data/CIRR --lora-adapter adapter --output-dir outputs/merit_lora_eval
+```
+
+Use `--index-dir` to reuse a compatible Stage 1 gallery index. The reranker scores are
+computed afresh. Omit `--lora-adapter` and choose a separate output directory for stock Qwen.
+Only one-pass CIRR runs support these research adapters. PinPoint, fallback and separate
+rerank/fuse phases are rejected. The diagnostics include both SHA-256 digests under
+`lora_adapter` and the parameter count under `compliance_audit`. The experimental ZIP
+is labeled `LORA_DO_NOT_SUBMIT`. See [ADR 0014](docs/decisions/0014-merit-lora-inference.md).
+
+### MERIT pairwise LoRA for the holistic verifier (research only)
+
+Keep the team's 18 December `CS419_CIR_train.zip` in `data/`. The loader reads the ZIP directly.
+It checks the three manifests, the evaluation guard and the hashes of the MERIT images it uses.
+The CPU check needs PyYAML. GPU training additionally requires a CUDA build of PyTorch and
+torchvision, a native BF16 GPU, the packages below and access to the pinned Qwen weights.
+Use a separate environment for this experiment.
+
+```powershell
+python scripts/train_merit_lora.py --check-only --output outputs/merit_check
+python -m pip install "transformers==4.57.6" "peft==0.18.1" "qwen-vl-utils==0.0.14" pyyaml
+python scripts/train_merit_lora.py --smoke --output outputs/merit_smoke
+python scripts/train_merit_lora.py --output outputs/merit_full
+python scripts/train_merit_lora.py --evaluate outputs/merit_full/adapter --output outputs/merit_replay
+```
+
+To evaluate the frozen 0%, 10% and 20% CIRR mixtures, follow the [MERIT holdout preparation and Kaggle commands](docs/experiments/2026-12-20-merit-holdout-bce.md#tái-lập). Use the 78-query result for comparisons because two queries in the original 80 share image pixels with training data. See the [Qwen baseline comparison](docs/experiments/2026-12-20-merit-qwen-compare.md) to replay BCE 20% and score the original reranker on the same candidates.
+
+For the three-epoch comparison, each command starts from the same pinned base weights.
+
+```powershell
+python scripts/train_merit_lora.py --loss bce --epochs 3 --output outputs/merit_bce
+python scripts/train_merit_lora.py --loss hybrid --bce-weight 0.3 --epochs 3 --output outputs/merit_hybrid
+python scripts/train_merit_lora.py --loss pairwise --epochs 3 --output outputs/merit_pairwise
+python scripts/train_merit_lora.py --loss hybrid --bce-weight 0.3 --epochs 3 --evaluate outputs/merit_hybrid/epoch_2/adapter --output outputs/replay_hybrid_2
+```
+
+`--loss` defaults to pairwise and `--epochs` defaults to the YAML value. Hybrid combines
+the given fraction of positive/negative BCE with the remaining fraction of pairwise loss.
+The training loss follows that objective. Every `history[].dev.loss` uses pairwise loss.
+Intermediate snapshots live under `epoch_1/`, `epoch_2/` etc. The final snapshot is at
+the run root. Repeat the original options for replay, including the total epoch count.
+
+For the fixed-budget BCE sweep, run all four percentages explicitly. The flag enables
+per-query pair sampling with independent random streams for substitution and shuffling.
+Omitting the flag preserves the earlier MERIT-only sampler. At 5%, 10% and 20%, replace
+78, 156 and 313 of the 1,564 training queries with nested samples from official CIRR
+train. The 174 MERIT dev queries remain unchanged. Use the same flag for replay.
+
+```powershell
+foreach ($p in 0,5,10,20) {
+    python scripts/train_merit_lora.py --loss bce --epochs 3 --cirr-percent $p --output "outputs/bce_mix/train/bce_mix_$p"
+}
+```
+
+Alternatively, run `python kaggle/build_merit_lora.py` and open `outputs/merit_lora.ipynb`
+in a fresh private GPU runtime with Internet. Attach the ZIP privately or pass
+`--drive-id <file-id>` to the builder to download it in the notebook. Keep the generated
+notebook private. Run the smoke cell before the final training cell.
+
+Use a fresh output folder per run. `--config` defaults to `configs/merit_pairwise_lora.yaml`.
+Save the entire run directory for replay, including `adapter/`, `split.json` and `run.json`.
+The latter compares the base and adapted verifier on the identical internal MERIT dev pairs.
+This is a pairwise diagnostic, independent of end-to-end retrieval. The adapter is excluded
+from submission inference. See [ADR 0013](docs/decisions/0013-merit-pairwise-lora.md).
+
 ### Step A — Optional BGE experiment with a trained DAG-CIR head
 
 The head trainer defaults to `configs/default_4b_pipeline.yaml` and requires BGE features. To use that model after training, pass `--config configs/default_4b_pipeline.yaml` to both Steps B and C and choose a separate BGE index directory.

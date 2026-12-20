@@ -129,6 +129,7 @@ class AutonomousCIRPipeline:
         config: dict[str, Any] | str | Path = DEFAULT_CONFIG_PATH,
         allow_local_fallback: bool = True,
         load_reranker: bool = True,
+        lora_adapter: Path | None = None,
     ) -> None:
         if isinstance(config, (str, Path)):
             self.cfg = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
@@ -138,6 +139,13 @@ class AutonomousCIRPipeline:
         self.shared_qwen = shared_qwen_enabled(self.cfg)
         if self.shared_qwen:
             validate_shared_qwen_config(self.cfg)
+        self.lora_info = None
+        if lora_adapter is not None:
+            if not self.shared_qwen or not load_reranker or allow_local_fallback:
+                raise ValueError("LoRA requires strict Shared Qwen inference with both stages loaded.")
+            from src.models.merit_adapter import read_adapter
+
+            settings, weights, self.lora_info = read_adapter(lora_adapter)
         proj_cfg = self.cfg.get("project", {})
         if not proj_cfg.get("autonomous_mode", True):
             raise ValueError("CS419 requires autonomous_mode=True during inference.")
@@ -229,6 +237,10 @@ class AutonomousCIRPipeline:
                 register_shared_qwen(
                     self.auditor, self.backbone.torch_module, self.reranker.torch_module, str(ret_cfg["dtype"])
                 )
+                if lora_adapter is not None:
+                    from src.models.merit_adapter import load_adapter
+
+                    self.lora_model = load_adapter(self.reranker.torch_module, self.auditor, settings, weights)
             else:
                 if self.shared_qwen:
                     self._register_backbone(ret_cfg, declared_backbone_params)
@@ -581,7 +593,7 @@ class AutonomousCIRPipeline:
             "model_mode": {
                 "fallback_mode": bool(self.fallback_components),
                 "fallback_components": list(self.fallback_components),
-                "valid_for_submission": not self.fallback_components,
+                "valid_for_submission": not self.fallback_components and self.lora_info is None,
                 "dag_head_enabled": bool(self.dag_combiner.enabled),
                 "dag_head_trained": bool(self.dag_combiner.has_trained_weights),
             },
@@ -593,4 +605,6 @@ class AutonomousCIRPipeline:
                 Counter(p.gate_reason for p in predictions if p.gate_reason)
             ),
         }
+        if self.lora_info is not None:
+            diagnostics["lora_adapter"] = self.lora_info
         return predictions, diagnostics

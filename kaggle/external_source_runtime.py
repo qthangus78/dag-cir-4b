@@ -283,7 +283,8 @@ def execute(config: dict, generator, load, stage: str, pending: list, records: d
                     usage = None
                 results = [r for r in records.values() if r["stage"]==stage]
                 event = dict(stage=stage,queries=done,pairs=n,total=total,seconds_per_pair=per_pair,
-                             pairs_per_second=1/per_pair,eta_sec=eta,reserved_gib=reserved,allocated_gib=allocated,
+                             pairs_per_second=1/per_pair if per_pair > 0 else None,
+                             eta_sec=eta,reserved_gib=reserved,allocated_gib=allocated,
                              gpu_utilization=usage,bucket=bucket,batch=len(batch),next_size=sizes[bucket],
                              budget_remaining_sec=start+config["budget_sec"]-now,
                              account_unreserved_sec=(config["quota_sec"]-config["account_budget_sec"]
