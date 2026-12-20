@@ -1,6 +1,6 @@
 # Yêu cầu pilot MERIT — viết lại 200 truy vấn hai ảnh trên Kaggle
 
-**Trạng thái ngày 15/12/2026** — Đặc tả trước khi chạy. Chỉ xử lý 200 ID, mỗi ID đúng hai ảnh và một câu đầu ra. Dừng sau khi xuất kết quả pilot. Không tự chạy phần còn lại, sửa dữ liệu train, tải lên Kaggle hay nộp kết quả.
+**Đặc tả pilot ngày 15/12/2026.** Tài liệu lưu thiết kế mẫu 200 truy vấn, prompt và ví dụ của đợt đầu. Tra [hướng dẫn MERIT hiện tại](merit-query-paraphrases.md) để xem các lô đã ghép và cách dựng notebook V4.
 
 Mục tiêu là làm câu tiếng Anh tự nhiên hơn và giữ nguyên tập sản phẩm thỏa yêu cầu. Ưu tiên giữ nghĩa, tiếp theo là tỷ lệ câu viết lại dùng được, rồi đến thời gian GPU cho mỗi câu đạt. Các ngưỡng bên dưới là mục tiêu kiểm chứng, chưa phải kết quả đo.
 

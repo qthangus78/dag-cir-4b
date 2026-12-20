@@ -1,8 +1,9 @@
 # 0012. Bộ tách điều kiện theo mệnh đề cho verifier per-condition
 
-- **Trạng thái:** Đã quyết định ngày 2026-12-15: **giữ verifier holistic**, không dùng per-condition. Per-condition thua trên CIRR val theo luật chọn ở mục 3, xem [kết quả so sánh](../experiments/2026-12-15-cirr-condition-compare.md).
+- **Trạng thái:** Ngày 15/12/2026, nhóm giữ `explicit-image-roles-v1` làm mặc định. Verifier chấm theo điều kiện khi câu nêu rõ vai trò từng ảnh và chấm holistic ở các trường hợp còn lại. Bộ tách `clauses` được giữ để đối chứng vì kết quả thấp hơn trên [CIRR val](../experiments/2026-12-15-cirr-condition-compare.md).
 - **Ngày:** 2026-12-15
 - **Yêu cầu liên quan:** DR-02, CR-03, CR-04, CR-05, CR-06
+- **Phạm vi hiện hành:** [ADR 0016](0016-pinpoint-evaluation.md) thay quy ước chờ đến sau 23/12 để chấm ablation PinPoint. Luật chọn phương pháp trên CIRR vẫn áp dụng.
 
 ## Bối cảnh
 
@@ -11,7 +12,7 @@
 - CIRR chỉ có một ảnh tham chiếu, nên trên CIRR val mọi query đều đi đường holistic. Con số 64,79% của [benchmark CIRR](../experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md) là của verifier holistic.
 - Trên PinPoint cũng vậy: [lượt chạy đủ](../experiments/2026-12-14-pinpoint-shared-qwen-full.md) có cả 7.635 query đi đường holistic. Chẩn đoán này chỉ dựa vào câu mô tả, không dùng nhãn.
 
-Vì vậy hiện chưa có số đo nào cho phần per-condition.
+Vì vậy các lượt kể trên chưa đo được nhánh per-condition.
 
 ## Quyết định
 
@@ -33,8 +34,7 @@ Vì vậy hiện chưa có số đo nào cho phần per-condition.
    - Thống kê route (`stage2.routes`) của lượt chạy PinPoint cho biết số câu được tách. Không được dùng con số này để sửa luật. Nếu có `clause-split-v2`, chỉ được chỉnh dựa trên caption CIRR train hoặc val.
 4. **PinPoint chạy theo config được chọn.**
    - Mỗi dòng `stage2.jsonl` lưu điểm thô trong `verifier_detail`.
-   - Trước hạn 23/12, `scripts/score_pinpoint.py --config <yaml>` chỉ chấm bản trộn điểm của phương pháp đã chọn.
-   - Phần replay các biến thể trên PinPoint chỉ chạy sau hạn, như một ablation.
+    - Quy ước tại thời điểm chạy chỉ chấm bản trộn của phương pháp đã chọn trước hạn 23/12 và để phần replay đến sau hạn. Quy trình chấm hiện hành theo [ADR 0016](0016-pinpoint-evaluation.md).
 
 ## Kết quả
 
@@ -46,7 +46,7 @@ Lượt chạy `tnina2612/cs419-cirr-condition-compare` (commit `4fec7e9`) so s�
 | Query được tách (719) | 65,60 | 64,02 | −1,59 [−2,73; −0,44] |
 
 - Theo luật ở mục 3, per-condition không đạt: mAP@10 thấp hơn, và cả khoảng tin cậy nằm dưới 0. Mọi biến thể gộp điểm khác cũng thua holistic.
-- Phương pháp chính thức vẫn là `configs/shared_qwen_huy_phuc.yaml`. Config `shared_qwen_per_condition.yaml` và lượt PinPoint `tnina2612/cs419-pinpoint-per-condition` được giữ lại làm ablation. Ablation này chỉ được chấm sau hạn 23/12.
+- Cấu hình mặc định vẫn là `configs/shared_qwen_huy_phuc.yaml`. Config `shared_qwen_per_condition.yaml` và lượt PinPoint `tnina2612/cs419-pinpoint-per-condition` được giữ lại làm ablation.
 
 ## Hệ quả
 

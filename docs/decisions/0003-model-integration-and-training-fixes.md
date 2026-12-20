@@ -3,6 +3,7 @@
 - **Trạng thái:** Đã chấp nhận
 - **Ngày:** 2026-11-25
 - **Yêu cầu liên quan:** CR-03, CR-05, CR-06, DR-01, DR-02, EV-04, RR-05
+- **Phạm vi hiện hành:** Hồ sơ tích hợp và đo GPU của nhánh BGE. [ADR 0016](0016-pinpoint-evaluation.md) thay giới hạn thời điểm chấm PinPoint ở phần chạy hai pha. [ADR 0018](0018-yaml-submission-trace.md) quy định cách truy vết bản xuất mới.
 
 ## Bối cảnh
 
@@ -89,7 +90,7 @@ Rà soát toàn bộ code, có đối chiếu với model card và source chính
   - Chế độ nghiêm ngặt không xuất được điểm do model dự phòng sinh ra.
 - PinPoint:
   - `--score-full-pool` bị từ chối.
-  - Metric trên nhãn PinPoint chỉ được tính khi có `--final-pinpoint-eval`. Cờ này **chỉ dùng sau khi cuộc thi kết thúc** để phân tích cho báo cáo, tuyệt đối không dùng để chọn cấu hình (DR-02). Diagnostics ghi lại `pinpoint_labels_scored`.
+  - `--final-pinpoint-eval` bật chấm điểm trên nhãn PinPoint và diagnostics ghi `pinpoint_labels_scored`. Quy ước lúc đó dành lượt chấm cho giai đoạn sau cuộc thi. Thời điểm chấm hiện áp dụng theo [ADR 0016](0016-pinpoint-evaluation.md). Chọn cấu hình trên CIRR theo DR-02.
 
 ## Hệ quả
 

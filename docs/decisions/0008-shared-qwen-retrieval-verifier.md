@@ -1,7 +1,7 @@
 # ADR 0008 — Dùng chung trọng số giữa truy hồi Qwen và verifier
 
 - **Ngày** 2026-12-12
-- **Trạng thái** Đã tích hợp cấu hình ứng viên. Cần kiểm chứng xếp hạng trước khi chốt bản nộp.
+- **Trạng thái** Đã chấp nhận làm mặc định cho truy hồi và demo từ 14/12/2026. [Benchmark CIRR val](../experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md)
 
 ## Bối cảnh
 
@@ -27,3 +27,7 @@ Nhánh Huy tại `b4cc6de` dùng Qwen3-VL-Embedding-2B để truy hồi theo cos
 - Dùng `--phase all` để audit và giữ danh tính module dùng chung trong lúc xếp hạng. Cấu hình trộn điểm và thứ tự suy luận được khóa qua fingerprint. Mỗi mô hình được nạp ở cùng dtype và thiết bị.
 - Tạo index với pipeline đã ghép để ghi nhận revision và cấu hình xử lý ảnh. Khi hai nhánh chia sẻ đúng trọng số và cách tạo vector gallery giữ nguyên, có thể tái dùng index tương thích. Index FAISS rời trên nhánh Huy có 2.297 vector 2.048 chiều và khớp ID CIRR `val` sau khi bỏ tiền tố `cirr:img:`. Cần xác minh cách tạo vector và đối chiếu embedding trước khi chuyển sang định dạng index của pipeline.
 - Kiểm tra embeddings, điểm verifier và thứ hạng so với hai bộ trọng số nạp độc lập trước khi chọn phương pháp báo cáo. Mọi kiểm chứng hoặc chọn cấu hình dùng dữ liệu CIRR và bộ dev hợp lệ. Các bản xuất fallback vẫn mang cờ không nộp.
+
+### Phạm vi mặc định
+
+Pipeline, CLI dựng index và truy hồi, demo CPU và web dùng `configs/shared_qwen_huy_phuc.yaml` khi không chỉ định cấu hình. CLI dựng index và truy hồi bật chế độ nghiêm ngặt. Khi chạy truy hồi BGE theo từng pha, truyền cấu hình BGE cụ thể. Script train DAG head mặc định dùng `configs/default_4b_pipeline.yaml` vì head được train với đặc trưng của BGE.

@@ -129,6 +129,8 @@ Hệ quả trực tiếp cho thiết kế: hệ thống phải nhận **1..N ả
 | **SR-04** | Mỗi nhóm CHỈ được tham gia bằng **tài khoản của nhóm trưởng**. Cấm dùng tài khoản phụ để lách giới hạn nộp. | 12 |
 | **SR-05** | **Cấm** tấn công server, **cấm** spam submission, cấm mọi hành vi giành lợi thế không công bằng. GV/TA có quyền dùng log của nền tảng để điều tra. | 12 |
 
+Pipeline đặt `top_k` từ 1 đến 50 theo FR-02. Bộ xuất CSV chấp nhận `[]` theo SR-03 khi một truy vấn không có ảnh để ghi. Giữ ID dạng chuỗi, bảo toàn thứ tự xếp hạng và kiểm tra ID trùng khi xuất hoặc preflight.
+
 ---
 
 ## 7. Báo cáo kỹ thuật & mã nguồn (Report Requirements)
@@ -193,12 +195,12 @@ Ghi câu trả lời và nguồn khi ban tổ chức xác nhận. Các phần c�
 
 | # | Câu hỏi | Ảnh hưởng tới | Trả lời |
 | :---: | :--- | :--- | :--- |
-| Q1 | Định dạng nộp của từng phase? | SR-03, `src/submission/` | 06/12/2026, Slide 9 xác nhận ZIP với `submission.csv` cho Training – Public Test. Còn mở quy cách đóng gói và ID của Private Test. |
+| Q1 | Định dạng nộp của từng phase? | SR-03, `src/submission/` | Slide 9 quy định CSV UTF-8 với header `input_id,image_ids`, một dòng mỗi truy vấn và tối đa 50 ID ảnh theo thứ tự xếp hạng. Slide xác nhận ZIP có `submission.csv` ở thư mục gốc cho Training – Public Test. Ngày 19/12/2026 đã xác nhận ID của Private Test theo Q6. Quy cách đóng gói Private Test còn chờ chỉ dẫn của phase. |
 | Q2 | Công thức "aggregated score" cuối cùng là gì? | EV-05, ưu tiên tối ưu | 06/12/2026, Slide 7 xác nhận công thức trong §5. |
 | Q3 | mAP@K chuẩn hóa mẫu số bằng `min(K, n_pos)` hay `n_pos`? | EV-04, `src/evaluation/metrics.py` | 06/12/2026, Slide 7 xác nhận `min(K, n_pos)`. `n_pos` là số ảnh đúng của truy vấn. Các độ đo chẩn đoán PinPoint theo [ADR 0003](decisions/0003-model-integration-and-training-fixes.md). |
 | Q4 | Giới hạn nộp cụ thể theo ngày / tổng là bao nhiêu? | SR-02, kế hoạch nộp | 06/12/2026, [Codabench](https://www.codabench.org/competitions/18798/) công bố 5 lần/ngày và 50 lần tổng cộng cho mỗi participant ở Training – Public Test. Private Test sẽ có cấu hình riêng khi mở. |
 | Q5 | Có tính vào 4B: mô hình chỉ dùng **offline** (encode corpus khi indexing), mô hình dùng để sinh dữ liệu train, tokenizer, model không phải neural? | CR-03 | Xác nhận một phần. Ngày 18/12/2026, nhóm báo TA cho phép dùng mô hình lớn chỉ để gán nhãn train ngoại tuyến. Các mục khác vẫn mở. Xem [ADR 0015](decisions/0015-offline-labeling-approval.md). |
-| Q6 | `input_id` và gallery của phase khớp split CIRR nào? Tập "dev" trên Codabench là tập nào? | DR-01, EV-02, SR-03 | 08/12/2026, đã đối chiếu gói `cirr-public-data.zip` của [Codabench](https://www.codabench.org/competitions/18798/) với annotation CIRR cục bộ. `public-inputs.zip` khớp chính xác CIRR `val` với 4.181 truy vấn (ID dạng `cirr:val:q:<pairid>`) và 2.297 ảnh gallery dưới `dev/` (ID dạng `cirr:img:<image_id>`). Gói public có `queries.csv` và `images.csv`. `train-data.zip` khớp CIRR `train` với 28.225 truy vấn, 16.939 ảnh gallery và 28.225 nhãn target hard trong `gt.csv`. Bốn caption train chỉ khác khoảng trắng ở đầu hoặc cuối. ZIP chỉ chứa CSV, không kèm ảnh, nhãn public hay split CIRR `test1`. |
+| Q6 | `input_id` và gallery của mỗi phase khớp bộ dữ liệu nào? | DR-01, EV-02, SR-03 | 08/12/2026 đã xác minh `public-inputs.zip` khớp CIRR `val` với 4.181 truy vấn (`cirr:val:q:<pairid>`) và 2.297 ảnh gallery `dev/` (`cirr:img:<image_id>`). `train-data.zip` khớp CIRR `train` với 28.225 truy vấn, 16.939 ảnh gallery và 28.225 nhãn target hard. Bốn caption train chỉ khác khoảng trắng ở đầu hoặc cuối. Ngày 19/12/2026 đã đối chiếu `CS419_18798_released-pirvate-data.zip` từ [Codabench](https://www.codabench.org/competitions/18798/) với PinPoint `059d6e4`. Toàn bộ 7.635 truy vấn khớp câu mô tả và thứ tự ảnh tham chiếu, với ID phase `pinpoint:q:<số 5 chữ số>`. Toàn bộ 109.600 ID gallery có dạng `pinpoint:img:<signature>` và khớp danh sách PinPoint. Gói Private Test chỉ chứa `queries.csv` và `images.csv`. |
 | Q7 | Có được dùng dữ liệu train do LLM sinh ra (offline, bằng model open-weight) không? | DR-03, CR-02 | Theo xác nhận của TA do nhóm cung cấp ngày 18/12/2026, được dùng nhãn train do mô hình lớn tạo ngoại tuyến, kể cả nhãn Qwen 32B. Các hình thức sinh dữ liệu khác vẫn mở. Xem [ADR 0015](decisions/0015-offline-labeling-approval.md). |
 | Q8 | Link "this retrieval challenge" ở Slide 6 trỏ tới đâu? | EV-05 | [SELab EVENTA](https://selab.hcmus.edu.vn/events/eventa). Cách tính điểm của môn theo Slide 7. |
 | Q9 | Leaderboard cuối lấy submission nào: lần nộp cuối cùng hay lần có điểm cao nhất? Submission được tính phải là phương pháp chính trong báo cáo (CR-06), nên điều này quyết định có được nộp baseline/ablation lên Codabench hay không. | CR-06, SR-02, `docs/submissions/log.md` | |
@@ -209,12 +211,12 @@ Ghi câu trả lời và nguồn khi ban tổ chức xác nhận. Các phần c�
 
 | Yêu cầu | Được xử lý ở | Ghi chú / lỗ hổng đã biết |
 | :--- | :--- | :--- |
-| FR-01 | `src/data/schemas.py` (`CIRQuery.reference_ids`), `src/models/dag_cir_head.py` | Nhận 1..N ảnh |
+| FR-01 | `src/data/schemas.py` (`CIRQuery.reference_ids`), `src/pipeline/cir_pipeline.py` | Shared Qwen mã hóa danh sách ảnh theo thứ tự. Nhánh BGE có DAG head tùy cấu hình. |
 | FR-02, FR-03, SR-03 | `src/submission/codabench_exporter.py`, `scripts/check_retrieval_export.py` | CSV/ZIP theo Slide 9. Preflight đối chiếu `queries.csv` và gallery của phase. |
 | EV-04, EV-05 | `src/evaluation/metrics.py` (`evaluate_predictions`) | `Overall_Score` theo Slide 7. |
-| DR-02 | `src/data/schemas.py` (`DatasetSplitGuard`), `src/data/pinpoint_dataset.py`, `src/data/cirr_dataset.py` | Guard 3 lớp: tên/đường dẫn đã resolve, file đánh dấu `.cs419_eval_only`, registry ID ảnh (ADR 0002). Lớp 2–3 chỉ có hiệu lực sau khi chạy `python -m src.data.pinpoint_dataset <dir>`. Đổi tên từng file ảnh thì vẫn lọt |
+| DR-02 | `src/data/schemas.py` (`DatasetSplitGuard`), `src/data/pinpoint_dataset.py`, `src/data/cirr_dataset.py` | Guard 3 lớp: tên/đường dẫn đã resolve, file đánh dấu `.cs419_eval_only`, registry ID ảnh (ADR 0002). Chạy `python -m src.data.pinpoint_dataset <dir>` để áp dụng marker và đăng ký ID sau khi tải. |
 | CR-02, CR-03 | `src/models/param_auditor.py` (`PipelineComplianceAuditor`) | Đếm chính xác (`counted_mode = exact_pytorch`) khi đã load module PyTorch. Nếu chưa load được thì dùng số khai báo trong config (`declared_architecture`). Số đưa vào báo cáo PHẢI là `exact_pytorch` |
 | CR-04, CR-05 | `scripts/run_retrieval.py` (chạy một lệnh, không tương tác) | — |
-| CR-06 | `src/pipeline/cir_pipeline.py` (`FallbackModelError`, `_detect_fallbacks`), `scripts/run_retrieval.py`, `scripts/build_index.py` | Script mặc định chạy nghiêm ngặt. Với `--allow-fallback`, diagnostics ghi `model_mode.valid_for_submission: false` và zip bị đổi tên `*.FALLBACK_DO_NOT_SUBMIT.zip` (ADR 0002) |
+| CR-06 | `src/pipeline/cir_pipeline.py` (`FallbackModelError`, `_detect_fallbacks`), `scripts/run_retrieval.py`, `scripts/build_index.py` | Script mặc định chạy nghiêm ngặt và đánh dấu bản xuất fallback là cấm nộp. Lượt xuất mới truy vết YAML đã nạp trong `run_config`. Đối chiếu thêm model và checkpoint với báo cáo. [ADR 0002](decisions/0002-strict-mode-and-eval-guard.md) · [ADR 0018](decisions/0018-yaml-submission-trace.md) |
 | RR-04 → RR-06 | `src/evaluation/profiler.py`, `scripts/build_index.py` (`index_metadata.json`) | — |
 | RR-10 | `README.md` | Cập nhật mỗi khi thay đổi lệnh chạy |

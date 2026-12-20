@@ -18,7 +18,7 @@ kaggle -W kernels push -p artifacts/kaggle/cirr-candidate-judge/sources-top8-dir
 
 ## Trạng thái
 
-75 test đạt, 3 test bỏ qua do thiếu dependency. Kiểm tra 10 bundle xác nhận prompt và ID nguồn giống bundle trước, với trần 900 token cho mỗi lượt. Phúc 03 phiên 1 hoàn thành 960 cặp. SHA-256 các artifact trong ZIP khớp manifest và 960 `pair_id` đều duy nhất. [Log Phúc 03](https://www.kaggle.com/code/ducphuc16/cirr-judge-32b-sources-top8-direct-phuc-03/versions/1/log) · [Lô 245 cặp](2026-12-11-cirr-direct-rejudge-245.md)
+75 test đạt, 3 test bỏ qua do thiếu dependency. Kiểm tra 10 bundle xác nhận prompt và ID nguồn giống bundle trước, với trần 900 token cho mỗi lượt. Phúc 03 phiên 1 hoàn thành 960 cặp. SHA-256 các artifact trong ZIP khớp manifest và 960 `pair_id` đều duy nhất. [Log Phúc 03](https://www.kaggle.com/code/ducphuc16/cirr-judge-32b-sources-top8-direct-phuc-03/versions/1/log) · [Lô 245 cặp](2026-12-11-cirr-candidate-judge-sources-top8-direct.md#chấm-lại-245-cặp-chạm-trần-token)
 
 ## Kết quả Phúc 03
 

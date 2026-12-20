@@ -10,7 +10,7 @@ Các lượt chấm đã thử graph dựng sẵn, graph sinh khi cần, checkli
 
 ## Quyết định
 
-Giữ một entry point đóng gói Source-ID Top 8 với Qwen3-VL 32B Instruct BF16, Transformers, batch 8 và giới hạn ảnh 672 px. Lượt đầu dùng trích đoạn đã khóa và ID nguồn. Lượt trực tiếp chạy một lần cho từng cặp có phản hồi lỗi hoặc chưa quyết định. Lượt Direct thay cho luồng sinh graph lúc chạy ở ADR 0006. Builder dùng lại shortlist 6+2 và ZIP pilot v4 đã xác minh, trong đó có trích đoạn graph dùng cho năm query. [ADR shortlist](0005-cirr-s1-offline-review.md)
+Giữ một entry point đóng gói Source-ID Top 8 với Qwen3-VL 32B Instruct BF16, Transformers, batch 8 và giới hạn ảnh 672 px. Lượt đầu dùng trích đoạn đã khóa và ID nguồn. Lượt trực tiếp chạy một lần cho từng cặp có phản hồi lỗi hoặc chưa quyết định. Lượt Direct thay cho [pilot sinh graph khi chấm](../experiments/2026-12-06-cir-labeling-pilots.md#32b-shared-graph-v4). Builder dùng lại shortlist 6+2 và ZIP pilot v4 đã xác minh, trong đó có trích đoạn graph dùng cho năm query. [ADR shortlist](0005-cirr-s1-offline-review.md)
 
 ## Hệ quả
 

@@ -1,6 +1,6 @@
 # 0001. Bộ model hai tầng dưới ngân sách 4B
 
-- **Trạng thái:** Đã chấp nhận
+- **Trạng thái:** Đã chấp nhận cho nhánh BGE và DAG head. [ADR 0008](0008-shared-qwen-retrieval-verifier.md) ghi cấu hình mặc định hiện nay cho truy hồi và demo.
 - **Ngày:** 2026-11-18
 - **Yêu cầu liên quan:** CR-01, CR-02, CR-03
 - **Cập nhật số đo:** [ADR 0003](0003-model-integration-and-training-fixes.md#quyết-định) ghi `exact_pytorch` là **2.565.578.497** tham số cho cấu hình có DAG head.

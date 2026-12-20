@@ -8,23 +8,25 @@ Tài liệu này hướng dẫn chạy `configs/shared_qwen_huy_phuc.yaml` trên
 | `cs419-pinpoint-gallery` | CPU | Bật | Tải bản phát hành PinPoint tại commit `059d6e4` (không kèm `evaluate.py`), rồi tải toàn bộ ảnh từ CDN Pinterest vào 16 file ZIP. Có file đánh dấu `.cs419_eval_only` | `pinpoint_gallery/` (khoảng 8–10 GB) |
 | `cs419-pinpoint-shared-qwen` | RTX PRO 6000 | Tắt | Index gallery, Stage 1, verifier, trộn điểm. Mặc định chỉ suy luận | `pinpoint_shared_qwen/` gồm index gallery (khoảng 1,8 GB) và ranking |
 
-## Trạng thái ngày 17/12/2026
+## Lượt tham chiếu ngày 15/12/2026
 
-Nhóm đã chọn **holistic** theo [ADR 0012](../decisions/0012-clause-condition-splitter.md) trên CIRR val. [Lượt ngày 15/12](../experiments/2026-12-15-pinpoint-holistic-head.md) dùng commit sạch `f996af0`, đi đường holistic cho cả 7.635 truy vấn và đã chấm bản trộn điểm trên máy local. Hai ảnh CDN trả HTTP 403 nên index thực tế có 109.598 ảnh. Notebook của lượt đó ghi `labels_scored: false` và `valid_for_submission: false`.
+Nhóm giữ bộ tách theo vai trò ảnh tường minh sau khi so sánh với bộ tách theo mệnh đề trên CIRR val. [ADR 0012](../decisions/0012-clause-condition-splitter.md)
+
+Lượt ngày 15/12 dùng commit sạch `f996af0`, đi đường holistic cho cả 7.635 truy vấn và đã chấm bản trộn điểm trên máy local. Hai ảnh CDN trả HTTP 403 nên index thực tế có 109.598 ảnh. Notebook của lượt đó ghi `labels_scored: false` và `valid_for_submission: false`. [Nhật ký lượt chạy](../experiments/2026-12-15-pinpoint-holistic-head.md)
 
 ## Quy định hiện hành
 
 Theo [ADR 0016](../decisions/0016-pinpoint-evaluation.md), nhóm bỏ khóa một phương pháp. Có thể chấm các phương pháp đã xác định trên CIRR. Chấm cục bộ tách khỏi việc kiểm tra trước khi nộp.
 
-- **DR-02.** Cấm train và fine-tune trên PinPoint. Mặc định chỉ suy luận.
-- **Phiên bản công cụ.** Bộ chấm ở commit `c85e9af` vẫn kiểm tra [tệp khóa cũ](../submissions/final_pinpoint_eval_lock.json) đến hết 23/12/2026. Đây là giới hạn của phiên bản đó.
-- **Không dùng điểm PinPoint để chọn** model, prompt, ngưỡng hay trọng số.
+- **DR-02.** PinPoint dùng để suy luận và đánh giá. Chọn mô hình và checkpoint dựa trên CIRR.
+- **LoRA V5.** Dùng `python kaggle/build_pinpoint_shared_qwen.py --owner bonguynvnl --lora-v5`. Thêm `--v5-metrics` để tính điểm sau khi xuất ranking. Log V6 và V7 ghi các luồng chạy nghiên cứu riêng. [V6](../experiments/2026-12-19-pinpoint-lora-v6.md) · [V7](../experiments/2026-12-19-pinpoint-lora-v7.md)
+- **Chấm cục bộ.** Chỉ tính điểm các phương án đã xác định độc lập với nhãn PinPoint. Kiểm tra điều kiện xuất và nộp ZIP theo quy trình riêng.
 - **License.** Dữ liệu PinPoint theo CC BY 4.0, ảnh theo CC BY 2.0. Giữ notebook ở chế độ riêng tư và giữ `image_attribution.json` cạnh ảnh.
 - **Tài nguyên Kaggle.** Dùng GPU mà tài khoản được phép sử dụng cho đồ án. Các lệnh dưới đây minh họa cấu hình RTX PRO 6000 của lượt đã ghi nhận.
 
 ## Các bước chạy suy luận (PowerShell)
 
-Chạy từ thư mục gốc với môi trường Python đã kích hoạt. Ví dụ dùng tài khoản mặc định `tnina2612`. Nếu chạy bằng tài khoản khác, thêm `--owner` vào cả hai lệnh dựng notebook và thay tên chủ sở hữu trong các lệnh Kaggle và `--resume-from`. Chỉ dùng kết quả từ cây Git sạch khi cần chấm.
+Chạy từ thư mục gốc với môi trường Python đã kích hoạt. Ví dụ dùng tài khoản mặc định `tnina2612`. Nếu chạy bằng tài khoản khác, thêm `--owner` vào cả hai lệnh dựng notebook và thay tên chủ sở hữu trong các lệnh Kaggle và `--resume-from`. Sinh lại notebook với YAML đã chọn theo [ADR 0018](../decisions/0018-yaml-submission-trace.md). Trạng thái Git không chặn xuất ZIP.
 
 ```powershell
 # 1. Sinh notebook. Bản smoke chạy 20 query nhưng index toàn bộ gallery.
@@ -39,7 +41,7 @@ kaggle kernels status tnina2612/cs419-pinpoint-gallery
 # 3. Sau khi cả hai COMPLETE: chạy smoke trên RTX (khoảng 45–60 phút, phần lớn là index gallery).
 kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-shared-qwen-smoke" --accelerator NvidiaRtxPro6000 --timeout 32400
 
-# 4. Smoke đạt: commit trước (scorer từ chối notebook sinh từ cây bẩn), rồi sinh bản chạy đủ.
+# 4. Sau khi kiểm tra smoke, sinh bản chạy đủ từ YAML đã chọn.
 #    Bản này mount output smoke để dùng lại index gallery khi code và config không đổi.
 python kaggle/build_pinpoint_shared_qwen.py --resume-from tnina2612/cs419-pinpoint-shared-qwen-smoke
 kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-shared-qwen" --accelerator NvidiaRtxPro6000 --timeout 32400
@@ -80,31 +82,30 @@ Toàn bộ output nằm trong `pinpoint_shared_qwen/`:
 
 | File | Nội dung |
 | --- | --- |
-| `run.json` | Provenance gồm SHA nguồn, commit, hash từng file code xếp hạng, config, audit, GPU, thời gian, VRAM. Có `complete`, `labels_scored: false`, `valid_for_submission: false` |
+| `run.json` | Provenance gồm SHA nguồn, commit, hash từng file code xếp hạng, config, audit, GPU, thời gian, VRAM. Ghi riêng `complete`, `labels_scored` và `valid_for_submission` |
 | `gallery/` | `embeddings.npy`, `gallery.faiss`, `index_metadata.json`. Đây là index gallery PinPoint lưu trên Kaggle |
 | `query_embeddings.npy`, `stage1.jsonl` | Vector query và top 50 của Stage 1 |
 | `stage2.jsonl` | Mỗi query một dòng: ranking sau trộn, ranking Stage 1, ranking verifier-only, P(yes), route |
 | `predictions.jsonl` | Ranking sau trộn |
-| `pinpoint_results_fused.json` | Ranking sau trộn theo định dạng `evaluate.py` chính thức của PinPoint. Key có 5 chữ số, giá trị `retrieved_items`. Báo cáo riêng điểm từng giai đoạn khi có đủ dữ liệu |
+| `pinpoint_results_fused.json` | Ranking sau trộn theo định dạng `evaluate.py` chính thức của PinPoint. Key có 5 chữ số, giá trị `retrieved_items`. File cho Stage 1 và verifier-only do `score_pinpoint.py --ablations` sinh ra |
+| `export/codabench_submission.zip` | ZIP chứa `submission.csv` dùng ID `pinpoint:q:<số 5 chữ số>` và `pinpoint:img:<signature>` theo Q6. Chỉ xuất cho lượt đầy đủ, truy được YAML, không fallback, đạt kiểm kê và kiểm tra ranking. |
+| `export/pipeline_diagnostics.json` | Kiểm kê model và `run_config` gồm đường dẫn, SHA-256 và nội dung YAML đã nạp. `phase_ids_verified: false` ghi trạng thái trước preflight với gói phase. |
 
-Trước khi nộp, đối chiếu `queries.csv` và gallery của Private Test với ranking, kiểm tra quy cách đóng gói chính thức theo [Q1](../requirements.md), chạy kiểm tra ZIP trong README §3 và đối chiếu phương pháp với báo cáo. Không dùng lượt có `valid_for_submission: false`.
+Trước khi nộp, đối chiếu gallery index với `images.csv` của Private Test. Chạy `scripts/check_retrieval_export.py` với `--zip`, `--queries-csv` của phase và `--index-dir` đã đối chiếu. Kiểm tra quy cách đóng gói theo Q1 và đối chiếu YAML, model, checkpoint với báo cáo. Chọn bản xuất có `valid_for_submission: true`. [Preflight](../../README.md#local-export-preflight) · [Q1 và Q6](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
 
-## Chấm cục bộ khi đủ điều kiện
-
-Chỉ dùng lệnh sau cho lượt hoàn chỉnh có mã nguồn, YAML và dữ liệu khớp với bản chạy.
+## Chấm cục bộ
 
 1. Đặt `pinpoint_licensed.parquet` và `index_signatures.txt` từ bản phát hành `059d6e4` trong `data/pinpoint/`. Đăng ký ngay bằng `python -m src.data.pinpoint_dataset data/pinpoint`.
-2. Đồng bộ các ref trước khi chấm. Kiểm tra cả cây Git hiện tại và cây dùng dựng notebook đều sạch.
+2. Dùng bộ chấm này cho Shared Qwen gốc hoặc V5. Dùng phiên bản mã và YAML khớp với notebook, thêm `--lora-v5` cho adapter V5. Các biến thể V6/V7 dùng lệnh chấm nêu trong log tương ứng.
 3. Chọn thư mục chứa `run.json` và `stage2.jsonl`. Bộ chấm kiểm tra hash mã nhúng, mã xếp hạng, dữ liệu, cấu hình và kết quả Stage 2. Lượt thiếu truy vấn hoặc có fallback sẽ bị từ chối.
 
 ```powershell
 $env:PYTHONIOENCODING = "utf-8"
-git fetch --all --prune
 python scripts/score_pinpoint.py --run-dir outputs/kaggle_runs/pinpoint/pinpoint_shared_qwen `
   --data-dir data/pinpoint --config configs/shared_qwen_huy_phuc.yaml
 ```
 
-Kết quả mặc định nằm trong `pinpoint_metrics.json` cạnh `run.json`. Điểm chỉ dùng để báo cáo.
+Mặc định chỉ chấm bản trộn. Kết quả nằm trong `pinpoint_metrics.json` hoặc `pinpoint_metrics_local.json` nếu notebook đã tính điểm. Thêm `--ablations` để tính Stage 1, verifier-only và các biến thể có đủ dữ liệu. Điểm chỉ dùng để báo cáo.
 
 ## Verifier per-condition (ADR 0012)
 

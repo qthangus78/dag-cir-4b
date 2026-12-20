@@ -4,7 +4,7 @@
 - **Phạm vi:** mô hình, dữ liệu, index, truy xuất, rerank, tối ưu độ trễ
 - **Trạng thái:** đề xuất. Mọi thay đổi bộ model phải có ADR riêng (CR-03) trước khi code.
 
-Tài liệu này không phải ADR. Mỗi đề xuất ở §4 khi được chọn sẽ thành một ADR hoặc một thí nghiệm trong `docs/experiments/`.
+Đây là rà soát trước khi chọn cấu hình mặc định. Đề xuất bộ viết lại Qwen 0,8B dừng sau pilot. Cấu hình hiện tại dùng Shared Qwen cho cả truy hồi và rerank. [Log pilot](../experiments/README.md#spike-rewriter-qwen) · [ADR 0008](../decisions/0008-shared-qwen-retrieval-verifier.md)
 
 ---
 

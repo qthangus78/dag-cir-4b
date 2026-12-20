@@ -17,13 +17,10 @@ Theo dõi lịch chạy, mốc khóa cấu hình và ngày nộp trong [kế ho�
 * **Output:** Danh sách `K` (`1 ≤ K ≤ 50`) **ID ảnh ứng viên** lấy từ kho ảnh (*Corpus*), **sắp xếp giảm dần theo độ ưu tiên**.
 * **Độ đo chính:** `mAP@K` và `Recall@K` tại `K ∈ {1, 5, 10, 25, 50}`.
 
-### 2.2. Tại sao tập Private Test (`PinPoint`) là "cái bẫy" với các nhóm làm CIR truyền thống?
-Đề bài cho phép dùng **[CIRR](https://www.zheyuanliu.me/CIRR/)** làm *Train + Public Test*, nhưng chấm điểm chung cuộc ẩn trên **[PinPoint (Pinterest, 2026)](https://github.com/pinterest/pinpoint-dataset)** (7,635 câu truy vấn gốc, 109,601 ảnh theo slide). [Lượt chạy ngày 15/12](experiments/2026-12-15-pinpoint-holistic-head.md) lập index cho 109.598 trong 109.600 ảnh của bản phát hành `059d6e4`. Nếu chỉ code theo format CIRR thông thường, hệ thống sẽ gãy ở 4 điểm sau trên PinPoint:
+### 2.2. Khác biệt giữa CIRR và PinPoint
+CIRR cung cấp dữ liệu train và phase Public Test đối chiếu với CIRR `val`. Gói PinPoint của Private Test có 7.635 truy vấn và 109.600 ID ảnh. Lượt ngày 15/12 lập index cho 109.598 ảnh do hai ảnh CDN trả HTTP 403. [Đối chiếu Q6](requirements.md#11-câu-hỏi-mở-cần-hỏi-ta) · [Lượt PinPoint](experiments/2026-12-15-pinpoint-holistic-head.md)
 
-1. **`13.4%` là Truy vấn Đa ảnh (*Multi-Image Queries*):** Người dùng đưa vào 2+ ảnh tham chiếu cùng lúc (ví dụ: *"Lấy màu đỏ của ảnh 1 kết hợp họa tiết sọc của ảnh 2"*). Code nào chỉ nhận `1` ảnh sẽ lỗi hoặc mất trắng 13.4% tập test!
-2. **`32.8` *Explicit Hard Negatives* trên mỗi truy vấn:** Kho ảnh gài sẵn rất nhiều ảnh "gần đúng nhưng sai bản chất" (ví dụ: ảnh gốc không đổi, hoặc ảnh gối đen trơn thay vì gối trắng sọc đen). Trên bảng baseline của đề, CLIP cộng vector thường bị tụt tới **`77%` `mAP`** vì dính bẫy này!
-3. **`16.7%` Truy vấn dạng Câu hỏi & `6` câu diễn đạt lại (*Paraphrases*) mỗi truy vấn:** Ví dụ *"Can you put black vertical stripes on this?"* thay vì câu mệnh lệnh ngắn gọn.
-4. **Trung bình `9.1` đáp án đúng (*Multi-Positives*) / truy vấn:** Không chỉ cần tìm trúng Top-1 mà phải xếp đều cả ~9 ảnh đúng lên đầu bảng xếp hạng để tối ưu **`mAP@10`, `mAP@25`, `mAP@50`**.
+Slide mô tả bốn khác biệt quan trọng với CIRR. Khoảng 13,4% truy vấn dùng nhiều ảnh tham chiếu, 16,7% ở dạng câu hỏi, và mỗi truy vấn có sáu câu diễn đạt lại. Trung bình có 9,1 ảnh đúng và 32,8 ảnh âm khó mỗi truy vấn. Cần đo độ bao phủ shortlist và chất lượng xếp hạng nhiều đáp án, đồng thời dùng NegRecall và Ling. Sens. để phân tích lỗi. [Độ đo và baseline](requirements.md#5-đánh-giá-evaluation)
 
 ---
 
@@ -35,11 +32,11 @@ PinPoint chỉ dùng để đánh giá (DR-02). Pipeline cuối dùng mô hình 
 
 ## 4. Kiến trúc và ngân sách tham số
 
-Mặc định dùng [Shared Qwen](../configs/shared_qwen_huy_phuc.yaml) để truy hồi bằng FAISS rồi chấm lại đủ 50 ứng viên và trộn điểm. Cấu hình này tắt DAG head và gate. [ADR 0009](decisions/0009-shared-qwen-default.md) ghi phạm vi áp dụng.
+Mặc định dùng [Shared Qwen](../configs/shared_qwen_huy_phuc.yaml) để truy hồi bằng FAISS rồi chấm lại đủ 50 ứng viên và trộn điểm. Cấu hình này tắt DAG head và gate. [Phạm vi mặc định trong ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md#phạm-vi-mặc-định)
 
 ### Nhánh BGE và DAG head
 
-Thiết kế dùng BGE-VL và FAISS để lấy tập ứng viên, sau đó dùng Qwen để chấm lại và trộn điểm. DAG head nằm trong thiết kế và được bật trong [`default_4b_pipeline.yaml`](../configs/default_4b_pipeline.yaml). Chế độ nghiêm ngặt của cấu hình này yêu cầu checkpoint đã train. Các lượt P0/P1 được ghi trong [onboarding](onboarding.md#63-những-chỗ-tài-liệu-hoặc-config-lệch-với-thực-tế) chạy với DAG head tắt.
+Thiết kế dùng BGE-VL và FAISS để lấy tập ứng viên, sau đó dùng Qwen để chấm lại và trộn điểm. DAG head nằm trong thiết kế và được bật trong [`default_4b_pipeline.yaml`](../configs/default_4b_pipeline.yaml). Chế độ nghiêm ngặt của cấu hình này yêu cầu checkpoint đã train. Các lượt P0/P1 dùng head tắt. [Đối chứng P0/P1](experiments/2026-11-25-p1-heldout-shard7.md)
 
 ```mermaid
 flowchart LR
@@ -117,23 +114,20 @@ Nguồn số tham số và điều kiện kiểm chứng GPU nằm trong [ADR 00
 
 Hai checkpoint dùng giấy phép Apache-2.0. Xem [ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md) để biết revision và cách audit.
 
-## 5. Chiến lược Chinh phục Điểm Tối đa (`100% + 20% Bonus`)
+Nhánh [LoRA nghiên cứu](decisions/0013-reranker-lora.md) cộng 17.432.576 tham số decoder, dự kiến tổng 3.554.374.656 và còn 445.625.344 dưới trần. Cấu hình nộp bài giữ nguyên.
 
-Xem [kế hoạch ba tuần §3](three-week-execution-plan.md#3-thí-nghiệm-và-điều-kiện-kết-luận) để biết các phép đối chứng được ưu tiên và tiêu chí kết luận.
+Bản nghiên cứu [Huy A9 và LoRA V7](decisions/0017-huy-a9-lora-v7-cache.md) cộng 6.422.528 tham số cho hai adapter truy hồi. Tổng dự kiến 3.560.797.184, còn 439.202.816 dưới trần. Notebook kiểm kê cả hai adapter và các module dùng chung trước khi xuất ranking.
 
-1. **60% System Performance (Chất lượng + Hiệu năng tính toán):**
-   * Codebase đã tách riêng **Offline Indexing Cost** (`build_index.py` lưu vào `index_metadata.json`) và **Online Query Latency + Peak RAM/VRAM** (`SystemProfiler` trong `profiler.py`) đúng từng chữ theo yêu cầu trang 8 của đề bài.
-2. **40% Documentation & Technical Report:**
-   * Chuẩn bị sẵn 6 thực nghiệm đối chứng (*Ablation Studies*):
-     1. Baseline `bge-vl-large` gốc vs `+ Query Normalizer`
-     2. Cộng trung bình ảnh vs `+ Multi-Reference Attention`
-     3. InfoNCE thường vs `+ Hard-Negative Margin & Orthogonal Repulsion`
-     4. Không Rerank vs `Full Top-50 Rerank` vs `Adaptive Gate Rerank` (vẽ biểu đồ đánh đổi *Latency vs mAP@10*)
-     5. Phân tích theo nhóm câu hỏi (*Question vs Imperative*, *Single vs Multi-Image*, *Explicit Hard Negatives `ΔmAP`*)
-     6. Trực quan hóa các ca thành công & thất bại (*Qualitative Case Studies*).
-3. **+20% Điểm Cộng Bonus — Sản phẩm MVP `"ComposeSearch Studio"`:**
-   * Đã xây dựng sẵn Web App tương tác bằng **FastAPI + Modern UI** tại `app/server.py`!
-   * Hỗ trợ: Chọn nhiều ảnh tham chiếu cùng lúc, tải ảnh ngoài lên, xem trực tiếp thanh điểm Stage-1 vs `P(yes)` Reranker, đo Latency trực tiếp, và đặc biệt là tính năng **"Use as Next Reference"** (*Truy vấn tinh chỉnh lặp nhiều bước — Multi-turn Conversational Shopping*).
+<a name="5-chiến-lược-chinh-phục-điểm-tối-đa-100--20-bonus"></a>
+
+## 5. Thí nghiệm và nội dung báo cáo
+
+- **Chất lượng truy hồi.** So Stage 1 với rerank + fusion trên toàn bộ CIRR val. Dùng cùng top 50 để so các adapter. [Benchmark Shared Qwen](experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md) · [So sánh LoRA](experiments/2026-12-20-cirr-val-lora-v5-v6-v7.md)
+- **Độ sâu rerank và bộ tách.** Đối chứng P1 dùng nhánh BGE và shard 299 truy vấn. Đối chứng bộ tách theo mệnh đề dùng Shared Qwen trên toàn bộ CIRR val. [Gate P1](experiments/2026-11-25-p1-heldout-shard7.md) · [Holistic và per-condition](experiments/2026-12-15-cirr-condition-compare.md)
+- **Hiệu năng.** Báo riêng thời gian dựng index từ `index_metadata.json` và chi phí truy vấn. Ghi phần cứng, cách gom batch, độ trễ trung bình, P95 và RAM/VRAM đỉnh. Phân biệt số đo với ước tính khi replay.
+- **Báo cáo và demo.** Trích bảng kết quả kèm split, cỡ mẫu và cấu hình. Dùng ComposeSearch Studio để minh họa truy vấn nhiều ảnh và phép tinh chỉnh bằng kết quả trước. [Checklist](report/README.md) · [Lệnh mở demo](../README.md#4-launch-bonus-20-mvp-web-app-composesearch-studio)
+
+Các đối chứng Query Normalizer, attention đa ảnh và loss của DAG head thuộc kế hoạch nghiên cứu. Tra [thiết kế phép thử](three-week-execution-plan.md#3-thí-nghiệm-và-điều-kiện-kết-luận) và [log](experiments/README.md) trước khi đưa vào kết luận.
 
 ---
 

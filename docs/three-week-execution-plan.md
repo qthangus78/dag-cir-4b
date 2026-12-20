@@ -1,6 +1,8 @@
 # Kế hoạch ba tuần cho nhóm CS419
 
-**Nhóm 5 người · 05–23/12/2026.** Khởi động ngày **05/12** và bàn giao theo từng lô. Dành **16/12** làm đệm và khóa cấu hình kiểm chứng. Chốt cấu hình nộp chậm nhất **18/12**, đặt mục tiêu nộp **21/12** và dành **22–23/12** để xử lý sự cố. Hạn báo cáo và mã nguồn là **31/12**. Đây là thiết kế nghiên cứu và kế hoạch thực hiện. Các giả thuyết bên dưới sẽ được kiểm chứng bằng thực nghiệm của nhóm. [Mốc và yêu cầu của môn](requirements.md#10-liêm-chính-học-thuật--mốc-thời-gian)
+**Nhóm 5 người · 05–23/12/2026.** Khởi động ngày **05/12** và bàn giao theo từng lô. Dành **16/12** làm đệm và khóa cấu hình kiểm chứng. Chốt cấu hình nộp chậm nhất **18/12**, đặt mục tiêu nộp **21/12** và dành **22–23/12** để xử lý sự cố. Hạn báo cáo và mã nguồn là **31/12**. Đây là kế hoạch phân công ban đầu, gồm các mốc mục tiêu và giả thuyết cần kiểm chứng. [Mốc và yêu cầu của môn](requirements.md#10-liêm-chính-học-thuật--mốc-thời-gian)
+
+**Tra trạng thái thực tế.** Pipeline mặc định dùng Shared Qwen và chấm đủ 50 ứng viên. Nhóm giữ bộ tách theo vai trò tường minh sau đối chứng trên CIRR val. Kết quả các lượt LoRA, PinPoint và lần nộp thực tế được cập nhật ở nguồn riêng. [Kiến trúc](team-masterplan.md#4-kiến-trúc-và-ngân-sách-tham-số) · [Nhật ký thí nghiệm](experiments/README.md) · [Nhật ký nộp](submissions/log.md)
 
 ## 1. Câu hỏi và hướng nghiên cứu
 
@@ -202,4 +204,4 @@ So gate với **độ sâu cố định gần cùng số lượt chấm trung b�
 
 **Giới hạn phạm vi trước mốc khóa 16/12.** Nếu bộ đa ảnh chưa đủ để kết luận, giữ hướng đó ở mức thử nghiệm và dùng các đối chứng đã đủ dữ liệu để ra quyết định. Chỉ mở nhánh đặc trưng vùng hoặc huấn luyện thêm khi có lỗi rõ ràng, dữ liệu hợp lệ và đủ thời gian hoàn tất đối chứng trên tune trong khung 10–15/12.
 
-**Điều kiện bản nộp.** Kiểm tổng tham số neural thực tế **≤ 4B**, quyền sử dụng và trạng thái open-source/open-weight, inference tự động bằng model thật, toàn bộ query ID và ID ứng viên hợp lệ, và schema chính thức do Codabench xác nhận. Đối chiếu kết quả với commit, cấu hình và phương pháp trong báo cáo. Lưu log thí nghiệm, diagnostics, cách dùng AI và nhật ký nộp theo quy định của repo. [Yêu cầu hệ thống, đánh giá và báo cáo](requirements.md), [Mẫu log thí nghiệm](experiments/_template.md), [Nhật ký nộp](submissions/log.md)
+**Điều kiện bản nộp.** Kiểm tổng tham số neural thực tế **≤ 4B**, quyền sử dụng và trạng thái open-source/open-weight, inference tự động bằng model thật, toàn bộ query ID và ID ứng viên hợp lệ, và schema chính thức do Codabench xác nhận. Đối chiếu YAML đã nạp, model và checkpoint đã dùng với phương pháp trong báo cáo. Ghi commit nếu có theo [ADR 0018](decisions/0018-yaml-submission-trace.md). Lưu log thí nghiệm, diagnostics, cách dùng AI và nhật ký nộp theo quy định của repo. [Yêu cầu hệ thống, đánh giá và báo cáo](requirements.md), [Mẫu log thí nghiệm](experiments/_template.md), [Nhật ký nộp](submissions/log.md)

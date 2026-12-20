@@ -41,6 +41,12 @@ Không dùng Qwen để tạo âm khó. CIRR lấy `img_set.members` trừ tham 
 
 `MERIT_queries.zip` chia riêng mẫu gốc, giày và tập nhiều đích. Khi chỉ sửa câu, dùng `text_to_rewrite`, giữ nguyên thứ tự và ý nghĩa của từng mã `[REF1]`, `[REF2]`, `[REF3]`. Nếu muốn gọi tên màu hay chi tiết cụ thể thay cho quan hệ với ảnh, cần xem ảnh tương ứng. Ghép câu đã sửa bằng `query_id`. Trong 1.891 dòng, 800 dòng đã có `rewritten_text`, còn 1.091 dòng trống.
 
+## Bản đóng gói cho LoRA
+
+Cùng tên thư mục `data/cirr_distill/` đã được dùng cho các lần ghép khác nhau. Bảng distillation phía trên mô tả bản xuất 31.116 truy vấn. Bản LoRA dùng gói có **31.245 truy vấn phân biệt** cho V5/V6. Gói này gồm CIRR, FashionIQ, M-FashionIQ, 1.847 truy vấn MERIT hai ảnh, 69 truy vấn CIRCO và 104 truy vấn LaSCo. Các lượt dùng lịch lấy mẫu riêng và V7 có thêm bước lọc nhãn. [Nguồn và lịch V5](2026-12-17-kaggle-reranker-lora.md#3-dữ-liệu-và-loss) · [Đối chiếu đầu vào V5/V6](../experiments/2026-12-18-reranker-lora-v6.md#dữ-liệu-thực-sự-đi-vào-adapter) · [Kiểm tra nhãn V7](2026-12-19-reranker-lora-v7.md#2-khóa-dữ-liệu-và-kiểm-tra-nguồn-nhãn)
+
+Khi tái lập, dùng đúng manifest, lịch lấy mẫu và SHA-256 của gói được ghi trong log. Lệnh xuất bản distillation ở trên dựng bản 31.116 truy vấn.
+
 ## Các phiên bản trước
 
 | Bản ghép | Truy vấn | Gallery | Chỉ tham chiếu | Mục đích |
