@@ -1,0 +1,18 @@
+# Applied over the frozen decoder and optimizer settings.
+captions_sha256: ca21ead38fb9487e432cb01339e5bc1a0693a982daff52197eab8e517e8c8a36
+order_sha256:
+  - 4330d93440763806811ebc515af3d1c6b5553a8adab099b737398bc3f9c4122f
+  - e04f45b2d08e56b312206daf051287afa5bcf0edb187a87f0d27182de50f2e3d
+singles: 3000
+draws: 7475
+with_negatives: 6853
+pairs: [42758, 42755]
+comparisons: [53402, 53399]
+steps_per_round: 468
+warmup: 28
+rank_weight: 0.3
+extra_mass: {qwen: 0.4, provisional: 0.3}
+negative_weight: {CIRR: 1.0, MERIT: 1.0, M-FashionIQ: 0.2, LaSCo: 0.3, CIRCO: 0.3}
+stop_minutes: 340
+bins: 10
+tail: 0.05

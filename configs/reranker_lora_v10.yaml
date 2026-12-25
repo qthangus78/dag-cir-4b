@@ -1,0 +1,54 @@
+# V10: a fresh adapter on the original Qwen 2B reranker, distilled from complete 8B top-20 lists.
+seed: 42
+rank: 32
+alpha: 64
+dropout: 0.0
+projections: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+# One cosine epoch. Peak 1e-4 gives about the summed rate of the first epoch of V9-C and CORE.
+lr: 0.0001
+betas: [0.9, 0.999]
+eps: 0.00000001
+decay: 0.01
+clip: 1.0
+warmup: 20
+group: 16
+
+# Teacher lists carry the ranking signal. Labels only anchor the level of p_yes for fusion.
+kl_weight: 1.0
+kl_temperature: 1.0
+bce_weight: 0.25
+rank_weight: 0.0
+negative_weight: {CIRR: 1.0, MERIT: 1.0, M-FashionIQ: 0.2, LaSCo: 0.3, CIRCO: 0.3, OACIRR Fashion: 0.5, FashionIQ: 0.3}
+rho: 0.6
+kappa: 2.0
+provisional_mass: 0.3
+
+# Every teacher list outside CIRR, plus CIRR queries whose target is inside the teacher list.
+cirr_queries: 2400
+probe: {CIRR: 30, MERIT: 40, FashionIQ: 20, M-FashionIQ: 10}
+expected: {CIRR: 28486, FashionIQ: 1000, M-FashionIQ: 470, MERIT: 1737, CIRCO: 69, LaSCo: 104, OACIRR Fashion: 220}
+teacher_queries: 12141
+
+# Stop at the halfway probe unless teacher KL on held-out lists has fallen by this fraction.
+min_kl_drop: 0.10
+
+tokens: 18432
+max_pairs: 48
+loader_threads: 16
+cache_ram_gib: 40
+shard_mib: 384
+cache_atol: 0.03
+cache_rtol: 0.01
+save_steps: 100
+log_steps: 25
+window: 50
+train_minutes: 270
+stop_minutes: 330
+
+# CORE epoch 2 on the same frozen Visual 1212 shortlist, compared without another GPU pass.
+baseline:
+  name: CORE 2B AP10 epoch 2
+  adapter_sha256: 0054a50e1ce03fa8b2c23602518e3c888dde1732118546c1e6d0ab9a222b2ffd
+  shortlist_sha256: 33596ba873393705e4a9e11a6ecadabe44593d4e1ac070714141e2021e6bf244
+  ranking_sha256: 7ae526cec4e9b0eda6c1afb64f3a3674067ca1dceb9f7353da8ac514bc84a526
