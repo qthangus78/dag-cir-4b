@@ -22,12 +22,10 @@ Với cấu hình mặc định Shared Qwen, báo cáo revision của hai checkp
 
 [ADR 0012](../decisions/0012-clause-condition-splitter.md) giữ bộ tách theo vai trò ảnh tường minh sau phép so sánh với bộ tách theo mệnh đề trên CIRR val. [Lượt PinPoint ngày 15/12](../experiments/2026-12-15-pinpoint-holistic-head.md) đi đường holistic cho cả 7.635 truy vấn, Overall Score cục bộ 0,2360. Ghi riêng chi phí indexing 109.598 ảnh và thời gian verifier cộng trộn điểm. Phân biệt kết quả chấm cục bộ với điểm Codabench. Dùng `--ablations` để báo cáo riêng theo [ADR 0016](../decisions/0016-pinpoint-evaluation.md).
 
-Các lượt LoRA dưới đây là đối chứng với Shared Qwen gốc. Cả ba giữ top 50 và dùng một adapter reranker. Đọc kết quả theo đúng cỡ mẫu và split của từng log. [Đối chiếu trên CIRR val](../experiments/2026-12-20-cirr-val-lora-v5-v6-v7.md)
+V7 dùng một adapter reranker và chấm lại cùng top 50 của Shared Qwen. Đọc kết quả theo đúng cỡ mẫu của từng lượt. [Đánh giá CIRR val](../experiments/2026-12-19-reranker-lora-v7.md)
 
 | Biến thể | Bước adapter | Nhật ký huấn luyện | Chấm PinPoint cục bộ |
 | :--- | ---: | :--- | :--- |
-| V5 | 1.953 | [Huấn luyện V5](../experiments/2026-12-17-reranker-lora-7h.md) | [PinPoint V5](../experiments/2026-12-18-pinpoint-lora-v5.md#kết-quả-frozen-v5-trên-toàn-bộ-pinpoint) |
-| V6 | 2.814 | [Huấn luyện V6](../experiments/2026-12-18-reranker-lora-v6.md) | [PinPoint V6](../experiments/2026-12-19-pinpoint-lora-v6.md) |
 | V7 | 936 | [Huấn luyện V7](../experiments/2026-12-19-reranker-lora-v7.md) | [PinPoint V7](../experiments/2026-12-19-pinpoint-lora-v7.md#kết-quả-v7-trên-đủ-7635-câu) |
 
 Shared Qwen với một adapter reranker được kiểm kê ở mức **3.554.374.656 tham số**. Khi có bản nộp, ghi YAML thực tế từ `run_config`, định danh checkpoint, revision, manifest và số đếm từ audit của chính lượt sinh ZIP. Commit là thông tin bổ sung. [ADR 0018](../decisions/0018-yaml-submission-trace.md)
@@ -38,6 +36,7 @@ Shared Qwen với một adapter reranker được kiểm kê ở mức **3.554.3
 
 | Dataset | URL | License | Dùng cho | Người kiểm tra / ngày |
 | :--- | :--- | :--- | :--- | :--- |
+| OACIRR Fashion val | [OACIRR](https://huggingface.co/datasets/HaHaJun1101/OACIRR/tree/f5d03b25219d65db18f902ffa0ae924d874d91cf/OACIRR-Subset/OACIRR-Fashion) | [CC BY 4.0 cho chú thích](https://huggingface.co/datasets/HaHaJun1101/OACIRR/blob/main/LICENSE). [DeepFashion2](https://github.com/switchablenorms/DeepFashion2/issues/3) cho mục đích nghiên cứu phi thương mại. | Chuẩn bị cục bộ 220 truy vấn và 1.600 ảnh cho train CIR. Giữ đích, câu chỉnh sửa và 9 âm theo danh tính từ nguồn. Thêm 8 cặp dương, xem [nguồn nhãn](#nhãn-bổ-sung-do-codex-gán). Split gốc là val. [Cách dựng mẫu](../research/external-cir-import.md#oacirr-fashion-val) | Codex / 20/12/2026 |
 | LaSCo val | [LaSCo](https://github.com/levymsn/LaSCo), [bộ lọc CIRCUS](https://github.com/EdinburghNLP/CIRCUS) | [MIT cho LaSCo](https://github.com/levymsn/LaSCo/blob/main/LICENSE.md). Giữ thông báo bản quyền trong `data/external_cir/lasco/LICENSE_LaSCo.md`. | Dùng chỉ mục CIRCUS đã kiểm tra để chọn mẫu. Đối chiếu từng bộ ba với JSON gốc LaSCo, giữ 77 câu nội thất và 27 câu ẩm thực theo ước lượng dựa trên caption. Loại các câu này khỏi đánh giá LaSCo độc lập. | Codex / 17/12/2026 |
 | COCO cho LaSCo | [COCO 2017](https://cocodataset.org/#download) | [Caption CC BY 4.0, ảnh theo giấy phép Flickr từng ảnh](https://github.com/cocodataset/cocodataset.github.io/blob/master/dataset/termsofuse.htm). Lưu nguồn, giấy phép và hash trong `lasco_provenance.json`. | Dùng ID COCO val2014 của LaSCo để tìm ảnh gốc trong train2017 và val2017. Phần ghép bổ sung 615 ảnh gallery và 102 ảnh chỉ tham chiếu, dùng cục bộ cho nghiên cứu phi thương mại. | Codex / 17/12/2026 |
 | CIRCO val | [Miccunifi](https://github.com/miccunifi/CIRCO) | [CC BY-NC 4.0](https://github.com/miccunifi/CIRCO/blob/main/LICENSE) cho annotation | Chuẩn bị 69 truy vấn và 289 cặp dương cho bản train riêng. Nếu dùng để train, loại các truy vấn này khỏi đánh giá độc lập. | Codex / 17/12/2026 |
@@ -45,15 +44,27 @@ Shared Qwen với một adapter reranker được kiểm kê ở mức **3.554.3
 | CIRR | https://www.zheyuanliu.me/CIRR/ | Chú thích: MIT (repo CIRR). Ảnh: NLVR2, điều khoản nghiên cứu của NLVR2 (TODO: xác nhận) | Train, đánh giá val và public test theo gói dữ liệu Codabench. Bản dùng trên máy tải ngày 25/11/2026 từ mirror Kaggle `anhngzv/cirr-cir`; nhãn "apache-2.0" của mirror không phải license của ảnh. Số lượng khớp bản chính thức: val 4.181 truy vấn / 2.297 ảnh, test1 4.148 / 2.315, train 28.225 truy vấn / 16.939 ảnh, không thiếu ảnh nào | TODO |
 | FashionIQ | [Repo phát hành](https://github.com/XiaoxiaoGuo/fashion-iq), [công bố CVPR](https://openaccess.thecvf.com/content/CVPR2021/supplemental/Wu_Fashion_IQ_A_CVPR_2021_supplemental.pdf) | CDLA theo repo. Tác giả cho phép nghiên cứu học thuật. Biến thể CDLA chưa được xác nhận. | Chuẩn bị 500 query train dùng caption gốc, 120 query val, và kho ảnh cho cả hai bộ caption FashionIQ. | Codex / 13/12/2026 |
 | M-FashionIQ | [Bản phát hành TEMA](https://huggingface.co/datasets/iLearn-Lab/ACL26-TEMA-MCIR-Data/tree/b5051d0e668d09a65ba6b29490fb72d81d43db0e/M-FashionIQ) | Apache-2.0 cho annotation. Ảnh lấy từ nguồn FashionIQ và theo điều khoản của FashionIQ. | Chuẩn bị 500 query train dùng MMT và 30 biến thể val trên chính các cặp FashionIQ val. | Codex / 13/12/2026 |
+
+Bản mở rộng dùng split train phát hành của FashionIQ cho ba nhóm `dress`, `shirt` và `toptee`. Bản này bổ sung 500 câu được viết lại bằng mô hình open-weight và rà với ảnh, cùng 2.500 ảnh gallery lấy từ URL ASIN do tác giả công bố. Ảnh dùng cho nghiên cứu học thuật trong workspace và trên Kaggle riêng tư theo điều khoản nguồn. BGE-VL-MLLM-S1 và Qwen3-VL-Reranker-8B tạo điểm teacher ngoại tuyến. Nhãn top 6 dựa trên đối chiếu trực quan với câu sửa và ảnh tham chiếu. [Nguồn URL ảnh](https://github.com/hongwang600/fashion-iq-metadata) · [Điều khoản FashionIQ](https://competitions.codalab.org/competitions/22946) · [Q7 về văn bản do LLM sinh](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
+
+Bản train bổ sung FashionIQ lấy 120 truy vấn và ảnh đích từ split val phát hành của FashionIQ theo giấy phép nguồn ở trên. Caption huấn luyện được viết lại và đối chiếu với câu đã chấm cùng ảnh tham chiếu. Những câu cần giải nghĩa lại từ ảnh đích chỉ giữ nhãn phát hành. Các nhãn âm Qwen3-VL-32B-Instruct trên 380 câu FashionIQ cũ được chuyển khi hai caption đã được rà là cùng yêu cầu. Lịch LoRA dùng hệ số 0,3 cho nhãn âm Qwen bổ sung. Giữ 120 truy vấn FashionIQ của validation nội bộ `visual_1212` để chọn checkpoint. Mọi truy vấn FashionIQ val phát hành đã đưa vào train và các biến thể M-FashionIQ dùng chung cặp ảnh chỉ dùng để phân tích nội bộ cho mô hình học từ bản này. Xem [cách tái lập snapshot](../../README.md#fashioniq-training-supplement).
+
+Bản LoRA CORE 2B bổ sung thêm 500 truy vấn từ split train phát hành của FashionIQ, với 2.500 ảnh gallery và 500 tệp ảnh tham chiếu. Nguồn ảnh dùng URL ASIN tác giả công bố theo điều kiện nghiên cứu học thuật của FashionIQ. Dùng nhãn đã rà để huấn luyện trên gói bổ sung riêng tư và dùng Visual 1.212 để chọn checkpoint. [FashionIQ](https://github.com/XiaoxiaoGuo/fashion-iq) · [Nguồn URL ảnh](https://github.com/hongwang600/fashion-iq-metadata) · [ADR](../decisions/0021-core2b-ap10.md)
 | MERIT | [Bản phát hành MERIT](https://huggingface.co/datasets/WeiChow/merit/tree/fd1c52c3ce3f1d53f7781afa64f350564cece6e8) | Apache-2.0 theo dataset card. | Mẫu gốc và giày gồm 585 + 150 truy vấn train. Bản mở rộng chọn thêm từ test công khai có nhiều ảnh đúng và nhiều âm khó, loại giao ID và pixel với 80 holdout và 30 giày val. Khi dùng bản này chỉ đánh giá MERIT trên hai tập đã khóa, không báo điểm độc lập trên toàn bộ MERIT test. Xem [quy trình lọc](../research/external-cir-import.md#merit-nhiều-ảnh-đúng-và-nhiều-âm-khó). | Codex / 15/12/2026 |
 
-Bản gốc dùng nhãn phát hành. Nhóm chỉ đối chiếu [annotation Shoes](https://github.com/XiaoxiaoGuo/fashion-retrieval/tree/master/dataset) và [tài liệu i-CIR](https://vrg.fel.cvut.cz/icir/). Mẫu giày trong tập ghép lấy từ MERIT.
+Bản train gốc dùng nhãn phát hành. Khi chuẩn bị bản train, nhóm chỉ đối chiếu [annotation Shoes](https://github.com/XiaoxiaoGuo/fashion-retrieval/tree/master/dataset) và [tài liệu i-CIR](https://vrg.fel.cvut.cz/icir/). Mẫu giày trong tập ghép lấy từ MERIT.
 
-Trước khi ghép LaSCo, bản riêng `data/cirr_augmented_multi_circo/` có 31.185 truy vấn và 27.517 ảnh gallery. Codex lọc theo `shared_concept`, nối với `relative_caption` và giữ mọi `gt_img_ids`. Với mỗi truy vấn, Codex xem bốn ứng viên chọn theo từ khóa caption COCO train2017, giữ ảnh gần chủ đề nhưng sai điều kiện và dùng lại hai ảnh cho truy vấn liên quan. Xem `review.html` và `hard_negatives.csv` trong thư mục này. Các nhãn âm do Codex đề xuất chưa qua xác nhận độc lập. Loader dùng trực tiếp `hard_negative_ids` nếu chọn bản này. Các cặp còn lại là `unjudged`. Chưa chạy train với bản ghép này.
+### Nhãn bổ sung do Codex gán
 
-Ngày 17/12, nhóm ghép trực tiếp 104 truy vấn LaSCo vào `data/cirr_augmented_multi_circo/`. Bản sau ghép có **31.289 truy vấn, 28.132 ảnh gallery và 4.046 ảnh chỉ tham chiếu**. Mỗi truy vấn giữ một đích LaSCo gốc. Để tìm ứng viên, nhóm kết hợp TF-IDF và cosine giữa các embedding LSA 144 chiều của caption COCO rồi xếp lại bằng đặc trưng hướng cạnh và màu ảnh. Codex xem 12 ứng viên mỗi câu, đề xuất thêm 224 cặp dương, 314 cặp âm khó và để 710 cặp chưa kết luận. Các nhãn bổ sung chưa được người xác nhận độc lập. Loader train đọc cả nhãn đề xuất. Có 76 câu với nhiều ảnh đúng, 86 câu với nhiều âm khó và 61 câu thỏa cả hai. Không ép đủ số âm cho từng câu. Xem `lasco_review.csv`, `lasco_review.html` và các trường `original_positive_ids`, `provisional_positive_ids` trong manifest. Không dùng bản ghép này để tuyên bố kết quả trên toàn bộ LaSCo val. Tập này chưa được dùng để chạy train trong lần cập nhật.
+Codex gán nhãn ngoại tuyến cho một phần dữ liệu train LoRA, gồm LaSCo (224 cặp dương, 314 cặp âm khó), CIRCO (216 cặp âm khó) và OACIRR Fashion (8 cặp dương). Các nhãn này chưa được người kiểm tra độc lập. LoRA V5 đến V10 học 104 truy vấn LaSCo và 69 truy vấn CIRCO. Từ V8 có thêm 220 truy vấn OACIRR Fashion. Shared Qwen gốc không huấn luyện trên các dữ liệu này. Tập chọn checkpoint Visual 1.212 cũng có 525 cặp dương do Codex rà. Không dùng các truy vấn LaSCo, CIRCO và OACIRR đã train để báo điểm độc lập.
+
+### Câu MERIT đã viết lại
 
 Ngày 17/12 đã thay [800/1.891 câu MERIT](../research/merit-query-paraphrases.md) trong hai manifest nghiên cứu. Khi mô tả dữ liệu train, ghi riêng nguồn nhãn và phiên bản câu. Việc thay văn bản giữ nguyên ID và thứ tự ảnh. Chưa có đánh giá độc lập của người cho toàn bộ 800 câu.
+
+### Bản train embedder Stage 1
+
+[Bản này](../decisions/0025-embed-train-data.md) thêm 2.000 câu MERIT và 1.000 câu FashionIQ từ split train phát hành, theo nguồn và giấy phép trong bảng trên. BGE-VL-MLLM-S1 (`455ac20c`) tìm ứng viên FashionIQ và Qwen3-VL-Reranker-8B (`b212dc8c`) chấm điểm ngoại tuyến. Không dùng LaSCo, CIRCO, OACIRR, CIRR val và FashionIQ val. Chưa có model nào train trên bản này. Khi train xong, cập nhật số câu thực dùng từ `data/embed_train_v1/summary.json`.
 
 ## Dataset ngoài dùng cho pilot nghiên cứu CIR
 
@@ -71,6 +82,12 @@ CIRR val có hai mẫu rà nhãn riêng. [450 truy vấn từ các nhóm ảnh k
 
 Đợt [gallery ngoài và shortlist ngày 14/12](../experiments/2026-12-14-external-cir.md) dùng Qwen3-VL-Embedding-2B cho ảnh gallery mới. S1 và reranker 8B đã chấm 1.735 truy vấn train ngoài và 260 truy vấn đánh giá. Trong 2.891 truy vấn train ngoài hiện tại, 1.156 truy vấn MERIT bổ sung chưa nằm trong lượt này. Các ứng viên dành cho rà nhãn, giữ `train_eligible: false` và `valid_for_submission: false`. Tách số liệu đánh giá ngoài khỏi CIRR val chính thức.
 
+## Dataset ngoài chỉ dùng đánh giá
+
+| Dataset | URL | Giấy phép | Phạm vi sử dụng |
+| --- | --- | --- | --- |
+| i-CIR | [Trang dự án](https://vrg.fel.cvut.cz/icir/), [trình duyệt dữ liệu](https://vrg.fel.cvut.cz/icir/browser/) | [CC BY-NC-SA 4.0, chỉ dùng đánh giá](https://vrg.fel.cvut.cz/icir/#license). Ảnh giữ điều khoản nguồn gốc. | Thêm 152 truy vấn thuộc nội thất, trang trí và nghệ thuật vào Visual500 val mở rộng. Thêm 1.000 ảnh gallery và 70 ảnh chỉ làm tham chiếu. Dùng cục bộ cho đánh giá nghiên cứu. [Cách lấy mẫu và gộp](../research/external-cir-import.md#i-cir-trong-visual500-val) |
+
 ## Công cụ AI đã dùng (RR-08)
 
 | Công cụ | Dùng để làm gì | Ai dùng |
@@ -83,3 +100,4 @@ CIRR val có hai mẫu rà nhãn riêng. [450 truy vấn từ các nhóm ảnh k
 | Codex | Đối chiếu annotation LaSCo, tìm ứng viên từ COCO, rà ảnh và gán nhãn đề xuất ngoại tuyến, kiểm tra bản ghép bằng loader train (17/12/2026) | |
 | Codex | Đối chiếu manifest MERIT, hướng dẫn tái lập và khóa chấm PinPoint với mã nguồn sau khi dọn workspace (17/12/2026) | |
 | Codex | Rà tính nhất quán của tài liệu, gộp nhật ký thí nghiệm và kiểm tra các liên kết nội bộ (20/12/2026) | |
+| Claude Code | Viết lại khoảng 3.000 câu MERIT và FashionIQ dùng để train embedder, viết script chọn câu, chọn ảnh và notebook chấm điểm 8B cho dữ liệu train embedder. Đọc mẫu câu để chỉnh luật và đề xuất ngưỡng chọn ảnh sai sau khi xem khoảng 120 cặp ảnh (24/12/2026) | |

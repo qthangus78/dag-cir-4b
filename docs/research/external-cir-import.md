@@ -43,9 +43,37 @@ Không dùng Qwen để tạo âm khó. CIRR lấy `img_set.members` trừ tham 
 
 ## Bản đóng gói cho LoRA
 
-Cùng tên thư mục `data/cirr_distill/` đã được dùng cho các lần ghép khác nhau. Bảng distillation phía trên mô tả bản xuất 31.116 truy vấn. Bản LoRA dùng gói có **31.245 truy vấn phân biệt** cho V5/V6. Gói này gồm CIRR, FashionIQ, M-FashionIQ, 1.847 truy vấn MERIT hai ảnh, 69 truy vấn CIRCO và 104 truy vấn LaSCo. Các lượt dùng lịch lấy mẫu riêng và V7 có thêm bước lọc nhãn. [Nguồn và lịch V5](2026-12-17-kaggle-reranker-lora.md#3-dữ-liệu-và-loss) · [Đối chiếu đầu vào V5/V6](../experiments/2026-12-18-reranker-lora-v6.md#dữ-liệu-thực-sự-đi-vào-adapter) · [Kiểm tra nhãn V7](2026-12-19-reranker-lora-v7.md#2-khóa-dữ-liệu-và-kiểm-tra-nguồn-nhãn)
+Cùng tên thư mục `data/cirr_distill/` đã được dùng cho các lần ghép khác nhau. Bảng distillation phía trên mô tả bản xuất 31.116 truy vấn. Bản LoRA dùng gói có **31.245 truy vấn phân biệt** cho V5/V6. Gói này gồm CIRR, FashionIQ, M-FashionIQ, 1.847 truy vấn MERIT hai ảnh, 69 truy vấn CIRCO và 104 truy vấn LaSCo. Các lượt dùng lịch lấy mẫu riêng và V7 có thêm bước lọc nhãn. Nguồn và lịch V5 · Đối chiếu đầu vào V5/V6 · [Kiểm tra nhãn V7](2026-12-19-reranker-lora-v7.md#2-khóa-dữ-liệu-và-kiểm-tra-nguồn-nhãn)
 
 Khi tái lập, dùng đúng manifest, lịch lấy mẫu và SHA-256 của gói được ghi trong log. Lệnh xuất bản distillation ở trên dựng bản 31.116 truy vấn.
+
+### Bản train đã lọc theo Visual500 val mở rộng
+
+Bản cục bộ `data/cirr_distill_visual500_train/` có **30.985 truy vấn** và dùng chung corpus 28.562 ảnh với snapshot LoRA gốc. Danh sách loại có 260 ID xuất hiện trong Visual500 val mở rộng, gồm 120 FashionIQ, 30 M-FashionIQ và 110 MERIT. Cả ba file `sampling/epoch_*.jsonl` đã bỏ 901 lượt chứa các ID đó. `sampling/summary.json` khóa SHA-256 của manifest mới. Phạm vi đối chiếu là ID truy vấn.
+
+| Điểm chạy | Manifest và lịch áp dụng |
+| --- | --- |
+| Tiền kiểm tra dữ liệu train cục bộ | Đọc cả `queries_train.json` và `corpus_train.json` từ `data/cirr_distill_visual500_train/`. Khi dùng lịch LoRA đã lọc, lấy cả ba epoch và summary cùng thư mục `sampling/` của bản này. |
+| Tái lập LoRA V5/V6 | Các config đã lưu khóa SHA-256 của manifest 31.245 truy vấn và các bộ đếm của lịch gốc. Loader dùng cặp dữ liệu và config đúng phiên. |
+| Tái lập LoRA V7 hoặc tiếp tục checkpoint V7 | Notebook khóa gói nền cũ, checksum của manifest và nhãn đi kèm của V7. Việc chuyển sang bản 30.985 truy vấn cho một lượt LoRA mới cần cấu hình và kế hoạch huấn luyện được tạo theo bản đó. |
+
+Bản lọc và gói manifest bổ sung hiện lưu cục bộ. `cir-reranker-lora-data` trên Kaggle là snapshot dùng để tái lập các lượt đã ghi.
+
+### Script dựng từng bản ghép
+
+`outputs/` và `artifacts/` không có trong Git, nên cần giữ các script ở đó trên máy.
+
+| Bản trong `data/` | Script dựng |
+| --- | --- |
+| `cirr_augmented/`, `cirr_augmented_multi/` | `scripts/merge_external_cir_train.py` |
+| `cirr_distill/` (bản 31.116 truy vấn) | `scripts/export_cir_review.py` |
+| `cirr_distill_visual500_train/` | `artifacts/kaggle/visual500-train-filter/build_filter.py` |
+| `cirr_distill_visual500_oacirr_query_aware_train/` | `scripts/review_oacirr_fashion_queries.py` |
+| `cirr_distill_visual500_oacirr_fashioniq500_train/` | `scripts/prepare_fashioniq_train.py` |
+| `cirr_distill_visual500_oacirr_fashioniq500_cirr_val261_train/` | Không còn script. `summary.json` ghi SHA-256 của các file đầu vào. |
+| `external_cir/fashioniq_train_500_addition/`, `cirr_distill_visual500_oacirr_fashioniq_plus500_train/` | `outputs/fashioniq_expansion_work/publish.py` và các script cùng thư mục |
+| `cir_split_1212_val/` | `scripts/merge_icir_visual500_val.py` |
+| `cir_split_1060_val/`, `cir_proxy_val/`, `cir_proxy_val_1200_cirr700/` | Không còn script. `outputs/kaggle_v3_val/package_v3.py` chỉ đóng gói bản 1.060 truy vấn. |
 
 ## Các phiên bản trước
 
@@ -65,6 +93,68 @@ Index train ở `artifacts/kaggle/external-cir/embed-v1/indexes/train/` khớp b
 | MERIT giày val | 30 | 68 | `val_*.json` của mẫu giày lấy từ MERIT test |
 
 Ba tập này có **260 truy vấn**. Báo cáo kết quả riêng với CIRR val chính thức. Gallery đánh giá FashionIQ giữ 4.000 ảnh từ nguồn và 120 ảnh đích val, kể cả khi gallery train đã giảm còn 2.500. [Quy trình Qwen 2B và S1 + 8B ngày 14/12](../experiments/2026-12-14-external-cir.md) dùng 1.735 truy vấn train ngoài và ba tập đánh giá trên. Lượt đó chưa bao gồm 1.156 truy vấn MERIT bổ sung.
+
+### i-CIR trong Visual500 val
+
+Bảng nhóm cung cấp dùng ba nhóm đầu cho bản mở rộng. Cột giữa được giữ theo bảng gốc, chưa có tên cột để đối chiếu. Hai cột truy vấn ghép và ảnh gallery gốc khớp thống kê theo đối tượng trong trình duyệt i-CIR. [Trình duyệt dữ liệu chính thức](https://vrg.fel.cvut.cz/icir/browser/)
+
+| Nhóm | Truy vấn ghép | Cột giữa của bảng gốc | Ảnh gallery gốc |
+| --- | ---: | ---: | ---: |
+| Đồ nội thất | 59 | 54 | 38.960 |
+| Đồ trang trí | 50 | 50 | 46.174 |
+| Nghệ thuật | 43 | 18 | 15.863 |
+| **Tổng ba nhóm ưu tiên** | **152** | **122** | **100.997** |
+| Đồ uống và đồ ăn nhẹ | 67 | 61 | 18.299 |
+
+~~~powershell
+python scripts/import_icir_eval.py
+python scripts/merge_icir_visual500_val.py
+~~~
+
+Bản mẫu nhập đủ **152 truy vấn** thuộc 24 đối tượng. Gallery bổ sung đúng **1.000 ảnh** gồm 186 ảnh dương và 814 ảnh âm khó do nguồn công bố. **70 ảnh tham chiếu** chỉ đi vào đầu vào truy vấn. Script tải WebP từ trình duyệt chính thức, giữ các nhãn dương công khai ở đó và lấy lần lượt ảnh âm khó theo đối tượng từ ba danh sách hình ảnh, văn bản và kết hợp. Script thay 7 ảnh âm khó trùng nội dung WebP trong lượt nhập này. Truy vấn "next to a plant" của hộp thỏ có 11 đáp án theo nguồn, trong đó trình duyệt hiển thị 10 ảnh để tải. Manifest ghi số lượng phát hành và phần thiếu.
+
+Bản gộp ở `data/cir_split_1212_val/` gồm **1.212 truy vấn và 32.334 ảnh gallery**. Các manifest trỏ đến ảnh hiện có của `data/cir_split_1060_val/` và ảnh i-CIR tại `data/icir_eval_1000/`. Khi đọc bằng loader val, `source` trong manifest định danh 152 dòng i-CIR và `group_members` lưu gallery con theo từng đối tượng i-CIR. Báo riêng kết quả trên mẫu rút gọn theo giao thức đã dùng. Để so sánh với số liệu công bố, cần bản phát hành đầy đủ, gallery riêng theo đối tượng và macro-mAP theo quy trình nhà phát hành. [Bài báo i-CIR](https://proceedings.neurips.cc/paper_files/paper/2025/hash/6391a02f02dc529cfa3f242fb4343c6a-Abstract-Conference.html)
+
+Bản gộp dành cho đánh giá nội bộ với `train_eligible: false` và `valid_for_submission: false`. Bản phát hành i-CIR áp dụng CC BY-NC-SA 4.0 và chỉ cho phép đánh giá. Từng ảnh giữ điều khoản của nguồn gốc. [Giấy phép và điều khoản i-CIR](https://vrg.fel.cvut.cz/icir/#license)
+
+Gói bổ sung riêng tư trên Kaggle của Bảo chứa manifest 1.212 truy vấn, ảnh i-CIR, giấy phép và script `materialize_visual500.py`. Script lấy ảnh Visual500 từ hai gói gốc theo hash đã khóa. Kiểm tra tải lại trên Kaggle khớp SHA-256 `c0f5f45d79b8ff95902a25c789544049d78420e31051c34632335ed71008795c`. [Gói bổ sung i-CIR](https://www.kaggle.com/datasets/bonguynvnl/cs419-cir-visual500-icir-val-delta)
+
+## OACIRR Fashion val
+
+Bản bổ sung cục bộ ở `data/external_cir/oacirr_fashion_val_220/` gồm 220 truy vấn và 1.600 ảnh khác nhau theo pixel. Câu chỉnh sửa và ảnh đích lấy từ OACIRR Fashion val. Lấy mẫu luân phiên theo mã đối tượng, ưu tiên cặp ảnh tham chiếu và ảnh đích khác nhau. Bản nguồn chỉ có hai nhóm chú thích `skirt` và `vest`. Giữ thông tin `original_split: val` và chỉ số dòng nguồn để đối chiếu. Ảnh DeepFashion2 phục vụ nghiên cứu phi thương mại, lưu cục bộ.
+
+Mỗi truy vấn giữ chín âm từ `target_subset_vitL` theo tiêu chí khác danh tính của OACIRR. Chọn thêm bốn ảnh từ `candidate_expansion` theo cosine DINOv2-small với ảnh đích phát hành. Qwen3.5-0.8B chấm 13 ứng viên và một đích gốc để rà chất lượng. Bản train giữ mọi nhãn gốc và các cặp dương bổ sung trong `confirmed_top4_positives.json`. Các ứng viên còn lại ở ngoài qrels train.
+
+Gói nguồn cần `val.zip`, `caption_full.val.json`, `split.val.json` và `LICENSE` theo [revision đã khóa](https://huggingface.co/datasets/HaHaJun1101/OACIRR/tree/f5d03b25219d65db18f902ffa0ae924d874d91cf/OACIRR-Subset/OACIRR-Fashion). Đặt chúng trong `data/external_cir/sources/oacirr_fashion_val/`. Tải trước `facebook/dinov2-small` tại `ed25f3a31f01632728cabb09d1542f84ab7b0056` và `Qwen/Qwen3.5-0.8B` tại revision bên dưới. Cả hai lệnh nạp trọng số cục bộ từ `artifacts/oacirr_fashion_220/hf/`.
+
+```powershell
+python -m scripts.import_oacirr_fashion
+python -m scripts.judge_oacirr_fashion --revision 2fc06364715b967f1860aea9cf38778875588b17 --merge-base data/cirr_distill_visual500_train --merge-output data/cirr_distill_visual500_oacirr_train
+```
+
+Bản ghép có manifest riêng cho loader train, lấy nền từ Visual500 train đã lọc. Ngày 24/12/2026 đã bỏ bản ghép này vì bản `query_aware` bên dưới giữ đủ 220 truy vấn và mọi nhãn dương của nó. Mẫu nguồn trong `data/external_cir/oacirr_fashion_val_220/` vẫn còn. Muốn dựng lại thì tải lại gói nguồn và trọng số ở trên rồi chạy hai lệnh này. Các notebook LoRA V5–V7 dùng manifest và lịch lấy mẫu đã khóa của từng thí nghiệm. Ghi việc dùng OACIRR theo phiên train thực tế và loại OACIRR Fashion val khỏi phép đo độc lập của model đã học từ mẫu này. [Khai báo nguồn](../report/README.md#dataset-ngoài-dùng-để-train-hoặc-fine-tune-dr-04)
+
+### Xếp hạng OACIRR bằng ảnh tham chiếu và câu chỉnh sửa
+
+`rank_oacirr_fashion_queries.py` giữ 220 query cũ và dùng Qwen3-VL-Embedding-2B từ cấu hình Shared Qwen để mã hóa chung ảnh tham chiếu và `modification_text`. Mỗi vector query xếp hạng ảnh trong `candidate_expansion` bằng cosine. Gallery 1.600 ảnh giữ mọi nhãn đã có, lấy bốn ứng viên mỗi query rồi bổ sung các ảnh còn lại theo thứ hạng luân phiên. `composed_rankings.json` lưu thứ hạng và điểm trước khi chấm.
+
+Đặt lại ZIP nguồn theo revision ở trên vào `artifacts/oacirr_fashion_220/query_aware/val.zip`. `--cache` trỏ tới cache Hugging Face có trọng số Qwen ở revision trong YAML. Lệnh đầu xuất gallery, lệnh sau tạo bảng ảnh trực quan.
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'
+python -m scripts.rank_oacirr_fashion_queries --cache 'D:\hf_cache\hub'
+python -m scripts.review_oacirr_fashion_queries
+```
+
+Mẫu có 8 cặp dương bổ sung trên 5 truy vấn. [Nguồn nhãn](../report/README.md#nhãn-bổ-sung-do-codex-gán). Dùng bản ghép `data/cirr_distill_visual500_oacirr_query_aware_train/` với 31.205 truy vấn và 30.162 ảnh.
+
+Để xuất lại nhãn, chỉ áp dụng tệp quyết định khi SHA-256 của `composed_rankings.json` là `99a3f971e8463337c0e1f041c9a44321cb0d4e2438e74a9d4d2648399aa71ab4`.
+
+```powershell
+python -m scripts.review_oacirr_fashion_queries --decisions data/external_cir/oacirr_fashion_val_220_query_aware/visual_decisions.txt
+```
+
+Gói Kaggle riêng tư của Bảo gồm 220 truy vấn OACIRR, nhãn train đã rà và đúng 1.600 ảnh gallery. Khi chuẩn bị lượt train mới, gắn gói này cùng `cir-reranker-lora-data`. Giải nén `oacirr_fashion_220_train.bin` như ZIP để đọc `queries_train.json`, `corpus_train.json` và thư mục `images/`. Lịch lấy mẫu cố định của V5–V7 cần được tạo lại cho lượt dùng OACIRR. SHA-256 của gói đã tải lại và kiểm tra là `3ec29f5b9324410d4120c597469731402307df01c1d5f7c665835f153a49b21e`. [Gói OACIRR trên Kaggle](https://www.kaggle.com/datasets/bonguynvnl/cir-lora-oacirr-fashion-train/versions/1)
 
 ## FashionIQ và M-FashionIQ
 
@@ -95,7 +185,7 @@ python scripts/import_merit_multi.py
 python scripts/merge_external_cir_train.py --include-merit-multi
 ```
 
-Truyền `--train-data-dir data/cirr_augmented_multi` khi train head. Cờ `--plan-only` của bước nhập cho phép kiểm tra `data/external_cir/merit_multi/selection_plan.json` trước khi tải. Chạy lại không có cờ để tiếp tục từ cache. Tệp `train_summary.json` ghi các truy vấn bị loại và các ID trùng pixel. Xem số liệu sau ghép trong `data/cirr_augmented_multi/summary.json`.
+Truyền `--train-data-dir data/cirr_augmented_multi` khi train head. Cờ `--plan-only` của bước nhập cho phép kiểm tra `data/external_cir/merit_multi/selection_plan.json` trước khi tải. Chạy lại không có cờ sẽ tải lại ảnh, vì cache cục bộ `image_cache/` và `shards/` đã được dọn ngày 24/12/2026. Ảnh trong `images/train/` và `positions.json` vẫn còn. Giữ 77 ảnh còn lại trong `image_cache/test/` vì `data/cir_proxy_val_1200_cirr700/` đọc trực tiếp từ đó. Tệp `train_summary.json` ghi các truy vấn bị loại và các ID trùng pixel. Xem số liệu sau ghép trong `data/cirr_augmented_multi/summary.json`.
 
 Với `--include-merit-multi`, bước ghép mặc định giữ 2.500 ảnh FashionIQ và M-FashionIQ. Script giữ tất cả ảnh đúng và âm khó, sau đó lấy luân phiên theo thứ hạng trong `top30_by_query.json` từ gallery đã lọc pixel. Hiện có 1.000 ảnh đúng và 1.500 ảnh chưa gán nhãn. Trong 1.500 ảnh rời gallery, 22 ảnh vẫn làm tham chiếu qua `reference_paths`. Để tái lập bản cũ có 4.000 ảnh FashionIQ, thêm `--fashion-gallery-size 4000 --output data/cirr_augmented_multi_4000` vào lệnh ghép.
 
