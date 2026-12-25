@@ -1,4 +1,4 @@
-"""Run the shared-Qwen pipeline over PinPoint on Kaggle, without scoring labels.
+"""Run the shared-Qwen pipeline over PinPoint on Kaggle.
 
 Called from the RTX notebook written by kaggle/build_pinpoint_shared_qwen.py:
 
@@ -8,8 +8,7 @@ Called from the RTX notebook written by kaggle/build_pinpoint_shared_qwen.py:
 
 A later run can mount an earlier output and continue: the gallery index is
 reused when it matches, and Stage 2 skips queries already written for the same
-Stage 1 file. Labels are never scored here (DR-02); scripts/score_pinpoint.py
-scores a finished run locally under the team's one-method lock.
+Stage 1 file and verifier. Scoring is optional and follows ranking export.
 """
 
 from __future__ import annotations
@@ -28,6 +27,10 @@ from src.data.schemas import CorpusItem, QueryPrediction
 from src.models.shared_qwen import QwenEmbeddingBackbone
 from src.pipeline.cir_pipeline import AutonomousCIRPipeline
 from src.pipeline.stages import Stage1Record, fuse_record
+from src.submission.codabench_exporter import (
+    export_codabench_submission, phase_predictions, phase_query_id, validate_predictions,
+)
+from src.submission.config_trace import has_config_trace
 
 TOP_K = 50
 EXPECTED_PARAMETERS = 3_536_942_080
@@ -73,6 +76,8 @@ def strip_runtime_keys(config: dict[str, Any]) -> dict[str, Any]:
     out = json.loads(json.dumps(config))
     for section, key in RUNTIME_KEYS:
         out.get(section, {}).pop(key, None)
+    # The SHA-256 next to the path pins the adapter, so its folder may differ on Kaggle.
+    (out.get("reranker", {}).get("adapter") or {}).pop("path", None)
     return out
 
 
@@ -87,12 +92,26 @@ def write_line(stream: Any, row: dict[str, Any]) -> None:
 
 def load_corpus(ds: PinPointEvalDataset) -> tuple[list[CorpusItem], list[str]]:
     """Gallery items whose image exists, and the IDs that could not be mirrored."""
-    present = [item for item in ds.corpus if Path(item.image_path).is_file()]
-    missing = sorted(item.image_id for item in ds.corpus if not Path(item.image_path).is_file())
-    return present, missing
+    present, missing = [], []
+    for item in ds.corpus:
+        if Path(item.image_path).is_file():
+            present.append(item)
+        else:
+            missing.append(item.image_id)
+    return present, sorted(missing)
 
 
-INDEX_KEYS = ("config_without_runtime_keys", "code_sha256", "backbone_signature")
+INDEX_KEYS = ("config_without_runtime_keys", "code_sha256", "backbone_signature",
+              "source_sha256", "checkpoint_manifest_sha256")
+
+
+def compatible_source(earlier: dict[str, Any], run: dict[str, Any]) -> bool:
+    """Only reuse artifacts with matching code, weights and traceable origin."""
+    if earlier.get("fallback_mode") is not False:
+        return False
+    if earlier.get("complete") and earlier.get("valid_for_submission") is not True:
+        return False
+    return all(bool(run.get(key)) and earlier.get(key) == run[key] for key in INDEX_KEYS)
 
 
 def find_reusable_index(search_root: Path | None, signature: str, corpus: list[CorpusItem],
@@ -106,7 +125,7 @@ def find_reusable_index(search_root: Path | None, signature: str, corpus: list[C
         if not run_path.is_file():
             continue
         earlier = json.loads(run_path.read_text(encoding="utf-8"))
-        if any(earlier.get(key) != run.get(key) for key in INDEX_KEYS):
+        if not compatible_source(earlier, run):
             continue
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         stats = meta.get("indexing_stats", meta)
@@ -132,8 +151,7 @@ def localize_index(index_dir: Path, corpus: list[CorpusItem], dest: Path) -> Pat
     return dest
 
 
-SAME_METHOD_KEYS = ("config_without_runtime_keys", "code_sha256", "backbone_signature", "parquet_sha256",
-                    "index_signatures_sha256", "query_limit", "gallery_missing")
+SAME_METHOD_KEYS = ("parquet_sha256", "index_signatures_sha256", "query_limit", "gallery_missing")
 
 
 def find_resume_stage1(resume: Path | None, run: dict[str, Any]) -> Path | None:
@@ -145,6 +163,11 @@ def find_resume_stage1(resume: Path | None, run: dict[str, Any]) -> Path | None:
         if not (folder / "stage1.jsonl").is_file():
             continue
         earlier = json.loads(path.read_text(encoding="utf-8"))
+        if not compatible_source(earlier, run):
+            continue
+        stage2 = folder / "stage2.jsonl"
+        if stage2.is_file() and (earlier.get("stage2") or {}).get("stage2_sha256") != sha256_file(stage2):
+            continue
         stage1 = earlier.get("stage1") or {}
         if (all(earlier.get(key) == run.get(key) for key in SAME_METHOD_KEYS)
                 and stage1.get("stage1_sha256") == sha256_file(folder / "stage1.jsonl")):
@@ -157,7 +180,8 @@ def read_done(resume: Path | None, stage1_sha: str) -> dict[str, dict[str, Any]]
     if resume is None or not resume.exists():
         return {}
     done: dict[str, dict[str, Any]] = {}
-    for path in sorted(resume.rglob("stage2.jsonl")):
+    path = resume / "stage2.jsonl"
+    if path.is_file():
         with path.open(encoding="utf-8") as fh:
             for line in fh:
                 try:
@@ -171,7 +195,8 @@ def read_done(resume: Path | None, stage1_sha: str) -> dict[str, dict[str, Any]]
 
 def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dict[str, Any], *,
                  code_root: Path, query_batch_size: int = 32, query_limit: int | None = None,
-                 resume_root: Path | None = None, stage2_budget_seconds: float | None = None) -> dict[str, Any]:
+                 resume_root: Path | None = None,
+                 stage2_budget_seconds: float | None = None) -> dict[str, Any]:
     import torch
     import transformers
 
@@ -180,6 +205,8 @@ def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dic
         raise RuntimeError("PinPoint inference needs a GPU.")
     gpu = torch.cuda.get_device_properties(0)
     print(f"GPU {gpu.name}, {gpu.total_memory / 2**30:.2f} GiB", flush=True)
+    if (work / "export").exists():
+        raise FileExistsError("Choose a fresh output folder to avoid reusing a previous export.")
     work.mkdir(parents=True, exist_ok=True)
 
     ds = PinPointEvalDataset(root, for_training=False)
@@ -201,9 +228,10 @@ def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dic
     started = time.perf_counter()
     pipeline = AutonomousCIRPipeline(config, allow_local_fallback=False)
     audit = pipeline.auditor.to_dict()
+    expected = EXPECTED_PARAMETERS + int((config["reranker"].get("adapter") or {}).get("parameters", 0))
     if (
         not isinstance(pipeline.backbone, QwenEmbeddingBackbone) or pipeline.fallback_components
-        or audit["total_parameters"] != EXPECTED_PARAMETERS or not audit["compliant"]
+        or audit["total_parameters"] != expected or not audit["compliant"]
         or any(c["counted_mode"] != "exact_pytorch" for c in audit["components"])
     ):
         raise RuntimeError("Shared Qwen failed the exact parameter audit.")
@@ -211,7 +239,7 @@ def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dic
     model_load_sec = time.perf_counter() - started
 
     run: dict[str, Any] = {
-        **provenance, "purpose": "PinPoint inference; labels are not scored here (DR-02)",
+        **provenance, "purpose": "PinPoint inference",
         "labels_scored": False, "fallback_mode": False, "valid_for_submission": False,
         "complete": False, "config": config, "config_without_runtime_keys": strip_runtime_keys(config),
         "code_sha256": code_hashes(code_root), "backbone_signature": pipeline.backbone_signature,
@@ -281,7 +309,8 @@ def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dic
     write_json(work / RUN_FILE, run)
 
     # 3. Stage 2 (verifier + fusion), resumable.
-    done = read_done(resume_root, stage1_sha)
+    # A matching shortlist alone does not prove that the same verifier produced a row.
+    done = read_done(previous, stage1_sha)
     print(f"Stage 2: {len(done):,} queries reused from an earlier run", flush=True)
     pipeline.profiler.start_session()
     stopped_early = False
@@ -308,7 +337,9 @@ def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dic
     run["complete"] = complete and written == len(records)
 
     if written == len(records):
-        export_rankings(work, [json.loads(line) for line in (work / "stage2.jsonl").open(encoding="utf-8")])
+        with (work / "stage2.jsonl").open(encoding="utf-8") as stream:
+            rows = [json.loads(line) for line in stream]
+        finalize_rankings(work, run, rows, [q.query_id for q in queries], {item.image_id for item in corpus})
     run["wall_seconds"] = round(time.perf_counter() - started_all, 3)
     write_json(work / RUN_FILE, run)
     print(f"Run complete={run['complete']} · {written:,}/{len(records):,} queries · "
@@ -320,11 +351,17 @@ def score_one(pipeline: AutonomousCIRPipeline, record: Stage1Record, config: dic
               stage1_sha: str) -> dict[str, Any]:
     start = time.perf_counter()
     probabilities, count, route, detail = pipeline.rerank_record_detail(record)
-    if probabilities.keys() != set(record.candidate_ids[:TOP_K]):
+    row = make_row(record, config, stage1_sha, probabilities, route, detail)
+    row["rerank_fusion_ms"] = round((time.perf_counter() - start) * 1000, 3)
+    pipeline.profiler.record_query(row["rerank_fusion_ms"], count)
+    return row
+
+
+def make_row(record: Stage1Record, config: dict[str, Any], stage1_sha: str,
+             probabilities: dict[str, float], route: str | None, detail: dict[str, Any] | None) -> dict[str, Any]:
+    if len(probabilities) != TOP_K or probabilities.keys() != set(record.candidate_ids[:TOP_K]):
         raise ValueError(f"Stage 2 must score all Stage 1 candidates for {record.query_id}.")
     fused = fuse_record(record, probabilities, config["fusion"], TOP_K)
-    latency_ms = (time.perf_counter() - start) * 1000
-    pipeline.profiler.record_query(latency_ms, count)
     return {
         "query_id": record.query_id, "stage1_sha256": stage1_sha,
         "image_ids": [candidate.image_id for candidate in fused],
@@ -332,18 +369,53 @@ def score_one(pipeline: AutonomousCIRPipeline, record: Stage1Record, config: dic
         "verifier_ids": sorted(record.candidate_ids[:TOP_K], key=probabilities.__getitem__, reverse=True),
         "p_yes": {cid: round(float(p), 6) for cid, p in probabilities.items()},
         "candidates": [asdict(candidate) for candidate in fused], "route": route,
-        "rerank_fusion_ms": round(latency_ms, 3), "fallback": False,
+        "fallback": False,
         # Raw holistic and per-condition scores: lets scripts/score_pinpoint.py replay the
-        # other aggregations after the deadline without another GPU run.
+        # other aggregations without another GPU run.
         "verifier_detail": detail,
     }
+
+
+def finalize_rankings(work: Path, run: dict[str, Any], rows: list[dict[str, Any]],
+                      query_ids: list[str], gallery_ids: set[str]) -> None:
+    """Validate freshly generated rankings before any optional label scoring."""
+    predictions = predictions_from_rows(rows)
+    validate_predictions(predictions, query_ids, min_k=TOP_K, max_k=TOP_K)
+    stage1_sha = run["stage1"]["stage1_sha256"] if "stage1" in run else run["stage1_sha256"]
+    for row in rows:
+        if (row.get("fallback") is not False or row["stage1_sha256"] != stage1_sha
+                or set(row["image_ids"]) != set(row["stage1_ids"])
+                or not gallery_ids.issuperset(row["image_ids"])):
+            raise ValueError(f"Invalid Stage 2 ranking for {row['query_id']}")
+    export_rankings(work, rows)
+    audit = run["compliance_audit"]
+    exact = (audit["compliant"] is True and 0 < audit["total_parameters"] <= 4_000_000_000
+             and bool(audit["components"]) and all(c["counted_mode"] == "exact_pytorch" for c in audit["components"]))
+    eligible = (exact and run["complete"] and run.get("query_limit") is None and len(query_ids) == PINPOINT_QUERIES
+                and run["fallback_mode"] is False and has_config_trace(run))
+    run["valid_for_submission"] = eligible
+    run["model_mode"] = {"valid_for_submission": eligible, "fallback_mode": run["fallback_mode"]}
+    if eligible:
+        # Q6 defines the IDs. Preflight still needs the independent phase files.
+        output = work / "export"
+        export_codabench_submission(phase_predictions(predictions, "pinpoint"), output,
+                                    expected_query_ids=[phase_query_id(q, "pinpoint") for q in query_ids])
+        write_json(output / "pipeline_diagnostics.json", {
+            "model_mode": run["model_mode"], "compliance_audit": run["compliance_audit"],
+            "run_config": {k: run[k] for k in (
+                "config_path", "config_sha256", "config_yaml", "config", "checkpoint_manifest_sha256",
+                "identity", "a9_sha256", "v7_adapter_sha256", "v7_state_sha256", "v7_step",
+                "source_sha256", "git_commit", "git_dirty",
+            ) if k in run},
+            "phase_ids_verified": False,
+        })
 
 
 def export_rankings(work: Path, rows: list[dict[str, Any]]) -> None:
     """Fused predictions in the repo format and in PinPoint's evaluate.py format.
 
     Only the fused ranking is exported: the Stage 1 and verifier-only ablations stay
-    inside stage2.jsonl and are scored by scripts/score_pinpoint.py after the deadline."""
+    inside stage2.jsonl and are scored by scripts/score_pinpoint.py --ablations."""
     with (work / "predictions.jsonl").open("w", encoding="utf-8", newline="\n") as output:
         for row in rows:
             write_line(output, {"query_id": row["query_id"], "image_ids": row["image_ids"]})

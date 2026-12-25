@@ -190,6 +190,7 @@ class DAGCIRCombiner:
         self.torch_module: Any = None
         self.device = "cpu"
         self._has_trained_weights = False
+        self.training_config: dict[str, str] | None = None
 
         if enabled and checkpoint_path and Path(checkpoint_path).exists():
             try:
@@ -216,6 +217,7 @@ class DAGCIRCombiner:
                 mod.eval().to(self.device)
                 self.torch_module = mod
                 self._has_trained_weights = True
+                self.training_config = meta.get("training_config")
                 if "native_blend_weight" in state:
                     self.native_blend_weight = float(state["native_blend_weight"])
             except Exception as exc:

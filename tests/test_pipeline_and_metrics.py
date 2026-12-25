@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import warnings
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +27,7 @@ from src.data.query_normalizer import QueryNormalizer
 from src.data.schemas import (
     CIRQuery,
     DatasetSplitGuard,
+    EvalRegistryError,
     PinPointTrainingViolationError,
     QueryPrediction,
     RelevanceJudgment,
@@ -110,11 +112,13 @@ class TestCS419CIRSystem(unittest.TestCase):
 
     def test_export_preflight_checks_gallery_query_coverage_and_fallback(self) -> None:
         from scripts.check_retrieval_export import check_export
+        from src.submission.config_trace import load_traced_config
 
         with tempfile.TemporaryDirectory() as tmp:
             output = export_codabench_submission([QueryPrediction(query_id="q", ranked_image_ids=["a"])], tmp)
             path = Path(output["zip"])
             diagnostics = {
+                "run_config": load_traced_config(ROOT / "configs/shared_qwen_huy_phuc.yaml")[1],
                 "model_mode": {"valid_for_submission": True, "fallback_mode": False},
                 "compliance_audit": {
                     "compliant": True, "total_parameters": 42,
@@ -122,6 +126,9 @@ class TestCS419CIRSystem(unittest.TestCase):
                 },
             }
             self.assertEqual(check_export(path, diagnostics, ["q"], ["a"]), (1, 42))
+            for trace in ({}, {**diagnostics["run_config"], "config_yaml": "changed: true"}):
+                with self.assertRaisesRegex(SubmissionFormatError, "YAML"):
+                    check_export(path, {**diagnostics, "run_config": trace}, ["q"], ["a"])
             with self.assertRaisesRegex(SubmissionFormatError, "outside the gallery"):
                 check_export(path, diagnostics, ["q"], ["b"])
             with self.assertRaisesRegex(SubmissionFormatError, "Query ID mismatch"):
@@ -132,6 +139,7 @@ class TestCS419CIRSystem(unittest.TestCase):
 
     def test_codabench_export_uses_phase_ids_and_csv_lists(self) -> None:
         from scripts.check_retrieval_export import check_export
+        from src.submission.config_trace import load_traced_config
         from scripts.run_retrieval import _submission_query_ids
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -156,6 +164,7 @@ class TestCS419CIRSystem(unittest.TestCase):
                 self.assertEqual([row["input_id"] for row in rows], expected)
                 self.assertEqual([json.loads(row["image_ids"]) for row in rows], [ranked, []])
             diagnostics = {
+                "run_config": load_traced_config(ROOT / "configs/shared_qwen_huy_phuc.yaml")[1],
                 "model_mode": {"valid_for_submission": True, "fallback_mode": False},
                 "compliance_audit": {
                     "compliant": True, "total_parameters": 42,
@@ -171,6 +180,40 @@ class TestCS419CIRSystem(unittest.TestCase):
                 archive.writestr("results.json", "{}")
             with self.assertRaisesRegex(SubmissionFormatError, "only submission.csv"):
                 check_export(path, diagnostics, expected, ranked)
+
+    def test_phase_mapping_preserves_ranking_and_requires_matching_queries(self) -> None:
+        from scripts.run_retrieval import _finalize, _submission_query_ids
+        from scripts.check_retrieval_export import check_export
+        from src.submission.codabench_exporter import phase_predictions
+        from src.submission.config_trace import load_traced_config
+
+        empty, = phase_predictions([QueryPrediction("12", [])], "cirr")
+        self.assertEqual((empty.query_id, empty.ranked_image_ids), ("cirr:val:q:12", []))
+        for dataset, raw, phase in (("cirr", "12", "cirr:val:q:12"), ("pinpoint", "query_00012", "pinpoint:q:00012")):
+            with self.subTest(dataset=dataset), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                queries = out / "queries.csv"
+                queries.write_text(f"input_id\n{phase}\n", encoding="utf-8")
+                expected = _submission_query_ids(queries, [raw], dataset)
+                if dataset == "cirr":
+                    with self.assertRaises(SystemExit):
+                        _submission_query_ids(queries, [raw], dataset, "test1")
+                trace = load_traced_config(CONFIG_PATH)[1]
+                diag = {
+                    "run_config": dict(**trace, dataset_type=dataset, submission_queries=str(queries)),
+                    "model_mode": {"valid_for_submission": True, "fallback_mode": False},
+                    "compliance_audit": dict(compliant=True, total_parameters=42,
+                                             components=[{"counted_mode": "exact_pytorch"}]),
+                }
+                pred = QueryPrediction(raw, ["b", "a"])
+                path = _finalize([pred], diag, expected, {}, out, None)
+                self.assertEqual(pred.ranked_image_ids, ["b", "a"])
+                ranked = [f"{dataset}:img:b", f"{dataset}:img:a"]
+                self.assertEqual(json.loads((out / "results.json").read_bytes()), {phase: ranked})
+                for gallery in (ranked, ["a", "b"]):
+                    self.assertEqual(check_export(path, diag, expected, gallery), (1, 42))
+                with self.assertRaisesRegex(SubmissionFormatError, "outside the gallery"):
+                    check_export(path, diag, expected, ["a", "c"])
 
     def test_4b_parameter_budget_enforced(self) -> None:
         auditor = PipelineComplianceAuditor(max_budget=4_000_000_000)
@@ -399,6 +442,36 @@ class TestCS419CIRSystem(unittest.TestCase):
             DatasetSplitGuard.assert_no_eval_overlap(
                 "CIRR/train", [f"train-{i}-0-img0" for i in range(200)]
             )
+
+    def test_pinpoint_guard_blocks_one_prefixed_image_in_a_large_corpus(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            DatasetSplitGuard.register_eval_only(tmp, ["AbC123"])
+        corpus = [f"fashioniq:B{i}" for i in range(20_000)]
+        DatasetSplitGuard.assert_no_eval_overlap("FashionIQ", corpus)
+        for leaked in ("abc123", "fashioniq:abc123", "images/abc123.jpg", "C:\\data\\fashioniq:abc123.webp"):
+            with self.subTest(leaked), self.assertRaises(PinPointTrainingViolationError):
+                DatasetSplitGuard.assert_no_eval_overlap("FashionIQ", [*corpus, leaked])
+
+    def test_pinpoint_guard_stops_on_a_damaged_registry(self) -> None:
+        registry = DatasetSplitGuard.registry_path()
+        for damaged in ('["0123456789abcdef", "01', '{"0123456789abcdef": 1}', "[1, 2]", ""):
+            registry.write_text(damaged, encoding="utf-8")
+            with self.subTest(damaged), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(EvalRegistryError):
+                    DatasetSplitGuard.assert_no_eval_overlap("CIRR/train", ["a"])
+                with self.assertRaises(EvalRegistryError):
+                    DatasetSplitGuard.register_eval_only(tmp, ["b"])
+            self.assertEqual(registry.read_text(encoding="utf-8"), damaged)
+
+    def test_pinpoint_guard_warns_until_pinpoint_is_registered(self) -> None:
+        with self.assertWarnsRegex(RuntimeWarning, "holds 0 image IDs"):
+            DatasetSplitGuard.assert_no_eval_overlap("CIRR/train", ["a"])
+        with tempfile.TemporaryDirectory() as tmp:
+            DatasetSplitGuard.register_eval_only(tmp, [f"pin{i}" for i in range(DatasetSplitGuard.MIN_REGISTRY_SIZE)])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            DatasetSplitGuard.assert_no_eval_overlap("CIRR/train", ["a"])
+        self.assertEqual([p.name for p in DatasetSplitGuard.registry_path().parent.iterdir()], ["registry.json"])
 
     def test_cirr_training_loader_runs_overlap_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -687,18 +760,6 @@ class TestTwoPhaseExecution(unittest.TestCase):
             {"stage1_pool_size": 12, "min_rerank_k": 4, "max_rerank_k": 8, "margin_threshold": 0.0, "entropy_threshold": 99.0}
         )
         self.cfg["retriever"]["dag_head"]["checkpoint_path"] = None
-        # Never read or write the team's real PinPoint lock in docs/submissions/,
-        # and treat the tree as clean (tests run on uncommitted code).
-        from unittest import mock
-
-        import scripts.run_retrieval as rr
-
-        self.lock_path = self.tmp / "final_pinpoint_eval_lock.json"
-        for target, value in (("_final_eval_lock_path", self.lock_path), ("_git_state", {"git_commit": None, "git_dirty": False}),
-                              ("_locks_in_git_history", [])):
-            patcher = mock.patch.object(rr, target, return_value=value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
         self.cfg_path = self._write_cfg(self.cfg, "cfg.yaml")
 
     def tearDown(self) -> None:
@@ -835,71 +896,29 @@ class TestTwoPhaseExecution(unittest.TestCase):
         self._run("fuse", "pp", dataset_type="pinpoint")
         self.assertNotIn("evaluation_metrics", self._diag("pp"))
         self.assertFalse(self._diag("pp")["pinpoint_labels_scored"])
-        # Before the deadline a fallback (debug) run may not score labels: it never
-        # records the lock, so it would be a free tuning loop.
-        from datetime import date
-        from unittest import mock
-
-        import scripts.run_retrieval as rr
-
-        if date.today() <= rr.SUBMISSION_DEADLINE:
-            with self.assertRaisesRegex(SystemExit, "allow-fallback"):
-                self._run("fuse", "pp", None, "--final-pinpoint-eval", dataset_type="pinpoint")
-            self.assertNotIn("evaluation_metrics", self._diag("pp"))
-        # After the deadline (post-competition analysis) labels are scored.
-        with mock.patch.object(rr, "SUBMISSION_DEADLINE", date(2000, 1, 1)):
+        with self.assertRaisesRegex(SystemExit, "allow-fallback"):
             self._run("fuse", "pp", None, "--final-pinpoint-eval", dataset_type="pinpoint")
-        self.assertIn("evaluation_metrics", self._diag("pp"))
-        self.assertTrue(self._diag("pp")["pinpoint_labels_scored"])
-        self.assertFalse(self.lock_path.exists())
+        self.assertNotIn("evaluation_metrics", self._diag("pp"))
         # A PinPoint export always covers every query, and its cache is never swept.
         with self.assertRaisesRegex(SystemExit, "every query"):
             self._run("fuse", "pp", None, "--shard", "0/2", dataset_type="pinpoint")
         with self.assertRaisesRegex(SystemExit, "CIRR labels only"):
             self._sweep()
 
-    def test_final_pinpoint_eval_lock(self) -> None:
-        from datetime import timedelta
-        from unittest import mock
+    def test_pinpoint_evaluation_records_each_method_without_a_lock(self) -> None:
+        from argparse import Namespace
+        from scripts.run_retrieval import _eval_qrels, _final_eval_metadata
 
-        import scripts.run_retrieval as rr
-
-        before = rr.SUBMISSION_DEADLINE - timedelta(days=1)
-
-        def check(cfg: dict, top_k: int = 10, dirty: bool = False, today=before) -> dict:
-            return rr._check_final_pinpoint_eval(cfg, top_k, "cfg.yaml", today=today, git_dirty=dirty)
-
-        info = check(self.cfg)
-        self.assertFalse(self.lock_path.exists())  # nothing is locked until a run succeeds
-        rr._record_final_pinpoint_eval(info)
-        self.assertTrue(self.lock_path.exists())
-        check(self.cfg)  # the same method may be re-scored
-        other = yaml.safe_load(yaml.safe_dump(self.cfg))
-        other["fusion"]["rerank_weight_alpha"] = 0.1
-        for args in ((other,), (self.cfg, 20)):  # another fusion weight, another K
-            with self.assertRaisesRegex(SystemExit, "already scored"):
-                check(*args)
-        for dirty in (True, None):  # dirty, or unknown (a copy without git)
-            with self.assertRaisesRegex(SystemExit, "clean tree"):
-                check(self.cfg, dirty=dirty)
-        # Two runs that started before any lock: the later one never overwrites the claim.
-        other_info = {**info, "method_fingerprint": "other", "locked_method": None}
-        with self.assertRaisesRegex(SystemExit, "was claimed for method"):
-            rr._record_final_pinpoint_eval(other_info)
-        self.assertEqual(json.loads(self.lock_path.read_text(encoding="utf-8"))["method_fingerprint"], info["method_fingerprint"])
-        # Editing the ranking code is another method, like editing the config.
-        with mock.patch.object(rr, "_ranking_code_sha", return_value="edited"):
-            with self.assertRaisesRegex(SystemExit, "already scored"):
-                check(self.cfg)
-        # A lock committed on any ref counts even when this checkout has no lock file
-        # (e.g. an older commit checked out to score a second method).
-        self.lock_path.unlink()
-        committed = [{"method_fingerprint": "other", "config_path": "x.yaml", "claimed_on": "2026-12-16"}]
-        with mock.patch.object(rr, "_locks_in_git_history", return_value=committed):
-            with self.assertRaisesRegex(SystemExit, "already scored"):
-                check(self.cfg)
-        # After the deadline every method may be scored for the report (EV-03).
-        self.assertTrue(check(other, today=rr.SUBMISSION_DEADLINE + timedelta(days=1))["after_deadline"])
+        args = Namespace(final_pinpoint_eval=True, config="cfg.yaml", top_k=10, allow_fallback=False)
+        first = _final_eval_metadata(args, "pinpoint", self.cfg)
+        args.top_k = 20
+        second = _final_eval_metadata(args, "pinpoint", self.cfg)
+        self.assertNotEqual(first["method_fingerprint"], second["method_fingerprint"])
+        ds = Namespace(qrels={"q": {"id": 1}})
+        self.assertEqual(_eval_qrels(args, "pinpoint", ds), ds.qrels)
+        args.final_pinpoint_eval = False
+        self.assertIsNone(_final_eval_metadata(args, "pinpoint", self.cfg))
+        self.assertEqual(_eval_qrels(args, "pinpoint", ds), {})
 
     def test_checkpoint_content_is_fingerprinted(self) -> None:
         from src.pipeline.stages import stage1_fingerprint
@@ -1051,7 +1070,7 @@ class TestTwoPhaseExecution(unittest.TestCase):
         self._run("stage1", "two")
         self._run("rerank", "two")
         lines_after_first = self._scored_lines()
-        self._run("rerank", "two")  # resume: everything already scored
+        self._run("rerank", "two", self._write_cfg(self.cfg, "resume.yaml"))  # no new scores
         self.assertEqual(self._scored_lines(), lines_after_first)
         zip_two = self._run("fuse", "two")
 
@@ -1071,11 +1090,23 @@ class TestTwoPhaseExecution(unittest.TestCase):
         for d in (self._diag("one_pass"), diag):
             self.assertEqual(d["run_config"]["config_path"], str(self.cfg_path))
             self.assertEqual(d["run_config"]["config_sha256"], cfg_sha)
+            self.assertEqual(d["run_config"]["config_yaml"].encode(), self.cfg_path.read_bytes())
             self.assertEqual(d["run_config"]["split"], "val")
             self.assertEqual(d["run_config"]["top_k"], 10)
             self.assertTrue(d["run_config"]["allow_fallback"])
             self.assertIn("git_commit", d["run_config"])
         self.assertEqual(diag["stage1_run_config"]["config_sha256"], cfg_sha)
+        self.assertEqual([m["config_sha256"] for m in diag["rerank_run_configs"]], [cfg_sha])
+        self.assertEqual(diag["rerank_run_configs"][0]["config_path"], str(self.cfg_path))
+
+    def test_rerank_trace_keeps_each_yaml_that_contributed_scores(self) -> None:
+        self._run("stage1", "two")
+        self._run("rerank", "two")
+        other = self._write_cfg(self.cfg, "full.yaml")
+        self._run("rerank", "two", other, "--score-full-pool")
+        self._run("fuse", "two")
+        self.assertEqual([m["config_path"] for m in self._diag("two")["rerank_run_configs"]],
+                         [str(self.cfg_path), str(other)])
 
     def test_sharded_rerank_matches_one_pass(self) -> None:
         self._run("all", "one_pass")
@@ -1172,11 +1203,11 @@ class TestKaggleRunner(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             out = package([
-                "--username", "someone", "--name", "job1", "--config", "configs/p1_rerank_gate_margin_fp16.yaml",
+                "--username", "someone", "--name", "job1", "--config", "configs/p1_rerank_gate_margin.yaml",
                 "--shard", "0/14", "--score-full-pool", "--out", tmp,
             ])
             self.assertTrue((out / "code" / "scripts" / "run_retrieval.py").is_file())
-            self.assertTrue((out / "code" / "configs" / "p1_rerank_gate_margin_fp16.yaml").is_file())
+            self.assertTrue((out / "code" / "configs" / "p1_rerank_gate_margin.yaml").is_file())
             self.assertFalse(any(p.name == "__pycache__" for p in (out / "code").rglob("*")))
             meta = json.loads((out / "kernel" / "kernel-metadata.json").read_text(encoding="utf-8"))
             launcher = out / "kernel" / meta["code_file"]

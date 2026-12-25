@@ -30,7 +30,7 @@ be exported as valid.
 
 PinPoint labels never drive tuning (REQ DR-02): with `--dataset-type pinpoint`,
 `--score-full-pool` is refused and no metric is computed unless
-`--final-pinpoint-eval` is passed (post-competition analysis only; recorded in
+`--final-pinpoint-eval` is passed (evaluation only; recorded in
 the diagnostics).
 """
 
@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from datetime import date
 import hashlib
 import json
 import math
@@ -50,8 +49,6 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-
-import yaml
 
 from src.data.cirr_dataset import CIRRDataset
 from src.data.pinpoint_dataset import PinPointEvalDataset
@@ -77,13 +74,14 @@ from src.pipeline.stages import (
     rerank_fingerprint,
     stage1_fingerprint,
 )
-from src.submission.codabench_exporter import export_codabench_submission, read_phase_query_ids
+from src.submission.codabench_exporter import (
+    export_codabench_submission, phase_predictions, phase_query_id, read_phase_query_ids,
+)
+from src.submission.config_trace import load_traced_config
 
 STAGE1_FILE = "stage1.jsonl"
 STAGE1_META = "stage1_meta.json"
 SCORES_GLOB = "rerank_scores.*.jsonl"
-# Codabench result deadline (docs/team-masterplan.md §1). A rule date, not a tunable.
-SUBMISSION_DEADLINE = date(2026, 12, 23)
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -97,7 +95,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--output-dir", default="outputs/submission")
     parser.add_argument(
         "--submission-queries", type=Path,
-        help="Official phase queries.csv. Require its input IDs to match the full CIRR export.",
+        help="Official queries.csv. Map local CIRR val or PinPoint IDs and verify full query coverage.",
     )
     parser.add_argument("--work-dir", default=None, help="Two-phase cache dir (default: <output-dir>/work).")
     parser.add_argument("--top-k", type=int, default=50)
@@ -119,7 +117,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--final-pinpoint-eval",
         action="store_true",
-        help="Compute metrics on PinPoint labels (post-competition analysis only; never for tuning).",
+        help="Compute metrics on PinPoint labels (evaluation only; never for tuning).",
     )
     parser.add_argument(
         "--allow-fallback",
@@ -135,16 +133,16 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     ):
         parser.error("--query-ids is only supported for CIRR val in --phase rerank or fuse")
     if args.submission_queries is not None and (
-        args.phase not in ("all", "fuse") or args.dataset_type != "cirr"
+        args.phase not in ("all", "fuse")
         or args.query_ids is not None or args.shard != "0/1"
     ):
-        parser.error("--submission-queries requires a full CIRR run in --phase all or fuse")
+        parser.error("--submission-queries requires a full run in --phase all or fuse")
     return args
 
 
 # ---- helpers ----------------------------------------------------------------------
 def _load_cfg(path: str) -> dict[str, Any]:
-    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    return load_traced_config(path)[0]
 
 
 def _budget(cfg: dict[str, Any]) -> int:
@@ -170,11 +168,15 @@ def _load_dataset(args: argparse.Namespace) -> CIRRDataset | PinPointEvalDataset
     return PinPointEvalDataset(args.data_dir, for_training=False)
 
 
-def _submission_query_ids(queries_csv: Path | None, query_ids: list[str]) -> list[str]:
+def _submission_query_ids(
+    queries_csv: Path | None, query_ids: list[str], dataset: str = "cirr", split: str = "val"
+) -> list[str]:
     if queries_csv is None:
         return query_ids
     phase_ids = read_phase_query_ids(queries_csv)
-    if set(phase_ids) != set(query_ids):
+    if set(phase_ids) == set(query_ids):
+        return phase_ids
+    if (dataset == "cirr" and split != "val") or set(phase_ids) != {phase_query_id(q, dataset) for q in query_ids}:
         raise SystemExit(
             "Phase input IDs do not match the loaded queries. Use the dataset and split "
             "corresponding to the official queries.csv."
@@ -219,133 +221,21 @@ def _method_fingerprint(cfg: dict[str, Any], top_k: int) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
-def _final_eval_lock_path() -> Path:
-    # Committed with the repo: one lock for the whole team, and deleting it leaves a
-    # trace in git. Deliberately NOT tied to CS419_EVAL_REGISTRY (tests patch this).
-    return ROOT / "docs" / "submissions" / "final_pinpoint_eval_lock.json"
-
-
-def _locks_in_git_history() -> list[dict[str, Any]]:
-    """Every version of the lock ever committed on any ref (branches, tags, remotes).
-
-    Checking out an older commit that predates the lock must not reopen PinPoint
-    scoring for a second method (DR-02): the claim is read from git history too.
-    """
-    import subprocess
-
-    rel = _final_eval_lock_path().relative_to(ROOT).as_posix()
-
-    def _git(*cmd: str) -> str | None:
-        try:
-            return subprocess.run(["git", *cmd], cwd=ROOT, capture_output=True, text=True,
-                                  timeout=30, check=True).stdout
-        except (OSError, subprocess.SubprocessError):
-            return None
-
-    commits = _git("log", "--all", "--format=%H", "--", rel)
-    if commits is None:  # fail closed: an unreadable history must not reopen PinPoint scoring
-        raise SystemExit("Could not read the PinPoint lock history from git (DR-02). Fix git, then retry.")
-    locks = []
-    for commit in commits.split():
-        blob = _git("show", f"{commit}:{rel}")  # fails on the commit that deleted the file
-        if blob:
-            try:
-                locks.append(json.loads(blob))
-            except json.JSONDecodeError:
-                continue
-    return locks
-
-
-def _check_final_pinpoint_eval(
-    cfg: dict[str, Any],
-    top_k: int,
-    config_path: str,
-    today: date | None = None,
-    git_dirty: bool | None = None,
-) -> dict[str, Any]:
-    """PinPoint labels may be scored for ONE method until the submission deadline.
-
-    Scoring a second method before the deadline would turn `--final-pinpoint-eval`
-    into a tuning loop on PinPoint (REQ DR-02). Checked at the START of a phase
-    (refuses before any long run); the claim is written by `_record_final_pinpoint_eval`
-    only after the run succeeded, so a crashed or mistaken run locks nothing. The same
-    method may be re-scored. After the deadline every method may be scored for the
-    report's analysis (EV-03).
-    """
-    today = today or date.today()
-    fingerprint = _method_fingerprint(cfg, top_k)
-    lock_path = _final_eval_lock_path()
-    lock = _read_json(lock_path) if lock_path.exists() else None
-    after = today > SUBMISSION_DEADLINE
-    info = {
-        "method_fingerprint": fingerprint,
-        "config_path": str(config_path),
-        "locked_method": lock,
-        "after_deadline": after,
-        "today": today.isoformat(),
-    }
-    if after:
-        return info
-    if git_dirty is not False:  # dirty, or unknown (no git checkout): a copy could reset the lock
-        raise SystemExit(
-            "--final-pinpoint-eval needs a git checkout with a clean tree before the deadline: "
-            "uncommitted code is not a reproducible method (CR-06). Commit first."
-        )
-    for claimed in ([lock] if lock is not None else []) + _locks_in_git_history():
-        if claimed.get("method_fingerprint") != fingerprint:
-            raise SystemExit(
-                f"PinPoint labels were already scored for method {claimed.get('method_fingerprint')} "
-                f"({claimed.get('config_path')}, {claimed.get('claimed_on')}). Scoring another method before "
-                f"{SUBMISSION_DEADLINE} would tune on PinPoint (DR-02). Tune on CIRR val instead."
-            )
-    return info
-
-
-def _record_final_pinpoint_eval(info: dict[str, Any] | None) -> None:
-    """Write the team-wide claim after a successful PinPoint scoring (first time only)."""
-    if not info or info["after_deadline"] or info["locked_method"] is not None:
-        return
-    path = _final_eval_lock_path()
-    if path.exists():  # another run claimed while this one was running: never overwrite it
-        current = _read_json(path)
-        if current["method_fingerprint"] != info["method_fingerprint"]:
-            raise SystemExit(
-                f"{path} was claimed for method {current['method_fingerprint']} while this run "
-                f"({info['method_fingerprint']}) was scoring. Two methods were scored on PinPoint: "
-                f"report it to the team; the existing lock is kept."
-            )
-        return
-    lock = {
-        "method_fingerprint": info["method_fingerprint"],
-        "config_path": info["config_path"],
-        "claimed_on": info["today"],
-    }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _write_json(path, lock)
-    print(f"[Eval] PinPoint labels claimed for method {lock['method_fingerprint']} until "
-          f"{SUBMISSION_DEADLINE}: commit {path}.")
-
-
-def _final_eval_claim(args: argparse.Namespace, dataset_type: str, cfg: dict[str, Any]) -> dict[str, Any] | None:
-    """Check (or refuse) PinPoint scoring at the START of a phase, before any long run."""
-    if dataset_type == "pinpoint" and args.final_pinpoint_eval:
-        info = _check_final_pinpoint_eval(cfg, args.top_k, args.config, git_dirty=_git_state()["git_dirty"])
-        if args.allow_fallback and not info["after_deadline"]:
-            # A fallback run never records the lock, so it must not score labels either.
-            raise SystemExit(
-                f"--final-pinpoint-eval cannot be combined with --allow-fallback before "
-                f"{SUBMISSION_DEADLINE} (DR-02)."
-            )
-        return info
-    return None
+def _final_eval_metadata(args: argparse.Namespace, dataset_type: str, cfg: dict[str, Any]) -> dict[str, Any] | None:
+    """Record the method for reproducibility without restricting other evaluations."""
+    if dataset_type != "pinpoint" or not args.final_pinpoint_eval:
+        return None
+    if args.allow_fallback:
+        raise SystemExit("--final-pinpoint-eval cannot be combined with --allow-fallback.")
+    return {"method_fingerprint": _method_fingerprint(cfg, args.top_k), "config_path": str(args.config)}
 
 
 def _eval_qrels(args: argparse.Namespace, dataset_type: str, ds: Any) -> dict[str, Any]:
-    """PinPoint labels are only scored on explicit request (claimed by _final_eval_claim)."""
+    """PinPoint labels are only scored on explicit request."""
     if dataset_type == "pinpoint" and not args.final_pinpoint_eval:
         if ds.qrels:
             print("[Eval] PinPoint labels present but not scored (pass --final-pinpoint-eval "
-                  "for post-competition analysis only).")
+                  "for evaluation only).")
         return {}
     return ds.qrels
 
@@ -367,19 +257,22 @@ def _git_state() -> dict[str, Any]:
     return {"git_commit": _git("rev-parse", "HEAD"), "git_dirty": None if status is None else bool(status)}
 
 
-def _run_config(args: argparse.Namespace) -> dict[str, Any]:
+def _load_run(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
     """Which config, data and code produced a run (REQ CR-06 traceability).
 
     Call it at the START of a phase, so the hash is that of the config that was
     loaded, not of a file edited while the run was going."""
-    return {
-        "config_path": str(args.config),
-        "config_sha256": _sha256(Path(args.config)),
+    cfg, trace = load_traced_config(args.config)
+    if args.phase != "all" and shared_qwen_enabled(cfg):
+        raise SystemExit("Shared Qwen requires --phase all so both stages use the same live weights.")
+    return cfg, {
+        **trace,
         "dataset_type": args.dataset_type,
         # PinPointEvalDataset ignores --split.
         "split": args.split if args.dataset_type == "cirr" else None,
         "data_dir": args.data_dir,
         "index_dir": args.index_dir,
+        "submission_queries": str(args.submission_queries) if args.submission_queries else None,
         "top_k": int(args.top_k),
         "allow_fallback": bool(args.allow_fallback),
         **_git_state(),
@@ -562,8 +455,12 @@ def _finalize(
         old.unlink(missing_ok=True)
     for stale in out_dir.glob("codabench_submission.*_DO_NOT_SUBMIT.zip"):
         stale.unlink()
+    exported = predictions
+    run = diagnostics.get("run_config", {})
+    if run.get("submission_queries") and set(expected_ids) != {p.query_id for p in predictions}:
+        exported = phase_predictions(predictions, run["dataset_type"])
     sub_paths = export_codabench_submission(
-        predictions=predictions, output_dir=out_dir, expected_query_ids=expected_ids,
+        predictions=exported, output_dir=out_dir, expected_query_ids=expected_ids,
         do_not_submit=do_not_submit,
     )
     zip_path = Path(sub_paths["zip"])
@@ -598,12 +495,14 @@ def _peak(perfs: list[dict[str, Any]], key: str) -> float:
 
 # ---- phases ---------------------------------------------------------------------
 def phase_all(args: argparse.Namespace) -> Path:
-    run_cfg = _run_config(args)
-    final_eval = _final_eval_claim(args, args.dataset_type, _load_cfg(args.config))
+    cfg, run_cfg = _load_run(args)
+    final_eval = _final_eval_metadata(args, args.dataset_type, cfg)
     ds = _load_dataset(args)
-    expected_ids = _submission_query_ids(args.submission_queries, [q.query_id for q in ds.queries])
+    expected_ids = _submission_query_ids(args.submission_queries, [q.query_id for q in ds.queries],
+                                         args.dataset_type, args.split)
     # Strict by default: fail instead of silently using stand-in models (REQ CR-06).
-    pipeline = AutonomousCIRPipeline(args.config, allow_local_fallback=args.allow_fallback)
+    pipeline = AutonomousCIRPipeline(cfg, allow_local_fallback=args.allow_fallback)
+    run_cfg["dag_training_config"] = pipeline.dag_combiner.training_config
     print("\n=== Parameter & License Compliance Audit (<= 4B Cap) ===")
     print(pipeline.auditor.to_markdown_table())
     _prepare_index(pipeline, ds, args.index_dir)
@@ -614,13 +513,8 @@ def phase_all(args: argparse.Namespace) -> Path:
     diagnostics["pinpoint_labels_scored"] = bool(args.dataset_type == "pinpoint" and args.final_pinpoint_eval)
     diagnostics["final_pinpoint_eval"] = final_eval
     do_not_submit = "FALLBACK" if pipeline.fallback_components else None
-    if (
-        pipeline.shared_qwen and do_not_submit is None
-        and (run_cfg["git_dirty"] is not False or not run_cfg["git_commit"])
-    ):
-        do_not_submit = "UNCOMMITTED"
     diagnostics["model_mode"]["valid_for_submission"] = do_not_submit is None
-    zip_path = _finalize(
+    return _finalize(
         predictions,
         diagnostics,
         expected_ids,
@@ -628,18 +522,15 @@ def phase_all(args: argparse.Namespace) -> Path:
         Path(args.output_dir),
         do_not_submit,
     )
-    if do_not_submit is None:
-        _record_final_pinpoint_eval(final_eval)
-    return zip_path
 
 
 def phase_stage1(args: argparse.Namespace) -> Path:
-    run_cfg = _run_config(args)
-    cfg = _load_cfg(args.config)
+    cfg, run_cfg = _load_run(args)
     ds = _load_dataset(args)
     pipeline = AutonomousCIRPipeline(
         cfg, allow_local_fallback=args.allow_fallback, load_reranker=False
     )
+    run_cfg["dag_training_config"] = pipeline.dag_combiner.training_config
     _prepare_index(pipeline, ds, args.index_dir)
 
     work = _work_dir(args)
@@ -677,7 +568,7 @@ def phase_stage1(args: argparse.Namespace) -> Path:
 
 
 def phase_rerank(args: argparse.Namespace) -> Path:
-    cfg = _load_cfg(args.config)
+    cfg, run_cfg = _load_run(args)
     work = _work_dir(args)
     meta1, records = _read_stage1(work, cfg)
     records, selection_sha = _select_query_ids(records, args.query_ids, meta1)
@@ -752,6 +643,7 @@ def phase_rerank(args: argparse.Namespace) -> Path:
     register_reranker(auditor, reranker, cfg)
 
     sessions = old.get("sessions", []) if same_run else []
+    previous_configs = old.get("run_configs", []) if same_run else []
     fallback_components = sorted(set(old.get("fallback_components", [])) | set(fallbacks)) if same_run else fallbacks
     hasher = hashlib.sha256(scores_path.read_bytes() if scores_path.exists() else b"")
     size = scores_path.stat().st_size if scores_path.exists() else 0
@@ -763,6 +655,8 @@ def phase_rerank(args: argparse.Namespace) -> Path:
             {
                 "stage1_run_id": run_id,
                 "rerank_fingerprint": fingerprint,
+                # Checkpoints include the current trace even before profiling finishes.
+                "run_configs": previous_configs + ([run_cfg] if scored_pairs else []),
                 "fallback_components": fallback_components,
                 "audit_components": auditor.to_dict()["components"],
                 # Sessions that scored something; peak memory is the max over them.
@@ -814,14 +708,14 @@ def phase_rerank(args: argparse.Namespace) -> Path:
                 write_meta([])
                 last_checkpoint = time.perf_counter()
     session = profiler.end_session()
-    write_meta([session] if scored_pairs else [])
+    if scored_pairs or not same_run:
+        write_meta([session] if scored_pairs else [])
     print(f"[Rerank] {tag}: scored {scored_pairs} new (query, candidate) pairs in {work}")
     return work
 
 
 def phase_fuse(args: argparse.Namespace) -> Path:
-    run_cfg = _run_config(args)
-    cfg = _load_cfg(args.config)
+    cfg, run_cfg = _load_run(args)
     work = _work_dir(args)
     meta1, records = _read_stage1(work, cfg)
     run_id = meta1["stage1_run_id"]
@@ -831,7 +725,7 @@ def phase_fuse(args: argparse.Namespace) -> Path:
             f"--dataset-type {args.dataset_type} differs from the stage-1 run "
             f"({meta1['dataset_type']}); use the same type or re-run stage1."
         )
-    final_eval = _final_eval_claim(args, meta1["dataset_type"], cfg)
+    final_eval = _final_eval_metadata(args, meta1["dataset_type"], cfg)
     ds = _load_dataset(args)
     if [q.query_id for q in ds.queries] != [r.query_id for r in records]:
         raise SystemExit("stage1.jsonl does not match the dataset's queries; re-run --phase stage1.")
@@ -847,7 +741,8 @@ def phase_fuse(args: argparse.Namespace) -> Path:
         records = [r for i, r in enumerate(records) if i % shard_n == shard_i]
         if not records:
             raise SystemExit("The selected query subset is empty.")
-    expected_ids = _submission_query_ids(args.submission_queries, [r.query_id for r in records])
+    expected_ids = _submission_query_ids(args.submission_queries, [r.query_id for r in records],
+                                         args.dataset_type, args.split)
     # One-pass searches max(top_k, stage1_pool_size) candidates: same pool or refuse.
     pool = int(cfg.get("reranker", {}).get("adaptive_gate", {}).get("stage1_pool_size", 50))
     if max(int(args.top_k), pool) != max(int(meta1["top_k"]), pool):
@@ -943,17 +838,19 @@ def phase_fuse(args: argparse.Namespace) -> Path:
         "GPU add up. Hardware per phase is listed under per_phase."
     )
 
+    do_not_submit = "FALLBACK" if fallbacks else ("SUBSET" if subset else None)
     diagnostics = {
         "execution_mode": "two_phase",
         # Config of the fuse step; the stage-1 run's own config is kept beside it
         # (fingerprints already guarantee the stage-1/rerank outputs match it).
         "run_config": run_cfg,
         "stage1_run_config": meta1.get("run_config"),
+        "rerank_run_configs": [trace for meta in metas for trace in meta.get("run_configs", [])],
         "model_mode": {
             "fallback_mode": bool(fallbacks),
             "fallback_components": fallbacks,
             # A subset export misses queries: never a submission either.
-            "valid_for_submission": not fallbacks and not subset,
+            "valid_for_submission": do_not_submit is None,
             "dag_head_enabled": meta1["dag_head_enabled"],
             "dag_head_trained": meta1["dag_head_trained"],
         },
@@ -982,17 +879,14 @@ def phase_fuse(args: argparse.Namespace) -> Path:
     qrels = _eval_qrels(args, meta1["dataset_type"], ds)
     if subset:
         qrels = {qid: qrels[qid] for qid in expected_ids if qid in qrels}
-    zip_path = _finalize(
+    return _finalize(
         predictions,
         diagnostics,
         expected_ids,
         qrels,
         Path(args.output_dir),
-        "FALLBACK" if fallbacks else ("SUBSET" if subset else None),
+        do_not_submit,
     )
-    if not fallbacks:  # a debug run never claims the team's method
-        _record_final_pinpoint_eval(final_eval)
-    return zip_path
 
 
 def main(argv: list[str] | None = None) -> Path:
@@ -1000,8 +894,6 @@ def main(argv: list[str] | None = None) -> Path:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     args = _parse_args(argv)
-    if args.phase != "all" and shared_qwen_enabled(_load_cfg(args.config)):
-        raise SystemExit("Shared Qwen requires --phase all so both stages use the same live weights.")
     handler = {
         "all": phase_all,
         "stage1": phase_stage1,

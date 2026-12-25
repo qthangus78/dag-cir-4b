@@ -17,8 +17,8 @@ for entry in (ROOT, ROOT / "kaggle"):
 
 import yaml
 
-from src.data.handoff import Condition, ConditionSet
-from src.data.schemas import QueryPrediction, RelevanceJudgment
+from src.data.handoff import ConditionSet
+from src.data.schemas import RelevanceJudgment
 from src.evaluation.condition_replay import (
     HOLISTIC, Variant, compare, default_variants, paired_bootstrap, replay, variant_probs,
 )
@@ -29,7 +29,14 @@ from src.pipeline.condition_splitter import (
 )
 from src.pipeline.stages import Stage1Record
 
-CONFIG = ROOT / "configs/shared_qwen_per_condition.yaml"
+CONFIG = ROOT / "configs/shared_qwen_huy_phuc.yaml"
+
+
+def clause_config() -> dict:
+    """The default pipeline with the clause splitter of ADR 0012 switched on."""
+    cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+    cfg["condition_scoring"]["splitter"] = "clauses"
+    return cfg
 
 
 def kinds(result: ConditionSet) -> list[tuple[str, str]]:
@@ -89,12 +96,8 @@ class ClauseSplitterTest(unittest.TestCase):
         self.assertIs(splitter_for({"condition_scoring": {"splitter": "clauses"}}), split_clauses)
         with self.assertRaises(ValueError):
             splitter_for({"condition_scoring": {"splitter": "llm"}})
-        cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
-        base = yaml.safe_load((ROOT / "configs/shared_qwen_huy_phuc.yaml").read_text(encoding="utf-8"))
-        self.assertIs(splitter_for(cfg), split_clauses)
-        cfg["condition_scoring"].pop("splitter")
-        cfg["project"]["name"] = base["project"]["name"]
-        self.assertEqual(cfg, base)  # only the splitter differs from the holistic config
+        self.assertIs(splitter_for(yaml.safe_load(CONFIG.read_text(encoding="utf-8"))), split_conditions)
+        self.assertIs(splitter_for(clause_config()), split_clauses)
 
 
 def record(text: str) -> Stage1Record:
@@ -108,7 +111,7 @@ def record(text: str) -> Stage1Record:
 
 class RerankDetailTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+        self.cfg = clause_config()
         pipeline = object.__new__(AutonomousCIRPipeline)
         pipeline.reranker_enabled = True
         pipeline.adaptive_gate_enabled = False
@@ -195,21 +198,21 @@ class CompareNotebookTest(unittest.TestCase):
         import build_pinpoint_shared_qwen as builder
         from scripts.score_pinpoint import embedded_source_sha
 
+        chosen = "configs/default_4b_pipeline.yaml"  # any config other than the bundled default
         with tempfile.TemporaryDirectory() as folder:
-            builder.main(["--output", folder, "--owner", "me", "--slug", "pp",
-                          "--config", "configs/shared_qwen_per_condition.yaml"])
+            builder.main(["--output", folder, "--owner", "me", "--slug", "pp", "--config", chosen])
             cells = json.loads((Path(folder) / "pp" / "pp.ipynb").read_text(encoding="utf-8"))["cells"]
             source = "".join("".join(c["source"]) for c in cells)
-            self.assertIn("CONFIG = 'configs/shared_qwen_per_condition.yaml'", source)
-            self.assertIn(f"SOURCE_SHA = '{embedded_source_sha('configs/shared_qwen_per_condition.yaml')}'", source)
+            self.assertIn(f"CONFIG = '{chosen}'", source)
+            self.assertIn(f"SOURCE_SHA = '{embedded_source_sha(chosen)}'", source)
             with self.assertRaises(SystemExit):
                 builder.main(["--output", folder, "--config", "configs/missing.yaml"])
         # Passing the default config again does not change the bundle (it is stored once),
         # so holistic runs keep the source sha they had before --config existed.
         from build_shared_qwen_notebook import source_bundle
 
-        self.assertEqual(source_bundle((ROOT / "configs/shared_qwen_huy_phuc.yaml",))[1], source_bundle()[1])
-        self.assertNotEqual(embedded_source_sha(), embedded_source_sha("configs/shared_qwen_per_condition.yaml"))
+        self.assertEqual(source_bundle((CONFIG,))[1], source_bundle()[1])
+        self.assertNotEqual(embedded_source_sha(), embedded_source_sha(chosen))
 
 
 if __name__ == "__main__":

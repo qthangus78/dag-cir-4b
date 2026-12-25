@@ -1,14 +1,4 @@
-"""Score a finished Kaggle PinPoint run against the PinPoint labels, under the team lock.
-
-PinPoint is the private test (DR-02). Before the submission deadline this script
-scores ONE method for the whole team, through the same lock as
-`scripts/run_retrieval.py --final-pinpoint-eval` (docs/submissions/final_pinpoint_eval_lock.json):
-
-- it refuses a dirty git tree, a run whose ranking code or config differs from
-  this checkout, an incomplete run and a fallback run;
-- it refuses a method other than the one already claimed;
-- before the deadline it scores only the fused ranking. The Stage 1, verifier-only
-  and aggregation-replay ablations are scored only after the deadline (EV-03).
+"""Score a finished Kaggle PinPoint run. Use --ablations for additional reporting.
 
 Never use these numbers to choose a model, prompt, threshold or weight.
 
@@ -34,7 +24,7 @@ import yaml
 from pinpoint_shared_qwen import (
     RUN_FILE, TOP_K, code_hashes, official_results, predictions_from_rows, strip_runtime_keys,
 )
-from scripts.run_retrieval import _check_final_pinpoint_eval, _git_state, _record_final_pinpoint_eval
+from scripts.run_retrieval import _method_fingerprint
 from src.data.pinpoint_dataset import PinPointEvalDataset
 from src.evaluation.metrics import evaluate_predictions, format_metrics_markdown
 from src.submission.codabench_exporter import validate_predictions
@@ -66,10 +56,8 @@ def check_run(run_dir: Path, data_dir: Path, config: dict[str, Any],
     problems = []
     if not run.get("complete"):
         problems.append("the run is incomplete (smoke test or stopped early)")
-    if run.get("fallback_mode") or run.get("labels_scored"):
-        problems.append("the run used a fallback model or already scored labels")
-    if run.get("git_dirty") is not False or not run.get("git_commit"):
-        problems.append("the notebook was generated from an uncommitted checkout (CR-06)")
+    if run.get("fallback_mode") is not False:
+        problems.append("the run used a fallback model or lacks fallback metadata")
     if source_sha is not None and run.get("source_sha256") != source_sha:
         problems.append("the code embedded in the notebook differs from this checkout")
     if run.get("config_without_runtime_keys") != strip_runtime_keys(config):
@@ -95,7 +83,7 @@ def check_run(run_dir: Path, data_dir: Path, config: dict[str, Any],
 
 def replay_variants(run_dir: Path, rows: list[dict[str, Any]], config: dict[str, Any],
                     qrels: dict[str, Any]) -> dict[str, Any]:
-    """After the deadline: holistic vs every per-condition aggregation, replayed from raw scores."""
+    """Replay fixed reporting variants from raw scores without changing the fused ranking."""
     from src.evaluation.condition_replay import default_variants, replay
     from src.pipeline.stages import Stage1Record
 
@@ -123,6 +111,7 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     parser.add_argument("--data-dir", type=Path, required=True, help="PinPoint root with the parquet and index file.")
     parser.add_argument("--config", default="configs/shared_qwen_huy_phuc.yaml")
     parser.add_argument("--output", type=Path, help="Metrics JSON (default: <run-dir>/pinpoint_metrics.json).")
+    parser.add_argument("--ablations", action="store_true", help="Also report Stage 1, verifier and available replay metrics.")
     args = parser.parse_args(argv)
 
     config_file = Path(args.config).resolve()
@@ -131,19 +120,17 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     except ValueError:
         raise SystemExit(f"--config must be a YAML inside the repo, got {config_file}") from None
     config = yaml.safe_load(config_file.read_text(encoding="utf-8"))
-    run, rows = check_run(args.run_dir, args.data_dir, config, embedded_source_sha(config_rel))
+    source_sha = embedded_source_sha(config_rel)
+    run, rows = check_run(args.run_dir, args.data_dir, config, source_sha)
     if run.get("config_path", config_rel) != config_rel:
         raise SystemExit(f"The run used {run['config_path']}, not {config_rel}.")
-    # Claim check BEFORE any label is read: refuses a second method before the deadline.
-    claim = _check_final_pinpoint_eval(config, TOP_K, config_rel, git_dirty=_git_state()["git_dirty"])
-
     ds = PinPointEvalDataset(args.data_dir, for_training=False)
     query_ids = [q.query_id for q in ds.queries]
     variants = {"fused": "image_ids"}
-    if claim["after_deadline"]:
+    if args.ablations:
         variants.update(stage1="stage1_ids", verifier="verifier_ids")
     report: dict[str, Any] = {
-        "method_fingerprint": claim["method_fingerprint"], "after_deadline": claim["after_deadline"],
+        "method_fingerprint": _method_fingerprint(config, TOP_K), "run_git_dirty": run.get("git_dirty"),
         "run_git_commit": run.get("git_commit"), "run_source_sha256": run.get("source_sha256"),
         "gallery_missing": len(run.get("gallery_missing", [])), "metrics": {},
     }
@@ -151,18 +138,16 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         predictions = predictions_from_rows(rows, key)
         validate_predictions(predictions, query_ids, min_k=1)
         report["metrics"][name] = evaluate_predictions(predictions, ds.qrels)
-        if name != "fused":  # ablation files for PinPoint's evaluate.py, only after the deadline
+        if name != "fused":
             results = args.run_dir / f"pinpoint_results_{name}.json"
             results.write_text(json.dumps(official_results(rows, key)), encoding="utf-8")
         print(f"\n=== PinPoint · {name} ===")
         print(format_metrics_markdown(report["metrics"][name]))
-    if claim["after_deadline"]:
+    if args.ablations:
         report["metrics"].update(replay_variants(args.run_dir, rows, config, ds.qrels))
-    else:
-        print("\nStage 1, verifier-only and aggregation ablations are scored only after the deadline (DR-02).")
-    output = args.output or args.run_dir / "pinpoint_metrics.json"
+    filename = "pinpoint_metrics_local.json" if run.get("labels_scored") else "pinpoint_metrics.json"
+    output = args.output or args.run_dir / filename
     output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    _record_final_pinpoint_eval(claim)
     print(f"\nMetrics: {output}")
     return report
 

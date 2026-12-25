@@ -23,8 +23,6 @@ raw per-condition probabilities stored in the verifier cache.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import hashlib
-import json
 import math
 from typing import Any
 
@@ -129,22 +127,6 @@ def condition_templates(cfg: dict[str, Any]) -> dict[str, str]:
         "with_reference": str(cs.get("instruction_with_reference", CONDITION_INSTRUCTION_WITH_REFERENCE)),
         "global": str(cs.get("instruction_global", CONDITION_INSTRUCTION_GLOBAL)),
     }
-
-
-def verifier_fingerprint(cfg: dict[str, Any], scoring: str) -> str:
-    """`config_id` of verifier cache rows: everything that shapes the raw probabilities.
-
-    The aggregation is not included: it is replayed offline from the raw scores.
-    """
-    r = cfg.get("reranker", {})
-    payload: dict[str, Any] = {
-        k: r.get(k) for k in ("model_name", "dtype", "instruction", "min_pixels", "max_pixels")
-    }
-    payload["scoring"] = scoring
-    if scoring == "per_condition":
-        payload["condition_templates"] = condition_templates(cfg)
-    blob = json.dumps(payload, sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
 class ConditionVerifier:

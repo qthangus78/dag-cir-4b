@@ -2,7 +2,7 @@
 
 STRICT COMPLIANCE NOTE:
 PinPoint is the Private Test benchmark for CS419. This loader is strictly
-READ-ONLY for autonomous inference and post-competition evaluation. Calling it
+READ-ONLY for autonomous inference and evaluation. Calling it
 with `for_training=True` immediately raises `PinPointTrainingViolationError`.
 """
 
@@ -41,7 +41,7 @@ def signature_to_url(signature: str) -> str:
 
 
 class PinPointEvalDataset:
-    """Inference & post-competition evaluation reader for PinPoint format.
+    """Inference & evaluation reader for PinPoint format.
 
     Supports the official release (pinterest/pinpoint-dataset):
       - `pinpoint_licensed.parquet`: query_id, query_image_signature,
@@ -63,6 +63,10 @@ class PinPointEvalDataset:
         self.queries: list[CIRQuery] = []
         self.qrels: dict[str, RelevanceJudgment] = {}
         self._id_to_path: dict[str, str] = {}
+        # Checked once: probing absent folders for 110,000 images takes over half an hour.
+        self._image_folders = [
+            folder for folder in ("images", "corpus", "gallery") if (self.root_dir / folder).is_dir()
+        ]
         self._load()
         # Mark this folder + fingerprint EVERY image it references (corpus, query
         # references, labeled positives/negatives) so no training loader can use them.
@@ -89,7 +93,7 @@ class PinPointEvalDataset:
         candidate = (self.root_dir / rel_or_id).resolve()
         if candidate.exists():
             return str(candidate)
-        for folder in ("images", "corpus", "gallery"):
+        for folder in self._image_folders:
             for ext in ("", ".jpg", ".jpeg", ".png", ".webp"):
                 alt = (self.root_dir / folder / f"{rel_or_id}{ext}").resolve()
                 if alt.exists():
@@ -183,18 +187,17 @@ class PinPointEvalDataset:
 
         if not index_file.exists():
             raise FileNotFoundError(f"Missing corpus file '{index_file}' next to {parquet.name}")
-        if index_file.exists():
-            signatures = [
-                line.strip()
-                for line in index_file.read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
-            for sig in signatures:
-                abs_path = self._resolve_path(sig)
-                self._id_to_path[sig] = abs_path
-                self.corpus.append(
-                    CorpusItem(image_id=sig, image_path=abs_path, metadata={"url": signature_to_url(sig)})
-                )
+        signatures = [
+            line.strip()
+            for line in index_file.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        for sig in signatures:
+            abs_path = self._resolve_path(sig)
+            self._id_to_path[sig] = abs_path
+            self.corpus.append(
+                CorpusItem(image_id=sig, image_path=abs_path, metadata={"url": signature_to_url(sig)})
+            )
 
         rows = pq.read_table(parquet).to_pylist()
         seen: dict[str, int] = {}

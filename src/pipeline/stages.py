@@ -95,6 +95,8 @@ def rerank_fingerprint(cfg: dict[str, Any]) -> str:
     payload = {k: r.get(k) for k in keys}
     if r.get("revision"):
         payload["revision"] = r["revision"]
+    if r.get("adapter"):
+        payload["adapter"] = [r["adapter"]["sha256"], r["adapter"]["config_sha256"]]
     return _fingerprint(payload)
 
 

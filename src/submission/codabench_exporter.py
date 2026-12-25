@@ -19,6 +19,25 @@ class SubmissionFormatError(ValueError):
     """Raised when predictions violate CS419 / Codabench submission conventions."""
 
 
+def phase_query_id(query_id: str, dataset: str) -> str:
+    """Map a local ID using the phase conventions verified in requirements Q6."""
+    if dataset == "cirr":
+        return f"cirr:val:q:{query_id}"
+    number = query_id.removeprefix("query_")
+    if dataset != "pinpoint" or len(number) != 5 or not number.isascii() or not number.isdigit():
+        raise SubmissionFormatError(f"Unknown {dataset} phase query ID: {query_id!r}")
+    return f"pinpoint:q:{number}"
+
+
+def phase_predictions(predictions: list[QueryPrediction], dataset: str) -> list[QueryPrediction]:
+    """Validate local scores first. Only the IDs in the export copy change."""
+    validate_predictions(predictions, min_k=0)
+    return [
+        QueryPrediction(phase_query_id(p.query_id, dataset), [f"{dataset}:img:{i}" for i in p.ranked_image_ids])
+        for p in predictions
+    ]
+
+
 def read_phase_query_ids(queries_csv: Path) -> list[str]:
     """Read input IDs verbatim from the phase's queries.csv."""
     with queries_csv.open(encoding="utf-8-sig", newline="") as fh:

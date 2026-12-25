@@ -49,6 +49,8 @@ def build_reranker(
 ) -> CrossModalReranker:
     """Loads the configured Stage-2 reranker (strict mode raises FallbackModelError)."""
     rerank_cfg = cfg.get("reranker", {})
+    if rerank_cfg.get("adapter") and shared_embedding is None:
+        raise ValueError("reranker.adapter is only supported with shared_qwen.enabled.")
     try:
         return CrossModalReranker(
             model_name=str(rerank_cfg.get("model_name", "Qwen/Qwen3-VL-Reranker-2B")),
@@ -138,6 +140,8 @@ class AutonomousCIRPipeline:
         self.shared_qwen = shared_qwen_enabled(self.cfg)
         if self.shared_qwen:
             validate_shared_qwen_config(self.cfg)
+        elif self.cfg.get("reranker", {}).get("adapter"):
+            raise ValueError("reranker.adapter is only supported with shared_qwen.enabled.")
         proj_cfg = self.cfg.get("project", {})
         if not proj_cfg.get("autonomous_mode", True):
             raise ValueError("CS419 requires autonomous_mode=True during inference.")
@@ -213,6 +217,7 @@ class AutonomousCIRPipeline:
         # load_reranker=False builds a Stage-1-only pipeline (two-phase execution:
         # the reranker is loaded later in its own process, see scripts/run_retrieval.py).
         self.reranker: CrossModalReranker | None = None
+        self.adapter_loaded = False
         self.condition_verifier: ConditionVerifier | None = None
         if self.reranker_enabled and load_reranker:
             if self.shared_qwen and self.backbone.is_fallback:
@@ -229,6 +234,8 @@ class AutonomousCIRPipeline:
                 register_shared_qwen(
                     self.auditor, self.backbone.torch_module, self.reranker.torch_module, str(ret_cfg["dtype"])
                 )
+                if rerank_cfg.get("adapter"):
+                    self._attach_adapter(rerank_cfg, allow_local_fallback)
             else:
                 if self.shared_qwen:
                     self._register_backbone(ret_cfg, declared_backbone_params)
@@ -263,6 +270,29 @@ class AutonomousCIRPipeline:
         )
         self.profiler = SystemProfiler()
 
+    def _attach_adapter(self, rerank_cfg: dict[str, Any], allow_fallback: bool) -> None:
+        """Adds the pinned LoRA adapter to the reranker and to the parameter audit."""
+        spec = rerank_cfg["adapter"]
+        try:
+            parameters = self.reranker.attach_adapter(spec)
+        except Exception as exc:
+            if not allow_fallback:
+                raise FallbackModelError(
+                    f"Strict mode: cannot load the reranker adapter in '{spec.get('path')}' "
+                    f"({exc.__class__.__name__}: {exc}). See README section 3 for its files."
+                ) from exc
+            print(f"[Pipeline] Reranker adapter not loaded ({exc.__class__.__name__}: {exc})")
+            return
+        self.auditor.register_component(
+            role="Stage-2 decoder LoRA",
+            model_name=f"{self.reranker.model_name} LoRA@{spec['sha256'][:12]}",
+            license_name=str(rerank_cfg["model_license"]),
+            declared_params=int(spec["parameters"]),
+            torch_module=parameters,
+            dtype="float32",
+        )
+        self.adapter_loaded = True
+
     def _register_backbone(self, cfg: dict[str, Any], declared_params: int) -> None:
         model_name = self.backbone.model_name
         if self.backbone.is_fallback:
@@ -295,6 +325,9 @@ class AutonomousCIRPipeline:
                 f"choose that mode explicitly)"
             )
         found.extend(reranker_fallbacks(self.reranker))
+        adapter = self.cfg.get("reranker", {}).get("adapter")
+        if adapter and self.reranker is not None and not self.adapter_loaded:
+            found.append(f"reranker.adapter: '{adapter.get('path')}' not loaded")
         return found
 
     @property

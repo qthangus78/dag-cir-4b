@@ -129,6 +129,7 @@ class CrossModalReranker:
         self.torch_module: Any = None
         self._base_model: Any = None
         self._score_weight: Any = None
+        self._autocast_dtype: Any = None  # set by attach_adapter
         self._processor: Any = None
         self._local_backbone = local_backbone
         self._using_fallback = False
@@ -189,6 +190,18 @@ class CrossModalReranker:
     def using_fallback(self) -> bool:
         """True when the local heuristic replaces the configured VLM reranker."""
         return self._using_fallback
+
+    def attach_adapter(self, spec: dict[str, Any]) -> Any:
+        """Add the frozen LoRA adapter of the config; returns its parameters for the audit."""
+        import torch
+
+        from src.models.reranker_adapter import attach_reranker_adapter
+
+        dtype = next(self.torch_module.parameters()).dtype
+        parameters = attach_reranker_adapter(self.torch_module, spec, self.model_name)
+        # The adapter keeps float32 weights. It was trained and evaluated under autocast.
+        self._autocast_dtype = None if dtype == torch.float32 else dtype
+        return parameters
 
     def score_candidates(
         self,
@@ -290,7 +303,9 @@ class CrossModalReranker:
                 if worker and i + 1 < len(starts):
                     pending = worker.submit(prepare, starts[i + 1])
                 # Left padding: position -1 is the last prompt token of every row.
-                hidden = self._base_model(**inputs.to(self.device), use_cache=False).last_hidden_state[:, -1]
+                inputs = inputs.to(self.device)
+                with torch.autocast(self.device, dtype=self._autocast_dtype) if self._autocast_dtype else nullcontext():
+                    hidden = self._base_model(**inputs, use_cache=False).last_hidden_state[:, -1]
                 logits = hidden.float() @ self._score_weight.to(hidden.device)
                 probs.extend(torch.sigmoid(logits).cpu().tolist())
 

@@ -20,7 +20,7 @@ INTRO = r"""
 
 1. Import notebook này vào Kaggle, gắn CIRR (ví dụ `anhngzv/cirr-cir`) và bật Internet để tải hai revision đã ghim.
 2. Chọn RTX PRO 6000 và chạy Run All. `QUERY_LIMIT = 8` chạy thử. `None` chạy cả shard. `SHARD_COUNT = 1` chạy toàn bộ CIRR val. Giảm batch nếu dùng GPU ít VRAM hơn.
-3. Mở Output để lấy diagnostics, điểm hoặc ZIP. ZIP của tập con hoặc mã chưa được commit có hậu tố `DO_NOT_SUBMIT`. Để gộp nhiều shard, gắn các Notebook Output rồi điền `MERGE_DIRS` ở ô cấu hình. Lượt gộp chạy CPU.
+3. Mở Output để lấy diagnostics, điểm hoặc ZIP. ZIP của tập con có hậu tố `DO_NOT_SUBMIT`. Để gộp nhiều shard, gắn các Notebook Output rồi điền `MERGE_DIRS` ở ô cấu hình. Lượt gộp chạy CPU.
 
 Notebook mang theo mã pipeline. Hai nhánh dùng chung bộ mã hóa ảnh và embedding token trong một tiến trình GPU. Notebook dừng nếu audit khác **3.536.942.080** tham số hoặc phát hiện fallback. Một ảnh tham chiếu chạy verifier tổng thể. Điều kiện của các vai trò ảnh tường minh được tách và chấm tự động.
 """
@@ -66,6 +66,7 @@ subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *deps])
 """
 
 DATA = r"""
+from src.submission.config_trace import load_traced_config
 from src.data.cirr_dataset import CIRRDataset
 from src.data.schemas import DatasetSplitGuard, QueryPrediction
 from src.evaluation.metrics import evaluate_predictions, format_metrics_markdown
@@ -166,7 +167,6 @@ RUN = r"""
 if not MERGE_DIRS:
     import torch
     import transformers
-    import yaml
     from src.pipeline.cir_pipeline import AutonomousCIRPipeline
 
     if not torch.cuda.is_available():
@@ -180,7 +180,7 @@ if not MERGE_DIRS:
 
     dtype = "bfloat16" if torch.cuda.is_bf16_supported(including_emulation=False) else "float16"
     print(f"GPU: {torch.cuda.get_device_name(0)}, dtype: {dtype}", flush=True)
-    cfg = yaml.safe_load((CODE / "configs/shared_qwen_huy_phuc.yaml").read_text(encoding="utf-8"))
+    cfg, trace = load_traced_config("configs/shared_qwen_huy_phuc.yaml", root=CODE)
     cfg["retriever"]["dtype"] = cfg["reranker"]["dtype"] = dtype
     cfg["index"]["batch_size"] = GALLERY_BATCH_SIZE
     cfg["reranker"]["batch_size"] = RERANK_BATCH_SIZE
@@ -210,12 +210,11 @@ if not MERGE_DIRS:
         if (index_dir / name).is_file()
     })
     method = {
+        **trace,
         "data_sha256": data_sha,
         "index_sha256": index_sha,
         "source_sha256": SOURCE_SHA,
         "config": cfg,
-        "git_commit": GIT_COMMIT,
-        "git_dirty": GIT_DIRTY,
         "torch": str(torch.__version__),
         "transformers": transformers.__version__,
     }
@@ -322,8 +321,9 @@ mapped = [
 complete = len(predictions) == len(all_ids)
 expected_phase_ids = phase_ids if complete else [f"cirr:val:q:{qid}" for qid in expected]
 provenance = diagnostics["run_manifest"]["method"]
-clean_source = bool(provenance.get("git_commit")) and provenance.get("git_dirty") is False
-reason = "SUBSET" if not complete else (None if clean_source else "UNCOMMITTED")
+diagnostics["run_config"] = {key: provenance[key] for key in ("config_path", "config_sha256", "config_yaml")}
+diagnostics["export_git"] = {"git_commit": GIT_COMMIT, "git_dirty": GIT_DIRTY}
+reason = "SUBSET" if not complete else None
 validate_predictions(mapped, expected_phase_ids, min_k=50)
 files = export_codabench_submission(
     mapped, run_dir, expected_query_ids=expected_phase_ids,

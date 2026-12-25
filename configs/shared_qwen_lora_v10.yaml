@@ -1,7 +1,5 @@
-# Shared Qwen with per-condition verification (clause splitter, ADR 0012).
-# Identical to shared_qwen_huy_phuc.yaml except condition_scoring.splitter.
 project:
-  name: "DAG-CIR-4B shared Qwen per-condition"
+  name: "DAG-CIR-4B shared Qwen + LoRA V10"
   seed: 42
   autonomous_mode: true
   max_parameter_budget: 4000000000
@@ -41,6 +39,12 @@ reranker:
   revision: "4bd860ac4f15ad1897a214615cccc700f8f71818"
   model_license: "Apache-2.0"
   expected_params: 2127532032
+  # Final reranker, ADR 0024. Run the commands from the repository root: the path is relative to it.
+  adapter:
+    path: "checkpoints/reranker_lora_v10"
+    sha256: "6bec8e19383343c9a23123bcd14d9d51c497c9f251e45bce6002dfd0b5eddeea"  # adapter_model.safetensors
+    config_sha256: "5c84d099cc371bb1a6ba477f860002ee3662201001131128d92188fb3ca060cb"  # adapter_config.json
+    parameters: 34865152
   dtype: "bfloat16"
   batch_size: 16
   prefetch_batches: true
@@ -54,7 +58,6 @@ reranker:
     max_rerank_k: 50
 
 condition_scoring:
-  splitter: clauses
   instruction_with_reference: "Given a reference image and one requirement, judge whether the candidate image satisfies the requirement with respect to the reference image."
   instruction_global: "Judge whether the candidate image satisfies the requirement."
   aggregation:

@@ -1,0 +1,34 @@
+seed: 42
+manifest_sha256: da6c26333869b5f851e9ceb67a44a205eeb4aa7f685c168465605d14ba2a7730
+pairs: [73561, 73556, 73519]
+draws: 15000
+with_negatives: 14380
+group: 16
+rank: 16
+alpha: 32
+dropout: 0.05
+projections: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+lr: 0.00005
+betas: [0.9, 0.999]
+eps: 0.00000001
+decay: 0.01
+clip: 1.0
+warmup: 59
+tokens: 16384
+max_pairs: 32
+larger_tokens: 24576
+larger_pairs: 48
+trial_steps: 50
+cache_ram_gib: 8
+shard_mib: 384
+cache_atol: 0.03
+cache_rtol: 0.01
+save_steps: 200
+log_steps: 25
+window: 100
+train_minutes: 305
+target_minutes: 410
+stop_minutes: 415
+final_minutes: 90
+save_minutes: 15
+quick_minutes: 17

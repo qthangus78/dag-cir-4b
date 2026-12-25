@@ -181,9 +181,6 @@ class BGEVLLargeBackbone(BaseMultimodalBackbone):
         pixel_values = pixel_values.to(self.device, dtype=self._torch_dtype)
         return self.model.get_image_features(pixel_values)
 
-    def _raw_image_batch(self, image_paths: list[str]) -> Any:
-        return self._raw_image_features(self._load_pixels(image_paths))
-
     def _raw_text_batch(self, texts: list[str]) -> Any:
         tok = self.processor(
             text=texts,

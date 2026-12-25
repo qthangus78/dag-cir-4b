@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -21,11 +23,12 @@ from src.models import shared_qwen
 from src.models.condition_verifier import ConditionVerifier
 from src.models.param_auditor import PipelineComplianceAuditor
 from src.models.reranker import CrossModalReranker
-from src.pipeline.cir_pipeline import AutonomousCIRPipeline
+from src.pipeline.cir_pipeline import AutonomousCIRPipeline, FallbackModelError, build_reranker
 from src.pipeline.condition_splitter import split_conditions
-from src.pipeline.stages import Stage1Record
+from src.pipeline.stages import Stage1Record, rerank_fingerprint
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs/shared_qwen_huy_phuc.yaml"
+CONFIG_V10 = CONFIG.with_name("shared_qwen_lora_v10.yaml")
 
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch unavailable")
@@ -126,6 +129,107 @@ class SharedWeightTests(unittest.TestCase):
                     self.assertEqual([c.args[0]["image"] for c in fetch_image.call_args_list], refs + candidates)
 
 
+@unittest.skipUnless(importlib.util.find_spec("torch") and importlib.util.find_spec("peft"), "PyTorch or PEFT unavailable")
+class RerankerAdapterTests(unittest.TestCase):
+    """A small decoder with the module names of the reranker, and a LoRA saved the way training saves it."""
+
+    BASE = "tiny/reranker"
+
+    def model(self, layers: int = 2):
+        import torch
+        from torch import nn
+
+        torch.manual_seed(7)
+        block = lambda: nn.ModuleDict({"self_attn": nn.ModuleDict({"q_proj": nn.Linear(4, 4, bias=False)})})
+        lm = nn.Module()
+        lm.model = nn.Module()
+        lm.model.visual = nn.ModuleDict({"q_proj": nn.Linear(4, 4, bias=False)})
+        lm.model.language_model = nn.Module()
+        lm.model.language_model.layers = nn.ModuleList(block() for _ in range(layers))
+        return lm
+
+    def save(self, folder: str, targets: str = r"model\.language_model\.layers\.\d+\.self_attn\.q_proj") -> dict:
+        import torch
+        from peft import LoraConfig, get_peft_model
+
+        model = get_peft_model(self.model(), LoraConfig(r=2, target_modules=targets))
+        lora = [p for name, p in model.named_parameters() if ".lora_" in name]
+        with torch.no_grad():
+            for parameter in lora:
+                parameter.fill_(0.5)
+        model.save_pretrained(folder)
+        settings = Path(folder) / "adapter_config.json"
+        content = json.loads(settings.read_text(encoding="utf-8"))
+        settings.write_text(json.dumps({**content, "base_model_name_or_path": self.BASE}), encoding="utf-8")
+        digest = lambda name: hashlib.sha256((Path(folder) / name).read_bytes()).hexdigest()
+        return {"path": folder, "sha256": digest("adapter_model.safetensors"),
+                "config_sha256": digest("adapter_config.json"), "parameters": sum(p.numel() for p in lora)}
+
+    def test_adapter_changes_the_decoder_and_every_parameter_is_counted(self) -> None:
+        import torch
+        from src.models.reranker_adapter import attach_reranker_adapter
+
+        with TemporaryDirectory() as folder:
+            spec = self.save(folder)
+            lm = self.model()
+            visual = lm.model.visual["q_proj"]
+            layer = lambda: lm.model.language_model.layers[0]["self_attn"]["q_proj"]
+            x = torch.ones(1, 4)
+            before, visual_before = layer()(x), visual(x)
+            parameters = attach_reranker_adapter(lm, spec, self.BASE)
+        self.assertEqual((sum(p.numel() for p in parameters), spec["parameters"]), (32, 32))
+        self.assertFalse(any(p.requires_grad for p in parameters))
+        self.assertFalse(torch.equal(before, layer()(x)))
+        self.assertIs(lm.model.visual["q_proj"], visual)
+        torch.testing.assert_close(visual_before, visual(x), rtol=0, atol=0)
+
+    def test_wrong_files_are_rejected(self) -> None:
+        from src.models.reranker_adapter import attach_reranker_adapter
+
+        with TemporaryDirectory() as folder, TemporaryDirectory() as empty, TemporaryDirectory() as visual:
+            spec = self.save(folder)
+            cases = [
+                (ValueError, "safetensors has SHA-256", self.model(), {**spec, "sha256": "0" * 64}, self.BASE),
+                (ValueError, "json has SHA-256", self.model(), {**spec, "config_sha256": "0" * 64}, self.BASE),
+                (FileNotFoundError, "", self.model(), {**spec, "path": empty}, self.BASE),
+                (ValueError, "trained on", self.model(), spec, "tiny/other"),
+                (ValueError, "parameters", self.model(), {**spec, "parameters": 31}, self.BASE),
+                (ValueError, "do not match", self.model(layers=3), spec, self.BASE),  # layer 2 has no saved tensor
+                (ValueError, "decoder layers", self.model(), self.save(visual, r".*\.q_proj"), self.BASE),
+            ]
+            for error, message, lm, changed, name in cases:
+                with self.subTest(message or "missing file"), self.assertRaisesRegex(error, message):
+                    attach_reranker_adapter(lm, changed, name)
+
+    def test_pipeline_audits_the_adapter_or_reports_a_fallback(self) -> None:
+        cfg = yaml.safe_load(CONFIG_V10.read_text(encoding="utf-8"))["reranker"]
+        with TemporaryDirectory() as folder:
+            spec = self.save(folder)
+            pipeline = object.__new__(AutonomousCIRPipeline)
+            pipeline.cfg = {"reranker": {**cfg, "adapter": spec}}
+            pipeline.shared_qwen = True
+            pipeline.backbone = SimpleNamespace(is_fallback=False)
+            pipeline.dag_combiner = SimpleNamespace(has_trained_weights=True)
+            pipeline.auditor = PipelineComplianceAuditor(max_budget=32)
+            pipeline.reranker = CrossModalReranker(model_name="lightweight_local_reranker")
+            pipeline.reranker.model_name = self.BASE
+            pipeline.reranker._using_fallback = False
+            pipeline.adapter_loaded = False
+
+            broken = {**pipeline.cfg["reranker"], "adapter": {**spec, "sha256": "0" * 64}}
+            pipeline.reranker.torch_module = self.model()
+            with self.assertRaisesRegex(FallbackModelError, "adapter"):
+                pipeline._attach_adapter(broken, allow_fallback=False)
+            pipeline._attach_adapter(broken, allow_fallback=True)
+            self.assertTrue(any("reranker.adapter" in entry for entry in pipeline._detect_fallbacks({}, {})))
+            self.assertEqual(pipeline.auditor.total_parameters, 0)
+
+            pipeline._attach_adapter(pipeline.cfg["reranker"], allow_fallback=False)
+            self.assertFalse(any("reranker.adapter" in entry for entry in pipeline._detect_fallbacks({}, {})))
+            entry, = pipeline.auditor.entries
+            self.assertEqual((entry.param_count, entry.counted_mode), (32, "exact_pytorch"))
+
+
 class SharedPipelineTests(unittest.TestCase):
     def setUp(self) -> None:
         self.cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
@@ -145,6 +249,26 @@ class SharedPipelineTests(unittest.TestCase):
         self.assertTrue(pipeline.shared_qwen)
         self.assertFalse(pipeline.dag_combiner.enabled)
         self.assertTrue(pipeline.fallback_components)
+
+    def test_v10_config_only_adds_the_adapter(self) -> None:
+        v10 = yaml.safe_load(CONFIG_V10.read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(ValueError, "shared_qwen"):
+            AutonomousCIRPipeline({**v10, "shared_qwen": {"enabled": False}})
+        with self.assertRaisesRegex(ValueError, "shared_qwen"):  # the separate --phase rerank process
+            build_reranker(v10, allow_fallback=True)
+        other = copy.deepcopy(v10)
+        other["reranker"]["adapter"]["sha256"] = "0" * 64
+        rescaled = copy.deepcopy(v10)
+        rescaled["reranker"]["adapter"]["config_sha256"] = "0" * 64
+        moved = copy.deepcopy(v10)
+        moved["reranker"]["adapter"]["path"] = "elsewhere"
+        fingerprints = [rerank_fingerprint(cfg) for cfg in (self.cfg, v10, other, rescaled)]
+        self.assertEqual(len(set(fingerprints)), 4)
+        self.assertEqual(rerank_fingerprint(moved), fingerprints[1])
+        self.assertLess(3_536_942_080 + v10["reranker"].pop("adapter")["parameters"], 4_000_000_000)
+        v10["project"]["name"] = self.cfg["project"]["name"]
+        self.assertEqual(v10, self.cfg)
+        self.assertEqual(rerank_fingerprint(v10), fingerprints[0])
 
     def test_revision_mismatch_and_separate_rerank_process_are_rejected(self) -> None:
         altered = copy.deepcopy(self.cfg)

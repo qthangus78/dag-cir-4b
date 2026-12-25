@@ -23,6 +23,7 @@ Có hai lỗ hổng được phát hiện khi đối chiếu code với yêu c�
 - Lớp 1: token trên tên và trên đường dẫn đã resolve (đi theo symlink/junction).
 - Lớp 2: `PinPointEvalDataset` ghi file đánh dấu `.cs419_eval_only` vào thư mục gốc. Guard tìm file này ở thư mục train, các thư mục cha và các thư mục con trực tiếp.
 - Lớp 3: `PinPointEvalDataset` lưu hash ID ảnh corpus vào `.cs419/eval_only_registry.json`. `CIRRDataset(for_training=True)` từ chối nếu số ID trùng vượt `max(10, 1% corpus train)`.
+- **Cập nhật 2026-12-24:** chỉ cần trùng một ID là từ chối. Guard bỏ tiền tố nguồn như `fashioniq:` trước khi so. Registry hỏng thì dừng. Registry thiếu hoặc dưới 100.000 ID thì chỉ cảnh báo, vì Kaggle và máy mới clone không có registry PinPoint. Lý do: ngưỡng cũ để lọt 317 ảnh PinPoint trong corpus 31.731 ảnh, còn ID có tiền tố thì không bao giờ bị phát hiện.
 
 ## Hệ quả
 

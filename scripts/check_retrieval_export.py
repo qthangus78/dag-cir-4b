@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
 
 from src.data.schemas import QueryPrediction
 from src.models.param_auditor import PipelineComplianceAuditor
+from src.submission.config_trace import has_config_trace
 from src.submission.codabench_exporter import (
     SUBMISSION_CSV,
     SUBMISSION_HEADER,
@@ -62,6 +63,8 @@ def check_export(
     mode = diagnostics.get("model_mode", {})
     if mode.get("valid_for_submission") is not True or mode.get("fallback_mode") is not False:
         raise SubmissionFormatError("Diagnostics flag this run as invalid for submission.")
+    if not has_config_trace(diagnostics.get("run_config", {})):
+        raise SubmissionFormatError("Missing or inconsistent pipeline YAML trace in run_config.")
     audit = diagnostics.get("compliance_audit", {})
     total = audit.get("total_parameters")
     if (
@@ -75,6 +78,13 @@ def check_export(
 
     expected_query_ids = _unique_strings(expected_query_ids, "Expected query IDs")
     gallery = set(_unique_strings(gallery_ids, "Gallery IDs"))
+    # A local index stores raw IDs. A phase index already includes the namespace.
+    for dataset, prefix in (("cirr", "cirr:val:q:"), ("pinpoint", "pinpoint:q:")):
+        if all(q.startswith(prefix) for q in expected_query_ids):
+            namespace = f"{dataset}:img:"
+            if not any(i.startswith(namespace) for i in gallery):
+                gallery = {namespace + i for i in gallery}
+            break
     predictions = _read_submission(zip_path)
     validate_predictions(predictions, expected_query_ids=expected_query_ids, min_k=0)
     for pred in predictions:
@@ -104,6 +114,8 @@ def main(argv: list[str] | None = None) -> None:
     except (BadZipFile, csv.Error, OSError, AttributeError, KeyError, TypeError, ValueError) as exc:
         parser.exit(1, f"Preflight failed: {exc}\n")
     source = "phase queries.csv" if args.queries_csv else "local query IDs"
+    trace = diagnostics["run_config"]
+    print(f"Pipeline YAML: {trace['config_path']} (SHA-256 {trace['config_sha256']})")
     print(f"Codabench ZIP preflight passed ({source}): {count} queries, {params:,} audited parameters.")
 
 

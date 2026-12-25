@@ -8,12 +8,17 @@ import json
 import os
 from pathlib import Path
 from typing import Any, Iterable
+import warnings
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class PinPointTrainingViolationError(RuntimeError):
     """Raised if any code path attempts to train or fine-tune on PinPoint."""
+
+
+class EvalRegistryError(RuntimeError):
+    """The registry of evaluation-only image IDs exists but cannot be read."""
 
 
 class DatasetSplitGuard:
@@ -30,16 +35,19 @@ class DatasetSplitGuard:
     3. Content fingerprint: `PinPointEvalDataset` registers hashed corpus image
        IDs in a local registry. Training loaders call `assert_no_eval_overlap`
        with their own corpus IDs, which catches PinPoint images re-packaged
-       under a different folder structure.
+       under a different folder structure. One shared image is enough to stop.
+       A damaged registry stops the run, and a missing or tiny one only warns,
+       because Kaggle and fresh clones have no PinPoint registry.
     """
 
     FORBIDDEN_TRAIN_TOKENS = ("pinpoint", "private_test", "pinterest_pinpoint")
     EVAL_ONLY_MARKER = ".cs419_eval_only"
     REGISTRY_ENV_VAR = "CS419_EVAL_REGISTRY"
     DEFAULT_REGISTRY = _REPO_ROOT / ".cs419" / "eval_only_registry.json"
-    # Overlap above max(MIN_OVERLAP, ratio * |train corpus|) is treated as leakage.
-    MIN_OVERLAP = 10
-    MAX_OVERLAP_RATIO = 0.01
+    MAX_OVERLAP = 0
+    # PinPoint registers about 110,000 images and the demo 22, so a registry below
+    # this size does not hold PinPoint and cannot detect its images.
+    MIN_REGISTRY_SIZE = 100_000
 
     # ---- Layer 1 + 2: called before any training data is read ----------------
     @classmethod
@@ -83,8 +91,8 @@ class DatasetSplitGuard:
 
     @staticmethod
     def _fingerprint(image_id: str) -> str:
-        # Normalize "images/abc.JPG" and "abc" to the same key.
-        key = Path(str(image_id).replace("\\", "/")).stem.strip().lower()
+        # Normalize "images/abc.JPG", "source:abc" and "abc" to the same key.
+        key = Path(str(image_id).replace("\\", "/")).stem.rsplit(":", 1)[-1].strip().lower()
         return hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
 
     @classmethod
@@ -102,35 +110,56 @@ class DatasetSplitGuard:
 
         reg_path = cls.registry_path()
         registry = cls._load_registry(reg_path)
-        registry.update(cls._fingerprint(i) for i in image_ids)
+        merged = registry | {cls._fingerprint(i) for i in image_ids}
+        if merged == registry:
+            return
+        # Replace in one step: an interrupted write must not damage the registry.
+        partial = reg_path.with_name(f"{reg_path.name}.{os.getpid()}.tmp")
         try:
             reg_path.parent.mkdir(parents=True, exist_ok=True)
-            reg_path.write_text(json.dumps(sorted(registry)), encoding="utf-8")
+            partial.write_text(json.dumps(sorted(merged)), encoding="utf-8")
+            os.replace(partial, reg_path)
         except OSError as exc:
+            partial.unlink(missing_ok=True)
             print(f"[DatasetSplitGuard] Could not write registry {reg_path}: {exc}")
 
-    @staticmethod
-    def _load_registry(reg_path: Path) -> set[str]:
+    @classmethod
+    def _load_registry(cls, reg_path: Path) -> set[str]:
         if not reg_path.is_file():
             return set()
         try:
-            return set(json.loads(reg_path.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            return set()
+            entries = json.loads(reg_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise EvalRegistryError(cls._damaged(reg_path)) from exc
+        if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
+            raise EvalRegistryError(cls._damaged(reg_path))
+        return set(entries)
+
+    @staticmethod
+    def _damaged(reg_path: Path) -> str:
+        return (
+            f"The evaluation-only registry '{reg_path}' is damaged. Delete it and register "
+            f"PinPoint again: python -m src.data.pinpoint_dataset <pinpoint_root>"
+        )
 
     # ---- Layer 3: called after a training corpus is loaded --------------------
     @classmethod
     def assert_no_eval_overlap(cls, dataset_name: str, image_ids: Iterable[str]) -> None:
-        registry = cls._load_registry(cls.registry_path())
-        if not registry:
-            return
-        train_keys = {cls._fingerprint(i) for i in image_ids}
-        overlap = len(train_keys & registry)
-        limit = max(cls.MIN_OVERLAP, int(cls.MAX_OVERLAP_RATIO * len(train_keys)))
-        if overlap > limit:
+        reg_path = cls.registry_path()
+        registry = cls._load_registry(reg_path)
+        if len(registry) < cls.MIN_REGISTRY_SIZE:
+            warnings.warn(
+                f"The evaluation-only registry '{reg_path}' holds {len(registry)} image IDs, too "
+                f"few to contain PinPoint, so PinPoint images in '{dataset_name}' may go unnoticed. "
+                f"Register it: python -m src.data.pinpoint_dataset <pinpoint_root>",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        overlap = len({cls._fingerprint(i) for i in image_ids} & registry)
+        if overlap > cls.MAX_OVERLAP:
             raise PinPointTrainingViolationError(
                 f"STRICT RULE VIOLATION: training corpus '{dataset_name}' shares {overlap} "
-                f"image IDs with a registered evaluation-only dataset (limit {limit}). "
+                f"image IDs with a registered evaluation-only dataset (limit {cls.MAX_OVERLAP}). "
                 f"Training on PinPoint images is prohibited."
             )
 

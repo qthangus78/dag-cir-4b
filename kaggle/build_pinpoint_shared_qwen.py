@@ -6,8 +6,9 @@
 
 The run notebook mounts the two others through kernel_sources. With --resume-from it
 also mounts an earlier run's output to reuse its gallery index, Stage 1 and the
-Stage 2 lines already written. Labels are never scored on Kaggle; use
-scripts/score_pinpoint.py locally. See docs/handoff/pinpoint-kaggle-runbook.md.
+Stage 2 lines already written. A config with `reranker.adapter` also needs
+--adapter-from, the notebook whose output holds the adapter. See
+docs/handoff/pinpoint-kaggle-runbook.md.
 """
 
 from __future__ import annotations
@@ -16,6 +17,9 @@ import argparse
 import json
 from pathlib import Path
 
+import yaml
+
+from build_reranker_lora import peft_wheel
 from build_shared_qwen_benchmark import MODELS, PACKAGES, PREPARE, SETUP
 from build_shared_qwen_notebook import bootstrap, source_bundle
 from cir_notebook import DOCKER_IMAGE, ROOT, notebook_document
@@ -38,7 +42,9 @@ gallery = runpy.run_path("/kaggle/temp/pinpoint_gallery.py")
 gallery["build"](Path("/kaggle/working/pinpoint_gallery"), workers=WORKERS)
 '''
 RUN = '''import runpy
-import yaml
+from src.submission.config_trace import load_traced_config
+
+sys.path.insert(0, str(CODE / "kaggle"))
 
 gallery = runpy.run_path(str(CODE / "kaggle/pinpoint_gallery.py"))
 mirrors = sorted(p.parent for p in INPUT.rglob(gallery["MANIFEST"]))
@@ -48,25 +54,55 @@ PINPOINT = Path("/kaggle/temp/pinpoint")
 mirror = gallery["extract_gallery"](mirrors[0], PINPOINT)
 print(f"PinPoint {mirror['commit'][:12]}: {mirror['downloaded']:,} images extracted", flush=True)
 
-cfg = yaml.safe_load((CODE / CONFIG).read_text(encoding="utf-8"))
+cfg, trace = load_traced_config(CONFIG, root=CODE)
 cfg["retriever"]["image_loader_workers"] = IMAGE_LOADER_WORKERS
 cfg["reranker"].update(batch_size=RERANK_BATCH_SIZE, prefetch_batches=True)
+if cfg["reranker"].get("adapter"):
+    cfg["reranker"]["adapter"]["path"] = str(ADAPTER_DIR)
 runtime = runpy.run_path(str(CODE / "kaggle/pinpoint_shared_qwen.py"))
 run = runtime["run_pinpoint"](PINPOINT, Path("/kaggle/working/pinpoint_shared_qwen"), cfg, {
     "source_sha256": SOURCE_SHA, "git_commit": GIT_COMMIT, "git_dirty": GIT_DIRTY,
     "checkpoint_manifest_sha256": hashlib.sha256(inputs[0].read_bytes()).hexdigest(),
-    "gallery_manifest": mirror["commit"], "kaggle_resume_from": RESUME_FROM, "config_path": CONFIG,
-}, code_root=CODE, query_batch_size=QUERY_BATCH_SIZE, query_limit=QUERY_LIMIT,
+    "gallery_manifest": mirror["commit"], "kaggle_resume_from": RESUME_FROM, **trace,
+}, code_root=CODE,
+   query_batch_size=QUERY_BATCH_SIZE, query_limit=QUERY_LIMIT,
    resume_root=INPUT if RESUME_FROM else None, stage2_budget_seconds=STAGE2_BUDGET_SECONDS)
 '''
 
 
+ADAPTER = '''
+import base64
+import lzma
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+WORK.mkdir(parents=True, exist_ok=True)
+wheel = WORK / WHEEL
+wheel.write_bytes(lzma.decompress(base64.b64decode(WHEEL_BYTES, validate=True)))
+if digest(wheel) != PEFT_SHA:
+    raise ValueError("Damaged PEFT wheel")
+subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-index", "--no-deps", "-q", str(wheel)])
+matches = [p.parent for p in INPUT.rglob("adapter_model.safetensors") if digest(p) == ADAPTER_SHA]
+if not matches:
+    raise FileNotFoundError(f"No mounted adapter has SHA-256 {ADAPTER_SHA}")
+ADAPTER_DIR = matches[0]
+print(f"Adapter {ADAPTER_DIR}", flush=True)
+'''
+
+
 def run_bundle_paths(config: str = DEFAULT_CONFIG) -> tuple[Path, ...]:
-    """Files embedded in the RTX notebook besides src/: runtime, gallery helper, this
-    builder (its RUN cell picks the config) and the YAML. scripts/score_pinpoint.py
-    rebuilds the same bundle to check that a run came from this checkout."""
+    """List the runtime, gallery helper, builder and YAML for source verification."""
     return (ROOT / "kaggle/pinpoint_shared_qwen.py", ROOT / "kaggle/pinpoint_gallery.py",
             Path(__file__).resolve(), ROOT / config)
+
+
+def adapter_spec(config: str) -> dict[str, object] | None:
+    """`reranker.adapter` of the pipeline YAML, if the method uses one."""
+    return yaml.safe_load((ROOT / config).read_text(encoding="utf-8"))["reranker"].get("adapter")
 
 
 def write_notebook(directory: Path, owner: str, slug: str, title: str,
@@ -105,10 +141,12 @@ def write_gallery(directory: Path, owner: str, workers: int) -> Path:
 
 
 def write_run(directory: Path, owner: str, slug: str, *, query_limit: int | None, resume_from: str | None,
-              rerank_batch_size: int, query_batch_size: int, config: str = DEFAULT_CONFIG) -> Path:
-    extra = run_bundle_paths(config)
-    payload, fingerprint = source_bundle(extra)
-    sources = [f"{owner}/{INPUT_SLUG}", f"{owner}/{GALLERY_SLUG}"] + ([resume_from] if resume_from else [])
+              rerank_batch_size: int, query_batch_size: int, config: str = DEFAULT_CONFIG,
+              adapter_from: str | None = None) -> Path:
+    payload, fingerprint = source_bundle(run_bundle_paths(config))
+    sources = [f"{owner}/{INPUT_SLUG}", f"{owner}/{GALLERY_SLUG}", *filter(None, (resume_from, adapter_from))]
+    adapter = adapter_spec(config)
+    adapter_cells = [("code", "adapter", f"ADAPTER_SHA = {adapter['sha256']!r}\n" + peft_wheel() + ADAPTER)] if adapter else []
     settings = (f"MODELS = {MODELS!r}\nPACKAGES = {PACKAGES!r}\nCONFIG = {config!r}\n"
                 f"QUERY_BATCH_SIZE = {query_batch_size}\nRERANK_BATCH_SIZE = {rerank_batch_size}\n"
                 f"IMAGE_LOADER_WORKERS = 4\nQUERY_LIMIT = {query_limit!r}\n"
@@ -119,9 +157,11 @@ def write_run(directory: Path, owner: str, slug: str, *, query_limit: int | None
          "Labels are not scored here (DR-02)."),
         ("code", "settings", settings),
         ("code", "setup", SETUP),
+        *adapter_cells,
         ("code", "pipeline-source", bootstrap(payload, fingerprint)),
         ("code", "run", RUN),
-    ], enable_gpu=True, enable_internet=False, machine_shape=ACCELERATOR, docker_image=DOCKER_IMAGE,
+    ], enable_gpu=True, enable_internet=False, machine_shape=ACCELERATOR,
+       docker_image=DOCKER_IMAGE,
        competition_sources=[COMPETITION], kernel_sources=sources)
 
 
@@ -133,6 +173,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--query-limit", type=int, help="Smoke test: only the first N queries (full gallery).")
     parser.add_argument("--resume-from", help="owner/slug of an earlier run notebook whose output to reuse.")
     parser.add_argument("--config", default=DEFAULT_CONFIG, help="Pipeline YAML, relative to the repo root.")
+    parser.add_argument("--adapter-from", help="owner/slug of the training notebook that saved the reranker adapter.")
     parser.add_argument("--rerank-batch-size", type=int, default=25)
     parser.add_argument("--query-batch-size", type=int, default=32)
     parser.add_argument("--gallery-workers", type=int, default=32)
@@ -143,6 +184,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--resume-from needs owner/slug")
     if not (ROOT / args.config).is_file():
         parser.error(f"--config {args.config} does not exist")
+    if bool(adapter_spec(args.config)) != bool(args.adapter_from):
+        parser.error("--adapter-from owner/slug is required exactly when the config has reranker.adapter")
     if args.resume_from == f"{args.owner}/{args.slug}":
         parser.error("--resume-from must name another notebook than --slug")
     folders = [
@@ -150,7 +193,7 @@ def main(argv: list[str] | None = None) -> None:
         write_gallery(args.output / "gallery", args.owner, args.gallery_workers),
         write_run(args.output / args.slug, args.owner, args.slug, query_limit=args.query_limit,
                   resume_from=args.resume_from, rerank_batch_size=args.rerank_batch_size,
-                  query_batch_size=args.query_batch_size, config=args.config),
+                  query_batch_size=args.query_batch_size, config=args.config, adapter_from=args.adapter_from),
     ]
     for folder in folders:
         print(folder)

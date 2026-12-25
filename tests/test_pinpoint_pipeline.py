@@ -143,6 +143,22 @@ class NotebookBuilderTest(unittest.TestCase):
                 self.assertFalse(meta["enable_gpu"])
                 self.assertTrue(meta["is_private"])
 
+    def test_adapter_config_mounts_its_training_notebook(self) -> None:
+        v10 = "configs/shared_qwen_lora_v10.yaml"
+        spec = builder.adapter_spec(v10)
+        self.assertIsNone(builder.adapter_spec(builder.DEFAULT_CONFIG))
+        wheel = "WHEEL='peft.whl'\nPEFT_SHA='0'\nWHEEL_BYTES=''\n"
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(builder, "peft_wheel", return_value=wheel):
+            builder.main(["--output", folder, "--slug", "pp-v10", "--config", v10, "--adapter-from", "me/train-v10"])
+            run = Path(folder) / "pp-v10"
+            self.assertIn("me/train-v10", json.loads((run / "kernel-metadata.json").read_text(encoding="utf-8"))["kernel_sources"])
+            cells = {c["id"]: "".join(c["source"]) for c in json.loads((run / "pp-v10.ipynb").read_text(encoding="utf-8"))["cells"]}
+            self.assertIn(f"ADAPTER_SHA = '{spec['sha256']}'", cells["adapter"])
+            self.assertIn('["adapter"]["path"] = str(ADAPTER_DIR)', cells["run"])
+            for wrong in (["--config", v10], ["--adapter-from", "me/train-v10"]):
+                with self.subTest(wrong), self.assertRaises(SystemExit):
+                    builder.main(["--output", folder, *wrong])
+
     def test_rejects_resuming_from_itself(self) -> None:
         with tempfile.TemporaryDirectory() as folder, self.assertRaises(SystemExit):
             builder.main(["--output", folder, "--owner", "me", "--slug", "a", "--resume-from", "me/a"])
@@ -156,8 +172,10 @@ class RuntimeHelpersTest(unittest.TestCase):
         self.assertEqual(runtime.strip_runtime_keys(cfg),
                          {"retriever": {"dtype": "bfloat16"}, "reranker": {"instruction": "x"}, "index": {"batch_size": 32}})
         self.assertEqual(cfg["retriever"]["image_loader_workers"], 4)
+        adapter = {"reranker": {"adapter": {"path": "/kaggle/input/x", "sha256": "abc"}}}
+        self.assertEqual(runtime.strip_runtime_keys(adapter), {"reranker": {"adapter": {"sha256": "abc"}}})
 
-    def test_ranking_code_matches_the_lock_fingerprint(self) -> None:
+    def test_ranking_code_matches_the_method_fingerprint(self) -> None:
         from scripts.run_retrieval import RANKING_CODE
 
         self.assertLessEqual(set(runtime.RANKING_CODE), set(RANKING_CODE))
@@ -182,7 +200,7 @@ class RuntimeHelpersTest(unittest.TestCase):
                 json.dumps({"query_id": "q2", "stage1_sha256": "other"}),
                 '{"query_id": "q3", "stage1',
             ]), encoding="utf-8")
-            self.assertEqual(set(runtime.read_done(Path(folder), "s")), {"q1"})
+            self.assertEqual(set(runtime.read_done(path.parent, "s")), {"q1"})
             self.assertEqual(runtime.read_done(None, "s"), {})
 
     def test_find_reusable_index_matches_backbone_and_ids(self) -> None:
@@ -195,10 +213,18 @@ class RuntimeHelpersTest(unittest.TestCase):
             meta = {"image_ids": [SIG[1], SIG[0]], "image_paths": {}, "indexing_stats": {"backbone_model": "qwen"}}
             (index / "index_metadata.json").write_text(json.dumps(meta), encoding="utf-8")
             (index / "embeddings.npy").write_bytes(b"e")
-            same = {"config_without_runtime_keys": {"a": 1}, "code_sha256": {"f": "1"}, "backbone_signature": "qwen"}
+            same = {"config_without_runtime_keys": {"a": 1}, "code_sha256": {"f": "1"}, "backbone_signature": "qwen",
+                    "git_dirty": False, "git_commit": "a", "fallback_mode": False, "complete": False,
+                    "source_sha256": "src", "checkpoint_manifest_sha256": "weights"}
             self.assertIsNone(runtime.find_reusable_index(Path(folder), "qwen", corpus, same))  # no run.json
             (index.parent / "run.json").write_text(json.dumps(same), encoding="utf-8")
             self.assertEqual(runtime.find_reusable_index(Path(folder), "qwen", corpus, same), index)
+            self.assertTrue(runtime.compatible_source({**same, "git_dirty": True, "git_commit": None}, same))
+            for change in (dict(fallback_mode=True),
+                           dict(complete=True, valid_for_submission=False), dict(checkpoint_manifest_sha256="other")):
+                (index.parent / "run.json").write_text(json.dumps({**same, **change}), encoding="utf-8")
+                self.assertIsNone(runtime.find_reusable_index(Path(folder), "qwen", corpus, same))
+            (index.parent / "run.json").write_text(json.dumps(same), encoding="utf-8")
             self.assertIsNone(runtime.find_reusable_index(Path(folder), "bge", corpus, same))
             self.assertIsNone(runtime.find_reusable_index(Path(folder), "qwen", corpus[:1], same))
             self.assertIsNone(runtime.find_reusable_index(Path(folder), "qwen", corpus, {**same, "code_sha256": {}}))
@@ -207,6 +233,40 @@ class RuntimeHelpersTest(unittest.TestCase):
             local = json.loads((dest / "index_metadata.json").read_text(encoding="utf-8"))
             self.assertEqual(local["image_paths"], {SIG[1]: "/new/b.jpg", SIG[0]: "/new/a.jpg"})
             self.assertTrue((dest / "embeddings.npy").is_file())
+
+    @unittest.mock.patch.object(runtime, "PINPOINT_QUERIES", 1)
+    def test_export_requires_complete_traced_audited_ranking_without_git(self) -> None:
+        from scripts.check_retrieval_export import check_export
+        from src.submission.config_trace import load_traced_config
+
+        ids = [str(i) for i in range(50)]
+        row = dict(query_id="query_00001", stage1_sha256="s", image_ids=ids, stage1_ids=ids, fallback=False)
+        audit = dict(compliant=True, total_parameters=runtime.EXPECTED_PARAMETERS,
+                     components=[{"counted_mode": "exact_pytorch"}])
+        _, trace = load_traced_config("configs/shared_qwen_huy_phuc.yaml", root=ROOT)
+        base = dict(complete=True, query_limit=None, git_commit=None, git_dirty=True,
+                    **trace, compliance_audit=audit, fallback_mode=False,
+                    stage1={"stage1_sha256": "s"}, labels_scored=False)
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            runtime.finalize_rankings(work, base, [row], ["query_00001"], set(ids))
+            self.assertTrue(base["valid_for_submission"])
+            out = work / "export"
+            diagnostics = json.loads((out / "pipeline_diagnostics.json").read_bytes())
+            self.assertFalse(diagnostics["phase_ids_verified"])
+            self.assertEqual(check_export(out / "codabench_submission.zip", diagnostics, ["pinpoint:q:00001"], ids),
+                             (1, runtime.EXPECTED_PARAMETERS))
+        for change in (dict(config_path=""), dict(complete=False), dict(query_limit=1), dict(fallback_mode=True),
+                       dict(compliance_audit={**audit, "components": []}), dict(config_sha256="0" * 64)):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                run = {**base, **change}
+                runtime.finalize_rankings(Path(folder), run, [row], ["query_00001"], set(ids))
+                self.assertFalse(run["valid_for_submission"])
+                self.assertFalse((Path(folder) / "export").exists())
+        for change in (dict(fallback=True), dict(stage1_sha256="wrong"), dict(image_ids=["x"] * 50)):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                with self.assertRaises(ValueError):
+                    runtime.finalize_rankings(Path(folder), base, [{**row, **change}], ["query_00001"], set(ids))
 
     def test_export_rankings_formats(self) -> None:
         rows = [{"query_id": "query_00001", "image_ids": [SIG[1]], "stage1_ids": [SIG[2]], "verifier_ids": [SIG[3]]}]
@@ -242,6 +302,37 @@ class ScorePinPointChecksTest(unittest.TestCase):
         (run_dir / "run.json").write_text(json.dumps(run), encoding="utf-8")
         return run_dir, data, config
 
+    def test_local_metrics_and_ablations_are_independent_of_submission(self) -> None:
+        from types import SimpleNamespace
+        from scripts import score_pinpoint
+
+        with tempfile.TemporaryDirectory() as folder:
+            run_dir, data, _ = self._run(Path(folder))
+            ds = SimpleNamespace(queries=[SimpleNamespace(query_id="q")], qrels={"q": {SIG[0]: 1}})
+            row = dict(query_id="q", image_ids=SIG[:1], stage1_ids=SIG[:1], verifier_ids=SIG[:1])
+            args = ["--run-dir", str(run_dir), "--data-dir", str(data)]
+            with (unittest.mock.patch.object(score_pinpoint, "PinPointEvalDataset", return_value=ds),
+                  unittest.mock.patch.object(score_pinpoint, "check_run", return_value=({"labels_scored": True}, [row])),
+                  unittest.mock.patch.object(score_pinpoint, "evaluate_predictions", return_value={}),
+                  unittest.mock.patch.object(score_pinpoint, "format_metrics_markdown", return_value="")):
+                self.assertEqual(set(score_pinpoint.main(args)["metrics"]), {"fused"})
+                metrics = score_pinpoint.main([*args, "--ablations"])["metrics"]
+                self.assertEqual(set(metrics), {"fused", "stage1", "verifier"})
+            self.assertTrue((run_dir / "pinpoint_metrics_local.json").exists())
+            self.assertFalse((run_dir / "pinpoint_metrics.json").exists())
+
+    def test_scoring_does_not_reclassify_a_run(self) -> None:
+        from scripts.score_pinpoint import check_run
+
+        with tempfile.TemporaryDirectory() as folder:
+            directory, data, config = self._run(Path(folder), git_dirty=True, labels_scored=True,
+                                                valid_for_submission=False)
+            path = directory / "run.json"
+            original = path.read_bytes()
+            run, _ = check_run(directory, data, config, "src")
+            self.assertFalse(run["valid_for_submission"])
+            self.assertEqual(original, path.read_bytes())
+
     def test_accepts_a_matching_run_and_refuses_changes(self) -> None:
         from scripts.score_pinpoint import check_run
 
@@ -261,7 +352,7 @@ class ScorePinPointChecksTest(unittest.TestCase):
                 check_run(run_dir, data, config, "src")
         for change, message in (({"complete": False}, "incomplete"), ({"fallback_mode": True}, "fallback"),
                                 ({"code_sha256": {"src/x.py": "0"}}, "ranking code"),
-                                ({"git_dirty": True}, "uncommitted")):
+                                ({"fallback_mode": None}, "fallback")):
             with tempfile.TemporaryDirectory() as folder:
                 run_dir, data, config = self._run(Path(folder), **change)
                 with self.assertRaisesRegex(SystemExit, message):

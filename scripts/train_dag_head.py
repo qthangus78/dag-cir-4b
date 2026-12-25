@@ -31,7 +31,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import numpy as np
-import yaml
 
 from src.data.cirr_dataset import CIRRDataset
 from src.data.query_normalizer import QueryNormalizer
@@ -42,6 +41,7 @@ from src.models.dag_cir_head import (
     build_pytorch_dag_head,
     effective_ortho_beta,
 )
+from src.submission.config_trace import load_traced_config
 from src.training.losses import compute_hard_negative_cir_loss
 
 
@@ -190,7 +190,7 @@ def main() -> None:
     import torch
     from torch.optim import AdamW
 
-    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    cfg, trace = load_traced_config(args.config)
     ret_cfg = dict(cfg.get("retriever", {}))
     dag_cfg = ret_cfg.get("dag_head", {})
     norm_cfg = cfg.get("query_normalizer", {})
@@ -340,6 +340,7 @@ def main() -> None:
             torch.save(
                 {
                     "model_state_dict": head.state_dict(),
+                    "training_config": trace,
                     "backbone_model": backbone_name,
                     "embed_dim": int(backbone.embed_dim),
                     "hidden_dim": hidden_dim,
@@ -351,6 +352,7 @@ def main() -> None:
             )
 
     report = {
+        "training_config": trace,
         "best_epoch_metrics": best_metrics,
         "backbone_only_baseline": baseline,
         "history": history,
