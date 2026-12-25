@@ -3,7 +3,7 @@
 Official repository for **CS419 — Introduction to Information Retrieval (Fall 2026)** Final Project: **Composed Image Retrieval (CIR)**.
 
 ## Key Highlights
-* **Shared Qwen by default.** Qwen3-VL-Embedding-2B and Qwen3-VL-Reranker-2B share the vision encoder and token embeddings. The pipeline audits 3,536,942,080 unique parameters against the 4B cap.
+* **Shared Qwen by default.** Qwen3-VL-Embedding-2B and Qwen3-VL-Reranker-2B share the vision encoder and token embeddings. The pipeline audits 3,536,942,080 unique parameters against the 4B cap. The final configuration adds [LoRA V10](#final-configuration-lora-v10) to the reranker, for 3,571,807,232.
 * **Zero Proprietary APIs & 100% Autonomous Inference:** Strictly no external commercial APIs and no manual prompt/ranking intervention.
 * **PinPoint Anti-Leakage Lock:** `DatasetSplitGuard` enforces a hard runtime lock preventing any training or fine-tuning on the PinPoint benchmark.
 * **Multi-Image, Paraphrase & Hard-Negative Ready:** Natively handles `1..N` reference images, canonicalizes conversational/question queries, and suppresses reference clones & explicit hard negatives.
@@ -29,6 +29,7 @@ Official repository for **CS419 — Introduction to Information Retrieval (Fall 
 │   └── reference/                      # Original course PDF
 ├── configs/
 │   ├── shared_qwen_huy_phuc.yaml       # Default indexing, retrieval and demo configuration
+│   ├── shared_qwen_lora_v10.yaml       # Final configuration: the default plus LoRA V10
 │   └── default_4b_pipeline.yaml        # BGE with the trainable DAG-CIR head
 ├── src/
 │   ├── data/                           # CIRR & PinPoint readers, schemas, query normalizer
@@ -84,11 +85,11 @@ python scripts/run_demo_check.py
 
 ## 3. Reproducing Training, Indexing & Codabench Submissions
 
-> **Default configuration.** Indexing, retrieval and the demos use [Shared Qwen](configs/shared_qwen_huy_phuc.yaml). Start at Step B. Retrieval requires the default `--phase all` so both stages share live weights. Use a matching 2,048-dimensional Qwen index. Rebuild any existing BGE index in a separate directory.
+> **Default configuration.** Indexing, retrieval and the demos use [Shared Qwen](configs/shared_qwen_huy_phuc.yaml). Start at Step B. Retrieval requires the default `--phase all` so both stages share live weights. Use a matching 2,048-dimensional Qwen index. Rebuild any existing BGE index in a separate directory. Submissions use the [final configuration](#final-configuration-lora-v10).
 >
 > **Strict mode.** `build_index.py` and `run_retrieval.py` require the configured weights. Indexing loads the retriever alone for Shared Qwen. Use `--allow-fallback` only for debugging. Fallback exports carry `model_mode.valid_for_submission: false` and the suffix `*.FALLBACK_DO_NOT_SUBMIT.zip`.
 >
-> **PinPoint anti-leakage.** Right after downloading PinPoint, register it as evaluation-only once: `python -m src.data.pinpoint_dataset data/pinpoint`. Training rejects directories with the evaluation marker and checks image IDs against the local registry using the overlap thresholds in `src/data/schemas.py`. PinPoint data is evaluation-only regardless of those thresholds.
+> **PinPoint anti-leakage.** Right after downloading PinPoint, register it as evaluation-only once: `python -m src.data.pinpoint_dataset data/pinpoint`. Training rejects directories with the evaluation marker and stops if a single image ID, with or without a source prefix such as `fashioniq:`, is in the local registry `.cs419/eval_only_registry.json`. A damaged registry also stops the run. A `RuntimeWarning` means the registry is missing or too small to hold PinPoint, so register it first.
 
 ### Dataset and retrieval explorer
 
@@ -143,7 +144,9 @@ To browse another dataset, add it to the untracked
 - Extra datasets use saved results. Use the benchmark CLI to generate them.
   Evaluation-only datasets remain outside the explorer.
 >
-> **Traceability.** Every `pipeline_diagnostics.json` (and `stage1_meta.json` in two-phase runs) records `run_config`: the config path and its sha256 taken at the start of the run, the dataset/split, data and index dirs, `top_k`, `allow_fallback`, and the git commit with a dirty flag. Submit only outputs produced from a clean commit.
+> **Traceability.** For either phase, open `pipeline_diagnostics.json` beside the ZIP. Under `run_config`, `config_path` identifies the pipeline YAML, `config_sha256` fingerprints the bytes loaded and `config_yaml` preserves them. Keep secrets out of YAML. Preflight checks this trace and prints the path and hash. Git status and source snapshots are optional. See [ADR 0018](docs/decisions/0018-yaml-submission-trace.md).
+
+Training and fine-tuning are allowed on eligible data. New DAG checkpoints and validation reports include `training_config`. New LoRA training manifests include `training_yamls`. The index CLI writes `index_config.json`. Phased retrieval preserves stage 1 and rerank traces alongside the final fusion config. Verify the actual weights and runtime settings against the report, especially when several adapters share a base YAML.
 
 ### CIRR data layout
 
@@ -164,6 +167,8 @@ Check: `CIRRDataset("data/CIRR", split="val")` must load 4,181 queries over 2,29
 
 The default training command uses CIRR train. For the optional augmented set, follow the [external data guide](docs/research/external-cir-import.md). The FashionIQ importer selects queries and their images. `mine_fashion_cir_gallery.py` builds the gallery used by the merger. The MERIT importers also require `requests` (`python -m pip install requests`).
 
+The OACIRR Fashion supplement adds 220 queries and 1,600 images. To train on the [gallery ranked with the reference image and modification text](docs/research/external-cir-import.md#xếp-hạng-oacirr-bằng-ảnh-tham-chiếu-và-câu-chỉnh-sửa), pass `--train-data-dir data/cirr_distill_visual500_oacirr_query_aware_train`. This set replaces the earlier target-image ranking, whose merged manifest was removed on 24 December 2026. Use CIRR val for checkpoint selection.
+
 The current training set is `data/cirr_augmented_multi/` with **31,116 queries and 27,017 gallery images**. For the optional BGE head experiment, add `--train-data-dir data/cirr_augmented_multi --save-path checkpoints/dag_cir_augmented.pt` to Step A. Keep `--data-dir data/CIRR` for checkpoint selection on official CIRR val. To use this checkpoint for retrieval, set `retriever.dag_head.checkpoint_path` to the same path in the BGE retrieval config. Default Shared Qwen retrieval skips Step A.
 
 The 17 December research snapshot replaces 800 of 1,891 MERIT texts in both training manifests. Preserve the edited source files `data/external_cir/{merit,merit_shoes,merit_multi}/train_queries.json` and `data/external_cir/merit_rewrites.json`. The merger copies source captions. The distillation exporter uses the rewrite map to verify teacher labels against the original texts. [MERIT snapshot and V4 notebook](docs/research/merit-query-paraphrases.md)
@@ -177,6 +182,17 @@ python scripts/merge_external_cir_train.py --include-merit-multi
 
 The merger keeps 2,500 FashionIQ images by default with `--include-merit-multi`, preserving every positive and hard negative and filling the remaining slots from the saved BGE rankings. The 3,878 reference-only images remain available via `reference_paths`. To reproduce the intermediate 28,517-image gallery, add `--fashion-gallery-size 4000 --output data/cirr_augmented_multi_4000` to the merge command.
 
+#### Visual500 validation with i-CIR
+
+The extended validation set has **1,212 queries and 32,334 gallery images**. The importer adds 152 i-CIR queries and 1,000 gallery images, plus 70 reference-only images. The second command joins the sample to `data/cir_split_1060_val/`.
+
+~~~powershell
+python scripts/import_icir_eval.py
+python scripts/merge_icir_visual500_val.py
+~~~
+
+Load the result with `CIRRDataset("data/cir_split_1212_val", split="val")` for local evaluation. It references the locked Visual500 and i-CIR image files in place. See the [evaluation sample and license](docs/research/external-cir-import.md#i-cir-trong-visual500-val).
+
 #### Offline label distillation
 
 Run `python scripts/export_cir_review.py` after the merge. Keep the older `data/cirr_augmented/corpus_train.json`, the [CIRR review export](docs/research/cir-labeling-kaggle.md), Phuc's Hybrid v2 output, the [six hard CIRR train shards](docs/experiments/2026-12-12-cirr-few-shot-checklist-retry-1080.md) and all seven `artifacts/kaggle/external-cir/source32-retry-merit/*/*/output/external-retry.zip` files available locally. The script writes a separate training manifest under `data/cirr_distill/` and restores missing positive IDs from the older train gallery. For Step A, use `--train-data-dir data/cirr_distill --save-path checkpoints/dag_cir_distill.pt` and keep `--data-dir data/CIRR` for validation. The distillation gallery has 27,577 images. The teacher is used only through exported labels. The TA approved large models for offline training labels as recorded in [ADR 0015](docs/decisions/0015-offline-labeling-approval.md). Existing research exports marked `valid_for_submission: false` remain ineligible for submission. See [ADR 0010](docs/decisions/0010-offline-label-distillation.md) for label rules and [dataset counts](docs/research/external-cir-import.md).
@@ -188,6 +204,37 @@ Running the merger without flags reproduces the older Kaggle review set in `data
 This variant reuses part of the published MERIT test split for training. Only the frozen 80 MERIT holdout and 30 shoe validation queries remain evaluation sets for MERIT. Use `--plan-only` on the importer to inspect the selection before downloading images.
 
 The [MERIT gallery experiment](docs/experiments/2026-12-15-merit-multi.md) reports the visual similarity of positives to hard negatives and unjudged images in the same category.
+
+#### FashionIQ training supplement
+
+Run `python -m scripts.prepare_fashioniq_train` with the local V8 manifests and label sidecar, `data/external_cir/fashion_bge/`, the seven archived Qwen 32B retries, and `data/cir_split_1212_val/`. It creates `data/cirr_distill_visual500_oacirr_fashioniq500_train/` with unified train manifests and label provenance. The supplement adds 120 queries from the released FashionIQ validation split and uses the full `visual_1212` for checkpoint selection. Label weights come from `configs/reranker_lora_v10.yaml`.
+
+#### Stage 1 embedder train set
+
+Adds up to 2,000 MERIT and 1,000 FashionIQ train queries. `summary.json` in the finished set holds the counts that pass every label rule. `gate` uses only the rewritten sentences in `data/external_cir/embed_v1/rewrites.json`. Thresholds live in `configs/embed_train.yaml`. [Decision and label rules](docs/decisions/0025-embed-train-data.md)
+
+```powershell
+python scripts/prepare_embed_train.py select   # pick and rewrite candidate queries, about 15 seconds
+python scripts/prepare_embed_train.py images   # download about 15,000 photos, resumable
+python scripts/prepare_embed_train.py gate     # drop broken, repeated or evaluation photos
+python scripts/pick_embed_images.py            # merge old and new queries and photos in data/embed_train_v1
+python kaggle/build_embed_teacher.py --owner <kaggle-account>
+```
+
+The last command writes a private dataset and a notebook to `outputs/embed_teacher/`. It uploads nothing. Run the notebook on an RTX PRO 6000 with the S1 and 8B weight notebooks attached, download its output, then build the final labels:
+
+```powershell
+python scripts/pick_embed_images.py --teacher outputs/embed_teacher/output/embed_teacher
+```
+
+An optional second pass scores the released labels that still lack a score, and the photos that the released 2B embedder confuses with the target. `build_embed_teacher_round2.py` reads the finished labels above, so run it before the final build. Then rebuild with both outputs. The script stops when `data/embed_train_v1/summary.json` already says `final`, so move that file away first.
+
+```powershell
+python kaggle/build_embed_teacher_round2.py --owner <kaggle-account>
+python scripts/pick_embed_images.py --teacher outputs/embed_teacher/output/embed_teacher --second outputs/embed_teacher_round2/output/embed_teacher_round2
+```
+
+These commands need the rewritten sentences in `data/external_cir/embed_v1/rewrites.json` (`gate` stops without them), the local source annotations in `data/external_cir/sources/`, the earlier train snapshots, the archived 8B scores in `outputs/cir-v8-teacher-s1-rerank8b-bao/` and `data/cir_split_1212_val/`.
 
 ### Step A — Optional BGE experiment with a trained DAG-CIR head
 
@@ -213,7 +260,7 @@ python scripts/build_index.py `
 
 ### Step C — Run Autonomous Inference & Export a Local ZIP + Diagnostics
 
-This example runs inference on the local CIRR `test1` split. Training – Public Test uses the CIRR `val` queries and gallery with phase IDs `cirr:val:q:<pairid>` and `cirr:img:<image_id>`. Use the official `queries.csv` and `images.csv` from the captain's Codabench download. The local CIRR loader uses raw IDs. A public-test run needs an automatic mapping for the query and gallery IDs, and `--submission-queries` checks exact query IDs without applying that mapping. Pass the flag to `--phase fuse` for a two-phase export. [Phase data and ID conventions](docs/requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
+This example runs inference on the local CIRR `test1` split. For Training – Public Test, use CIRR `val` and its matching index. For Private Test, use PinPoint. In either case, pass `--submission-queries <phase>/queries.csv` to `--phase all` or `--phase fuse`. The CLI checks full coverage and maps raw query and image IDs to the phase IDs from [Q6](docs/requirements.md#11-câu-hỏi-mở-cần-hỏi-ta). Local evaluation keeps the original IDs. Without this flag, the CLI exports local IDs.
 
 ```powershell
 python scripts/run_retrieval.py `
@@ -224,7 +271,7 @@ python scripts/run_retrieval.py `
   --output-dir outputs/cirr_test1_submission `
   --top-k 50
 ```
-Shared Qwen marks the ZIP `*.UNCOMMITTED_DO_NOT_SUBMIT.zip` if the Git tree is dirty or the commit is unavailable. With a clean checkout and both models loaded, the command produces the following files.
+With both models loaded, a complete Shared Qwen run produces the following files even when the checkout has uncommitted changes or Git is unavailable.
 * `outputs/cirr_test1_submission/codabench_submission.zip`, containing only UTF-8 `submission.csv` at its root. The header is `input_id,image_ids` and the second column contains a JSON array of 0–50 ranked gallery IDs. `results.json` and `results.jsonl` are available alongside the ZIP for local analysis.
 * `outputs/cirr_test1_submission/pipeline_diagnostics.json` (Exact parameter audit, hardware specs, offline indexing cost, average/P95 query latency, and peak RAM/VRAM).
 
@@ -259,10 +306,10 @@ python scripts/run_retrieval.py --phase fuse   @common   # model-free: gate + fu
     --output-dir outputs/p0_cirr_val_rerank --shard 0/14
   ```
   It sweeps `fusion.rerank_weight_alpha`, `fusion.tail_prior_scale` and the gate's `margin_threshold` / `entropy_threshold` / `min_rerank_k` (override with `--alphas`, `--tail-priors`, `--margins`, `--entropies`, `--min-ks`). It writes `<output-dir>/sweep/fusion_sweep.csv` plus a summary with the stage-1-only baseline, the best row, a 2-fold held-out estimate (the best in-sample row is optimistic), a paired bootstrap CI and the accuracy/latency Pareto front. Freeze the chosen values in a new config and log the result with `--phase fuse`. CIRR caches only.
-* Kaggle (2xT4) in one call: `scripts/kaggle_run.py` runs stage 1, one `--phase rerank` process per GPU (GPU j scores shard `(i + j*n)/(n*k)` of `--shard i/n`), then `--phase fuse`, each as a plain `run_retrieval.py` call. T4/P100 have no bf16 tensor cores, so it refuses bf16 configs there: use `configs/p1_rerank_gate_margin_fp16.yaml`, a separate method that must first be validated against the bf16 run on CIRR val shard 0/14. Build the private upload bundle (code dataset + kernel; no data, checkpoints or secrets) and print the `kaggle` upload commands with:
+* Kaggle (2xT4) in one call: `scripts/kaggle_run.py` runs stage 1, one `--phase rerank` process per GPU (GPU j scores shard `(i + j*n)/(n*k)` of `--shard i/n`), then `--phase fuse`, each as a plain `run_retrieval.py` call. T4/P100 have no bf16 tensor cores, so it refuses bf16 configs there: copy `configs/p1_rerank_gate_margin.yaml` to a new file under `configs/` and set both model `dtype` values to `float16`. The copy is a separate method that must first be validated against the bf16 run on CIRR val shard 0/14. Build the private upload bundle (code dataset + kernel; no data, checkpoints or secrets) and print the `kaggle` upload commands with:
   ```powershell
   python scripts/kaggle_package.py --username <kaggle-user> --name p1fp16_val_shard0of14 `
-    --config configs/p1_rerank_gate_margin_fp16.yaml --split val --shard 0/14 --score-full-pool
+    --config configs/<fp16-copy>.yaml --split val --shard 0/14 --score-full-pool
   ```
   The packager generates `kernel/run_bge.py` with the job settings. It installs the pinned dependencies, finds the code and CIRR mirror under `/kaggle/input`, and writes results to `/kaggle/working/out/<name>`. This split-phase runner is for BGE experiments. Use the Shared Qwen notebook below for the default pipeline.
 * Per-query latency in two-phase diagnostics = stage-1 time + gate-selected candidates x measured reranker time per candidate + fusion time.
@@ -285,13 +332,28 @@ python scripts/run_retrieval.py --config $config --phase all --dataset-type cirr
     --data-dir data/CIRR --index-dir $index --output-dir outputs/cirr_val_shared_qwen --top-k 50
 ```
 
-For Kaggle, generate the self-contained notebook with `python kaggle/build_shared_qwen_notebook.py`, then import `artifacts/kaggle/shared-qwen-huy-phuc/shared-qwen-huy-phuc.ipynb`. Attach CIRR, enable GPU and Internet, and use `QUERY_LIMIT = 8` for a smoke run or `None` for the full selected shard. The notebook records the exact shared-weight audit and can combine finished shards from the same run configuration. A notebook generated from a dirty checkout still reports metrics and marks its ZIP `DO_NOT_SUBMIT`.
+For Kaggle, generate the self-contained notebook with `python kaggle/build_shared_qwen_notebook.py`, then import `artifacts/kaggle/shared-qwen-huy-phuc/shared-qwen-huy-phuc.ipynb`. Attach CIRR, enable GPU and Internet, and use `QUERY_LIMIT = 8` for a smoke run or `None` for the full selected shard. The notebook records the exact shared-weight audit and can combine finished shards from the same run configuration. Only a complete run or merge can produce an eligible ZIP.
 
 The gallery index stores one native 2,048-dimensional vector per image. Changes confined to the query text, query instruction, reranker or batch sizes can reuse a compatible index. The query instruction must still produce vectors in the gallery's embedding space. Changes to the gallery encoder checkpoint, precision, image preprocessing or gallery embedding representation require a matching set of gallery vectors and a matching index. When a vector transformation can be applied directly to saved vectors, the new index can be built from the transformed vectors. Huy's original index covers the same 2,297 val image IDs, but its vectors and rankings differ. Use it to reproduce his baseline and use the verified Shared Qwen index for this configuration. [Index comparison](docs/experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md#đối-chiếu-index-của-huy)
 
 For RTX PRO 6000, the starting batches are 32 gallery images and 16 reranker pairs. Each reranker pair includes the candidate and all references for that scoring call. CPU prefetch prepares the next reranker batch during GPU scoring. Compare batch 16 and 32 for reranking on the same CIRR val queries using `runtime_performance_this_session` (P95 and peak VRAM) and `evaluation_metrics`. Use smaller batches on GPUs with less memory. The notebook's index cache is shared across batch settings. To share the exact index across Kaggle sessions or shards, attach the first run's index output and set `GALLERY_INDEX_DIR`. All sessions must use the same CIRR image paths. Shard profiling is recorded in each shard's diagnostics.
 
 The checkpoint tensors alone occupy about 7.07 GB at 16-bit precision. For fp16 GPUs, set both model `dtype` values to `float16` in a copy of the config and build its index with that precision. CPU runs use `retriever.device: cpu` and a supported dtype. The regular phase ID and export rules apply.
+
+#### Final configuration: LoRA V10
+
+`configs/shared_qwen_lora_v10.yaml` is the default configuration plus the selected reranker adapter ([ADR 0024](docs/decisions/0024-choose-lora-v10.md)). The adapter has 34,865,152 parameters, so the audit reports 3,571,807,232 in total. It needs `peft==0.22.0`, which is in `requirements.txt`.
+
+Git does not hold the adapter. Copy `adapter_config.json` and `adapter_model.safetensors` from `cir_reranker_v10/epoch_1/` of the training notebook's output:
+
+```powershell
+$adapter = 'checkpoints/reranker_lora_v10'
+New-Item -ItemType Directory -Force $adapter | Out-Null
+Copy-Item <download>/cir_reranker_v10/epoch_1/adapter_* $adapter
+(Get-FileHash "$adapter/adapter_model.safetensors").Hash  # 6BEC8E19...EDDEEA, full value in the YAML
+```
+
+Then use the commands above with `$config = 'configs/shared_qwen_lora_v10.yaml'` and a new `--output-dir`. The gallery index is the same for both configurations, because the adapter only changes the reranker. Strict mode stops when an adapter file is missing, has another SHA-256 or does not fit the reranker. With `--allow-fallback` the run continues without a verified adapter and the export is marked `FALLBACK_DO_NOT_SUBMIT`. Both models must fit on one GPU, about 7.2 GB for the weights alone.
 
 #### Full CIRR benchmark on RTX PRO 6000
 
@@ -303,6 +365,27 @@ Download `cirr_shared_qwen_benchmark.zip` from the GPU notebook output. It conta
 python kaggle/check_shared_qwen_benchmark.py path/to/cirr_shared_qwen_benchmark.zip --cirr-root data/CIRR
 ```
 
+#### Train LoRA V10 on RTX PRO 6000
+
+V10 is the selected reranker adapter ([ADR 0024](docs/decisions/0024-choose-lora-v10.md)). It trains a new rank 32 adapter on the original Qwen reranker for one epoch, using complete Qwen 8B top-20 lists. [Recipe](docs/decisions/0023-reranker-lora-v10.md) · [Training log](docs/experiments/2026-12-24-reranker-lora-v10.md)
+
+The preflight runs on CPU. It needs the train manifest `data/cirr_distill_visual500_oacirr_fashioniq500_cirr_val261_train/`, `data/external_cir/fashioniq_train_500_addition/`, the teacher archive in `outputs/cir-v8-teacher-s1-rerank8b-bao/kaggle-dataset-v2/`, `fashioniq-addition.zip` in `outputs/fashioniq_expansion_work/kaggle-final-upload/`, and `artifacts/kaggle/cir-reranker-lora/v9c/overlay.json`.
+
+```powershell
+python -B kaggle/build_reranker_lora_v10.py --preflight
+python -B kaggle/build_reranker_lora_v10.py
+kaggle kernels push -p artifacts/kaggle/cir-reranker-lora/run-v10 --timeout 25200 --accelerator NvidiaRtxPro6000
+```
+
+Score the frozen adapter on the fixed 1,000-query PinPoint sample:
+
+```powershell
+python -B kaggle/build_reranker_lora_v10.py --pinpoint
+kaggle kernels push -p artifacts/kaggle/cir-reranker-lora/run-v10-pinpoint --timeout 7200 --accelerator NvidiaRtxPro6000
+```
+
+This sample run is evaluation only and does not produce a submission ZIP.
+
 #### PinPoint on RTX PRO 6000
 
 `python kaggle/build_pinpoint_shared_qwen.py` writes three private Kaggle notebooks:
@@ -311,11 +394,11 @@ python kaggle/check_shared_qwen_benchmark.py path/to/cirr_shared_qwen_benchmark.
 - **`gallery`** (CPU, Internet on) mirrors the PinPoint release at commit `059d6e4` and its 109,600 images into ZIP shards. The images are stored as the notebook's output on Kaggle.
 - **The RTX notebook** (offline) indexes the gallery, then runs Stage 1, the verifier and fusion for all 7,635 queries.
 
-The RTX notebook never scores labels. It saves the gallery index, the rankings and `run.json` for provenance. Use `--query-limit 20` for a smoke run. Use `--resume-from owner/slug` to reuse an earlier run's gallery index, its Stage 1 and the Stage 2 lines it already wrote.
+By default the RTX notebook runs inference only. It saves the gallery index, the rankings and `run.json` for provenance. Use `--query-limit 20` for a smoke run. Use `--resume-from owner/slug` to reuse an earlier run's gallery index, its Stage 1 and the Stage 2 lines it already wrote.
 
-`scripts/score_pinpoint.py` scores a finished run locally. Select methods on CIRR and use PinPoint scores only for reporting. Scoring does not change submission eligibility. [Runbook](docs/handoff/pinpoint-kaggle-runbook.md)
+For local metrics use `python scripts/score_pinpoint.py --run-dir <run-dir> --data-dir data/pinpoint`. Add `--ablations` for separate Stage 1, verifier and available replay metrics. The scorer checks the source bundle, configuration, data and Stage 2 integrity. [Runbook](docs/handoff/pinpoint-kaggle-runbook.md)
 
-The [15 December run](docs/experiments/2026-12-15-pinpoint-holistic-head.md) and its [method lock](docs/submissions/final_pinpoint_eval_lock.json) are historical records. Older scoring tools may still enforce the lock. [ADR 0016](docs/decisions/0016-pinpoint-evaluation.md) describes the current team policy.
+Full Kaggle runs of Shared Qwen with a YAML trace, validated rankings and an exact model audit produce `export/codabench_submission.zip` and diagnostics under the run directory. The ZIP uses `pinpoint:q:00001` and `pinpoint:img:<signature>` IDs. The notebook has not checked the independent phase files (`phase_ids_verified: false`). Check the official Private Test query and gallery IDs, packaging and report method before submission. Regenerate the notebook before starting a new run. Old runs marked `valid_for_submission: false` remain ineligible.
 
 See the [CIRR validation experiment](docs/experiments/2026-12-15-cirr-condition-compare.md) for the comparison of verifier aggregations on the same candidates.
 
@@ -323,6 +406,9 @@ See the [CIRR validation experiment](docs/experiments/2026-12-15-cirr-condition-
 python kaggle/build_pinpoint_shared_qwen.py --query-limit 20 --slug cs419-pinpoint-shared-qwen-smoke
 # Generate a full inference notebook only. Scoring is a separate local step.
 python kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_huy_phuc.yaml
+# The same run with the final configuration. The adapter comes from the training notebook's output.
+python kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_lora_v10.yaml `
+    --adapter-from thngtrnnhquc/cir-reranker-lora-v10 --slug cs419-pinpoint-lora-v10
 ```
 
 ### Grouped CIRR validation and full Top-50 control
@@ -350,11 +436,11 @@ foreach ($name in @('bge_qwen_full_top50', 'p1_rerank_gate_margin')) {
 
 `--query-ids` applies before `--shard`, only to CIRR val rerank/fusion or tuning. Fused query subsets are always flagged `DO_NOT_SUBMIT`. The full Top-50 control and P1 share model and fusion settings, so their paired comparison isolates the gate. Freeze any selected settings before running on the holdout.
 
-For the multi-reference experiment, use `configs/bge_qwen_rrf_full_top50.yaml` with a labeled, non-PinPoint multi-image dev gallery. Run the full Top-50 control on the same queries and gallery. The prototype changes which candidates enter the pool and uses the original combined-vector cosine to order that pool. Give each pool a separate `--work-dir`, because reranker caches are tied to their stage-1 candidates.
+For the multi-reference experiment, copy `configs/bge_qwen_full_top50.yaml`, add `multi_reference_rrf: {enabled: true, rank_constant: 60}` under `retriever`, and use the copy with a labeled, non-PinPoint multi-image dev gallery. Run the full Top-50 control on the same queries and gallery. The prototype changes which candidates enter the pool and uses the original combined-vector cosine to order that pool. Give each pool a separate `--work-dir`, because reranker caches are tied to their stage-1 candidates.
 
 ### Local export preflight
 
-Point this example at a ZIP exported with phase IDs and at the gallery index verified against the phase's `images.csv`. Use the original `queries.csv` from the same phase. The checker compares the original `input_id` strings and verifies candidate IDs against the gallery. The private-test packaging will need to be checked against that phase's instructions when it opens.
+Point this example at a ZIP exported with phase IDs and at the gallery index verified against the phase's `images.csv`. Use the original `queries.csv` from the same phase. The checker compares the original `input_id` strings and verifies candidate IDs against the gallery. It accepts either a raw local index or an index with phase prefixes. Check Private Test packaging against the phase instructions before upload.
 
 ```powershell
 python scripts/check_retrieval_export.py --zip outputs/cirr_public_submission/codabench_submission.zip `

@@ -6,7 +6,7 @@
 
 ## Bối cảnh
 
-[Kế hoạch ban đầu](../research/2026-12-17-kaggle-reranker-lora.md) dự trù chín giờ GPU. Nhóm rút trần xuống bảy giờ, gồm khởi tạo, đánh giá và lưu kết quả. Bộ lấy mẫu có 45.000 lượt cho 31.245 ID riêng biệt.
+Kế hoạch ban đầu dự trù chín giờ GPU. Nhóm rút trần xuống bảy giờ, gồm khởi tạo, đánh giá và lưu kết quả. Bộ lấy mẫu có 45.000 lượt cho 31.245 ID riêng biệt.
 
 ## Quyết định
 

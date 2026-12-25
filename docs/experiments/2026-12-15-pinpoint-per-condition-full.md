@@ -47,4 +47,4 @@ Mình đã chạy `check_run` của `scripts/score_pinpoint.py` trên máy và l
 
 ## Bước tiếp theo
 
-- Sau 23/12: chấm như một ablation bằng `scripts/score_pinpoint.py --config configs/shared_qwen_per_condition.yaml`. Script sẽ replay mọi cách gộp điểm từ `verifier_detail`.
+- Sau 23/12: chấm như một ablation bằng `scripts/score_pinpoint.py --config configs/shared_qwen_per_condition.yaml`. Script sẽ replay mọi cách gộp điểm từ `verifier_detail`. YAML đã gỡ khỏi `configs/` ngày 24/12, nên chạy lệnh này trong worktree của commit `4fec7e9` ([cách làm](../handoff/pinpoint-kaggle-runbook.md#verifier-per-condition-adr-0012)).

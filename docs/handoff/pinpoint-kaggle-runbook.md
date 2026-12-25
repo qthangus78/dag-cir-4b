@@ -1,6 +1,6 @@
 # Runbook: chạy Shared Qwen trên PinPoint bằng Kaggle
 
-Tài liệu này hướng dẫn chạy `configs/shared_qwen_huy_phuc.yaml` trên toàn bộ PinPoint: 7.635 query, 109.600 ảnh. Gallery và index được lưu trên Kaggle. Pipeline gồm ba notebook riêng tư do `kaggle/build_pinpoint_shared_qwen.py` sinh ra.
+Tài liệu này hướng dẫn chạy Shared Qwen trên toàn bộ PinPoint: 7.635 query, 109.600 ảnh. Các lệnh mẫu dùng `configs/shared_qwen_huy_phuc.yaml`. Cấu hình cuối có LoRA V10 cần thêm vài tham số, xem [mục riêng](#chạy-cấu-hình-cuối-lora-v10). Gallery và index được lưu trên Kaggle. Pipeline gồm ba notebook riêng tư do `kaggle/build_pinpoint_shared_qwen.py` sinh ra.
 
 | Notebook | Máy | Internet | Làm gì | Output giữ trên Kaggle |
 | --- | --- | --- | --- | --- |
@@ -19,7 +19,7 @@ Lượt ngày 15/12 dùng commit sạch `f996af0`, đi đường holistic cho c�
 Theo [ADR 0016](../decisions/0016-pinpoint-evaluation.md), nhóm bỏ khóa một phương pháp. Có thể chấm các phương pháp đã xác định trên CIRR. Chấm cục bộ tách khỏi việc kiểm tra trước khi nộp.
 
 - **DR-02.** PinPoint dùng để suy luận và đánh giá. Chọn mô hình và checkpoint dựa trên CIRR.
-- **LoRA V5.** Dùng `python kaggle/build_pinpoint_shared_qwen.py --owner bonguynvnl --lora-v5`. Thêm `--v5-metrics` để tính điểm sau khi xuất ranking. Log V6 và V7 ghi các luồng chạy nghiên cứu riêng. [V6](../experiments/2026-12-19-pinpoint-lora-v6.md) · [V7](../experiments/2026-12-19-pinpoint-lora-v7.md)
+- Với LoRA V7, dùng notebook riêng theo [nhật ký V7](../experiments/2026-12-19-pinpoint-lora-v7.md).
 - **Chấm cục bộ.** Chỉ tính điểm các phương án đã xác định độc lập với nhãn PinPoint. Kiểm tra điều kiện xuất và nộp ZIP theo quy trình riêng.
 - **License.** Dữ liệu PinPoint theo CC BY 4.0, ảnh theo CC BY 2.0. Giữ notebook ở chế độ riêng tư và giữ `image_attribution.json` cạnh ảnh.
 - **Tài nguyên Kaggle.** Dùng GPU mà tài khoản được phép sử dụng cho đồ án. Các lệnh dưới đây minh họa cấu hình RTX PRO 6000 của lượt đã ghi nhận.
@@ -52,10 +52,28 @@ kaggle kernels output tnina2612/cs419-pinpoint-shared-qwen -p outputs/kaggle_run
 
 Smoke đạt khi log có đủ các dòng sau:
 
-- `Shared Qwen` với bảng audit 3.536.942.080 tham số;
+- `Shared Qwen` với bảng audit 3.536.942.080 tham số, hoặc 3.571.807.232 khi có LoRA V10;
 - `Encoding the PinPoint gallery (109,600 images)` hoặc số ảnh trừ đi số ảnh không tải được;
 - `Stage 2 20/20`;
 - `Run complete=False`. Giá trị này là đúng, vì bản smoke không bao giờ được coi là hoàn chỉnh.
+
+## Chạy cấu hình cuối, LoRA V10
+
+`configs/shared_qwen_lora_v10.yaml` khác cấu hình mặc định ở adapter của reranker ([ADR 0024](../decisions/0024-choose-lora-v10.md)). Hai notebook CPU giữ nguyên. Chỉ sinh lại notebook RTX:
+
+```powershell
+# Bản smoke 20 query, rồi bản đủ dùng lại index của bản smoke.
+$v10 = @('--config', 'configs/shared_qwen_lora_v10.yaml', '--adapter-from', 'thngtrnnhquc/cir-reranker-lora-v10')
+python kaggle/build_pinpoint_shared_qwen.py @v10 --query-limit 20 --slug cs419-pinpoint-lora-v10-smoke
+python kaggle/build_pinpoint_shared_qwen.py @v10 --slug cs419-pinpoint-lora-v10 `
+    --resume-from tnina2612/cs419-pinpoint-lora-v10-smoke
+```
+
+- `--adapter-from` là notebook train đã lưu adapter. Notebook RTX tìm file có đúng SHA-256 ghi trong YAML và dừng nếu không thấy.
+- **Tài khoản chạy phải mở được cả ba notebook nguồn.** Notebook train thuộc `thngtrnnhquc`, còn hai notebook CPU mặc định thuộc `tnina2612`. Hãy chia sẻ notebook train cho tài khoản chạy trước khi đẩy.
+- Máy sinh notebook cần wheel `peft`, vì notebook RTX tắt Internet. Nếu thiếu: `pip download peft==0.22.0 --no-deps -d artifacts/kaggle/cir-reranker-lora/v9b/upload`.
+- Khi chấm trên máy, thêm `--config configs/shared_qwen_lora_v10.yaml` vào `scripts/score_pinpoint.py`.
+- Lượt [1.000 câu](../experiments/2026-12-24-pinpoint-v10-1000.md) mất khoảng 1,5 giây mỗi câu ở Stage 2, tức khoảng 3,2 giờ cho đủ 7.635 câu. Con số này chưa gồm nạp model và index gallery.
 
 ## Thời gian trên RTX PRO 6000
 
@@ -96,7 +114,7 @@ Trước khi nộp, đối chiếu gallery index với `images.csv` của Privat
 ## Chấm cục bộ
 
 1. Đặt `pinpoint_licensed.parquet` và `index_signatures.txt` từ bản phát hành `059d6e4` trong `data/pinpoint/`. Đăng ký ngay bằng `python -m src.data.pinpoint_dataset data/pinpoint`.
-2. Dùng bộ chấm này cho Shared Qwen gốc hoặc V5. Dùng phiên bản mã và YAML khớp với notebook, thêm `--lora-v5` cho adapter V5. Các biến thể V6/V7 dùng lệnh chấm nêu trong log tương ứng.
+2. Bộ chấm này dùng cho Shared Qwen gốc và cho LoRA V10. Chọn phiên bản mã và YAML khớp với notebook.
 3. Chọn thư mục chứa `run.json` và `stage2.jsonl`. Bộ chấm kiểm tra hash mã nhúng, mã xếp hạng, dữ liệu, cấu hình và kết quả Stage 2. Lượt thiếu truy vấn hoặc có fallback sẽ bị từ chối.
 
 ```powershell
@@ -109,7 +127,7 @@ Mặc định chỉ chấm bản trộn. Kết quả nằm trong `pinpoint_metri
 
 ## Verifier per-condition (ADR 0012)
 
-[So sánh trên CIRR val](../experiments/2026-12-15-cirr-condition-compare.md) đã hoàn tất. Giữ [lượt per-condition](../experiments/2026-12-15-pinpoint-per-condition-full.md) với `configs/shared_qwen_per_condition.yaml` cho phân tích riêng. Khi chấm, dùng đúng YAML và mã nguồn của lượt đó. Không dùng điểm PinPoint để thay đổi phương pháp.
+[So sánh trên CIRR val](../experiments/2026-12-15-cirr-condition-compare.md) đã hoàn tất. Giữ [lượt per-condition](../experiments/2026-12-15-pinpoint-per-condition-full.md) với `configs/shared_qwen_per_condition.yaml` cho phân tích riêng. YAML này đã gỡ khỏi `configs/` ngày 24/12. Khi chấm, chạy `git worktree add <thư-mục> 4fec7e9` để có đúng YAML và mã nguồn của lượt đó, rồi truyền đường dẫn tuyệt đối cho `--run-dir` và `--data-dir`. Không dùng điểm PinPoint để thay đổi phương pháp.
 
 ## Ghi chú cho báo cáo (RR-05)
 

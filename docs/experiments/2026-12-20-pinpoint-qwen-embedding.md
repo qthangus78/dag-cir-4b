@@ -31,4 +31,4 @@ mAP@10 sau khi bỏ ảnh âm khó đạt 0.18875, tăng tương đối 6.33%. N
 | 1 | 6629 | 0.234481 | 0.197748 | 0.261081 | 0.454152 |
 | 2 | 1006 | 0.060002 | 0.044140 | 0.064781 | 0.138835 |
 
-Lượt CPU dùng 103.419 giây để đọc, xác minh đầu vào và tính điểm. Lượt GPU nguồn lập chỉ mục ngoại tuyến trong 1.080,445 giây, mã hóa truy vấn trong 91,745 giây và tìm kiếm trong 208,069 giây. [Nhật ký lượt nguồn](2026-12-18-pinpoint-lora-v5.md)
+Lượt CPU dùng 103.419 giây để đọc, xác minh đầu vào và tính điểm. Lượt GPU nguồn lập chỉ mục ngoại tuyến trong 1.080,445 giây, mã hóa truy vấn trong 91,745 giây và tìm kiếm trong 208,069 giây. Nhật ký lượt nguồn

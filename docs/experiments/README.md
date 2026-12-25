@@ -7,26 +7,32 @@ Ghi mỗi lần chạy vào một file `YYYY-MM-DD-slug.md` theo [_template.md](
 - **Nộp bài.** Dùng bản xuất có `model_mode.valid_for_submission: true` đã qua kiểm tra theo phase. Đối chiếu YAML đã nạp, phạm vi truy vấn và phương pháp trong báo cáo theo [ADR 0018](../decisions/0018-yaml-submission-trace.md).
 - **Báo cáo:** Lượt chạy dùng model thật trên tập con có thể cung cấp số đo theo đúng split và cỡ mẫu dù bản xuất mang cờ `valid_for_submission: false`. Ghi lý do của cờ, phân biệt số đo với ước tính khi replay. Kết quả fallback chỉ dùng để minh họa hoặc kiểm tra kỹ thuật. Nhãn đề xuất offline giữ trạng thái sử dụng riêng theo Q5 và Q7. [Q5 và Q7](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
 
-Các bản YAML P0, P1, Top 50 và RRF nằm trong [configs/](../../configs/). Nhật ký giữ số liệu và lệnh theo phiên chạy. Mã thử nghiệm màu MERIT và hai script theo dõi S1, anchor đã được gỡ. Xem [cách kiểm tra ZIP S1](../research/cir-labeling-kaggle.md) và [bảng dữ liệu hiện tại](../research/external-cir-import.md) trước khi dùng lại kết quả.
+Các bản YAML P0, P1 và Top 50 nằm trong [configs/](../../configs/). Ba bản đã gỡ ngày 24/12 vẫn xem được trong Git. Với RRF và P1 fp16, dùng `git show 79ea9b6:configs/<tên>.yaml`. Với per-condition, dùng `git show 4fec7e9:configs/shared_qwen_per_condition.yaml` để khớp SHA-256 của lượt chạy. Nhật ký giữ số liệu và lệnh theo phiên chạy. Mã thử nghiệm màu MERIT và hai script theo dõi S1, anchor đã được gỡ. Xem [cách kiểm tra ZIP S1](../research/cir-labeling-kaggle.md) và [bảng dữ liệu hiện tại](../research/external-cir-import.md) trước khi dùng lại kết quả.
+
+**Script đã gỡ ngày 24/12/2026.** Các log V7, V8, V9-C, CORE 2B, Huy A9 + V7 và so sánh hai ảnh ở hạng 10 và 11 còn ghi lệnh gọi script không còn trong `kaggle/`. Những script này chưa từng được commit. Mã train đã chạy của từng bản nằm trong notebook ở `artifacts/kaggle/cir-reranker-lora/run-v7/`, `run-v7-resume/`, `run-v8/`, `run-v9c/` và `run-core2b-ap10/`. Notebook CORE listwise chỉ có trên Kaggle. YAML của V8, V9-C và CORE AP@10 nằm trong chính các notebook đó. Trọng số V5, V6, V8, V9-C và hai head đối chiếu ảnh cũng đã gỡ, còn giữ điểm và thứ hạng. Mã chấm PinPoint V7 nằm trong `outputs/kaggle_pinpoint/cs419-pinpoint-lora-v7-part1/` và `part2/`. Hai lượt còn lại chỉ có bản trên Kaggle.
 
 Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lược-chinh-phục-điểm-tối-đa-100--20-bonus).
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
-| 2026-12-20 | [LoRA V5, V6 và V7 trên CIR Visual500 val](2026-12-20-cir-visual500-val-lora-v5-v6-v7.md) | Visual500 val (1.060) | Chờ Kaggle | Chờ Kaggle | 268 câu CIRR có nhiều ảnh đúng. Ba checkpoint dùng cùng gallery và top 50. |
+| 2026-12-24 | [LoRA V10 và bản ghép V10 + V9-C trên PinPoint](2026-12-24-pinpoint-v10-1000.md) | PinPoint, 1.000 query | 22,64% | 28,75% | Overall V10 sau trộn 0,248869, hơn V9-C 0,0126. Bản ghép V10 + V9-C 0,247182, không hơn V10. |
+| 2026-12-24 | [LoRA V10 học thứ tự từ Qwen 8B](2026-12-24-reranker-lora-v10.md) | Visual 1.212 | 51,30% | 70,22% | Overall 0,548428, hòa với CORE epoch 2. Tính lại trên CPU, trung bình điểm V10 và V9-C đạt 0,564861 với 3.606.672.384 tham số. |
+| 2026-12-24 | [CORE 2B train tiếp với loss listwise](2026-12-24-core2b-listwise.md) | Visual 1.212 | 51,38% | 69,53% | Overall epoch 2 là 0,548533, hòa với CORE epoch 2 (0,548959). MERIT giảm 0,028. Giữ CORE epoch 2. |
+| 2026-12-24 | [Vì sao LoRA không tăng điểm PinPoint](2026-12-24-pinpoint-gap-diagnosis.md) | PinPoint 7.635, CIRR val, Visual 1.212 | — | — | Phân rã ranking đã khóa. Zero-shot 0,2360 cao hơn V5–V7. Stage 1 bỏ sót 60,5% ảnh đúng. KD chiếm 0,9% loss. |
+| 2026-12-23 | [CORE 2B AP10 trên PinPoint](2026-12-23-pinpoint-core2b-ap10-1000.md) | PinPoint, 1.000 query | — | — | Kaggle nhận phiên 1, dùng mẫu và shortlist V9-C. |
+| 2026-12-23 | [LoRA CORE 2B với AP@10](2026-12-23-core2b-ap10.md) | Visual 1.212 | 51,51% | 70,13% | Resume đủ 1.461 bước. Overall 0,548959. Đối chiếu 1.070 câu có positive trong top 50 với V9-C. |
+| 2026-12-22 | [LoRA V9-C trên PinPoint](2026-12-22-pinpoint-v9c-1000.md) | PinPoint, 1.000 query | 20,49% | 26,70% | Overall V9-C sau trộn 0,236241. Đã đối chiếu 1.000 ranking. |
+| 2026-12-22 | [LoRA V9-C](2026-12-22-reranker-lora-v9c.md) | Visual 1.212 | — | — | 26.453 lượt cặp KD, Kaggle đã nhận phiên 1. |
+| 2026-12-22 | LoRA V9-B ([kế hoạch](../research/2026-12-22-v9b-training-plan.md)) | Visual 1.212 | — | — | Kaggle của Thắng đã nhận phiên 1. |
+| 2026-12-21 | [Tiếp tục chấm teacher V8 trên Kaggle](2026-12-21-v8-teacher-resume.md) | Roster train V8, 9.601 query còn lại | — | — | Kaggle nhận phiên 2 của cả hai notebook ngày 22/12 sau khi chỉnh ảnh Docker. Tái sử dụng vector gallery và 1.960 top 20. |
+| 2026-12-21 | [Đối chiếu điểm Qwen V8 và fusion](2026-12-21-v8-score-fusion-replay.md) | Visual 1.212 | 51,21% | 70,23% | i-CIR có 521 lượt âm top 10 đã xuất hiện từ điểm Qwen và 120 lượt xuất hiện thêm sau fusion. |
+| 2026-12-21 | [LoRA V8 với OACIRR](2026-12-21-reranker-lora-v8.md) | Visual 1.212, gồm 152 truy vấn i-CIR | 51,21% | 70,23% | Overall 0,545551. Epoch 3 được chọn trên CIRR val 561. CIRR held đạt Overall 0,747779. |
 | 2026-12-20 | [So sánh LoRA V5, V6 và V7 trên CIRR val](2026-12-20-cirr-val-lora-v5-v6-v7.md) | CIRR val (4.181) | Chờ V6 | Chờ V6 | Chấm thêm 3.112 câu V6 với cùng Stage 1. |
 | 2026-12-20 | [Qwen embedding gốc trên PinPoint](2026-12-20-pinpoint-qwen-embedding.md) | PinPoint, 7.635 truy vấn | 17,75% | 23,52% | Overall 0.211514. Chấm Stage 1 trên CPU Kaggle của Bảo. |
 | 2026-12-19 | [PinPoint với Huy A9 và LoRA V7](2026-12-19-pinpoint-huy-a9-lora-v7.md) | PinPoint, 7.635 câu | 17,46% | 23,19% | Overall 0,206184. Dùng lại 5.180 xếp hạng từ Quick Save và chấm đủ 2.455 câu còn lại. |
 | 2026-12-19 | [LoRA V7 và phiên khôi phục](2026-12-19-reranker-lora-v7.md) | CIRR val (4.181) và ba tập chẩn đoán | 0,704617 | 0,916766 | Adapter bước 936. Overall sau trộn 0,738139 trên CIRR val và 0,731719 trên 110 câu MERIT proxy. |
 | 2026-12-19 | [PinPoint LoRA V7 theo hai phần](2026-12-19-pinpoint-lora-v7.md) | PinPoint, 7.635 câu | 20,05% | 25,54% | Overall 0,229964 sau khi gộp hai phần, bước 936. Chỉ dùng cho nghiên cứu. |
-| 2026-12-19 | [PinPoint LoRA V6](2026-12-19-pinpoint-lora-v6.md) | PinPoint, 7.635 câu | 19,45% | 24,78% | Overall 0,225613 sau trộn, bước 2.814. Chỉ dùng cho nghiên cứu. |
-| 2026-12-18 | [LoRA V6, phiên 6](2026-12-18-reranker-lora-v6.md) | CIRR val, 561 câu chọn checkpoint | 72,17% | 91,62% | Overall 0,753561. Đã chấm riêng 508/3.620 câu còn lại. |
-| 2026-12-18 | [PinPoint LoRA v5, toàn tập](2026-12-18-pinpoint-lora-v5.md#kết-quả-frozen-v5-trên-toàn-bộ-pinpoint) | PinPoint, 7.635 truy vấn | 19,72% | 25,13% | Overall 0,227240 theo log Frozen v5. Chỉ dùng cho nghiên cứu. |
-| 2026-12-18 | [PinPoint LoRA v5, tập con đã lưu](2026-12-18-pinpoint-lora-v5.md) | PinPoint, 3.472/7.635 truy vấn | 22,93% | 28,81% | Overall 0,265178 trên 3.472 ID đầu tiên. Báo cáo nghiên cứu riêng. |
-| 2026-12-18 | [Chạy tiếp LoRA trên Kaggle v5](2026-12-17-reranker-lora-7h.md#chạy-tiếp-trên-kaggle-ngày-18122026) | CIRR val, 4.181 truy vấn | 71,67% | 92,16% | Hoàn tất 1.953 bước. Trộn điểm LoRA tăng 6,88 điểm phần trăm mAP@10 so với bản gốc. Có 561 truy vấn dùng để chọn checkpoint. |
-| 2026-12-17 | [LoRA reranker, tối đa bảy giờ GPU](2026-12-17-reranker-lora-7h.md) | CIRR val, 561 truy vấn tune | 71,10% | 90,91% | V3 lỗi sau khi ghi log bước 1.050. Điểm trộn tại bước 651, tăng 7,22 điểm phần trăm mAP@10 so với bản gốc cùng tập. Checkpoint mới nhất ở bước 1.000. |
 | 2026-12-15 | [Mở rộng gallery MERIT theo nhãn](2026-12-15-merit-multi.md) | MERIT train, 1.891 truy vấn | — | — | Thêm 1.156 truy vấn. Gallery MERIT tăng từ 2.408 lên 7.578 ảnh, giữ riêng 110 truy vấn đánh giá. |
-| 2026-12-15 | [Các lượt kiểm tra màu MERIT v3 và v4](2026-12-15-merit-color-cpu-v3-all.md) | 845 truy vấn train và val | — | — | V3 xác nhận thêm 2/940 GT ở phần 02 đã xem trước. V4 xác nhận thêm 1 GT trên toàn mẫu và giữ cùng kết quả trên val. |
 | 2026-12-15 | [Chạy lại PinPoint holistic ở HEAD](2026-12-15-pinpoint-holistic-head.md) | PinPoint, 7.635 query | 20,93% | 26,72% | Lần chấm duy nhất trước hạn, Overall 0,2360. Commit sạch `f996af0`, `complete=true`, top 50 trùng hoàn toàn với v1, P95 1,98 s. |
 | 2026-12-15 | [So sánh verifier holistic và per-condition](2026-12-15-cirr-condition-compare.md) | CIRR val, 4.181 query | 64,77% | 89,50% | Số liệu của holistic/fused. Per-condition `geomean+h+s0.5/fused` đạt 64,49%, ΔAP@10 −0,27 [−0,47; −0,08], nên giữ holistic (ADR 0012). |
 | 2026-12-15 | [Inference PinPoint với verifier per-condition](2026-12-15-pinpoint-per-condition-full.md) | PinPoint, 7.635 query | — | — | Ablation, chấm sau 23/12. `complete=true`, 1.094 query đi đường per-condition, Stage 2 P95 3,55 s. |
@@ -53,6 +59,23 @@ Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lượ
 | 2026-11-25 và 12-03 | [Kiểm chứng P1 và đối chứng rerank đủ top-50](2026-11-25-p1-heldout-shard7.md) | CIRR val, shard 7/14 (299) | 0,6459 | 0,8696 | P1 chấm 21,56 ứng viên. mAP@10 của P0 lịch sử là 0,6543. Đối chứng cùng fusion và đủ top-50 đạt 0,6559. Log có pilot 16 câu và kiểm tra tích hợp RRF. |
 | 2026-11-25 | [P0 baseline tầng 1, BGE-VL gốc](2026-11-25-p0-stage1-baseline-cirr-val.md) | CIRR val | 0.5500 | 0.8225 | R@1 0.4195, R@50 0.9515; 117 ms/truy vấn |
 | 2026-11-25 | [P0 reranker Qwen3-VL-Reranker-2B + quét fusion/gate](2026-11-25-p0-rerank-cirr-val-subset.md) | CIRR val, tập con shard 0/14 (299) | 0.6813 | 0.8796 | R@1 0.5719 (tầng 1 cùng tập 0.4482); 15,5 s/truy vấn. Gate mặc định chỉ cắt 8,7%. α 0,8 + margin 0,015 + min_k 15: mAP@10 0.6936 với 20,7 ứng viên (in-sample) |
+
+## Hướng đã dừng, log đã gỡ ngày 24/12/2026
+
+Mỗi dòng giữ lại kết quả chính để dùng trong phần phân tích thất bại của báo cáo. Hai log ngày 15/12 và 20/12 còn trong Git, xem bằng `git show 79ea9b6:docs/experiments/<tên>.md`. Các log còn lại chưa từng được commit.
+
+Head epoch 2 trên CORE được chọn trên Visual 1.212 trước khi chấm PinPoint. Hai dòng PinPoint chỉ báo cáo cấu hình đã khóa đó, không dùng để chọn phương pháp ([ADR 0016](../decisions/0016-pinpoint-evaluation.md)).
+
+| Ngày | Thí nghiệm | Tập đo | Kết quả | Nguồn |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-23 | Head đối chiếu ảnh trên CORE 2B (49.858.306 tham số) | Visual 1.212 | Overall 0,550169 với head epoch 2, 0,548991 không head. Chênh +0,0012, khoảng tin cậy 95% [+0,00003; +0,0027], bootstrap 10.000 lần theo 998 nhóm ảnh tham chiếu. Epoch được chọn trên chính tập này nên mức tăng có thể lạc quan. | [Kaggle](https://www.kaggle.com/code/thngtrnnhquc/cir-core-2b-comparison-head/versions/1) · [output](../../artifacts/kaggle/cir-reranker-lora/core2b-comparison-v1/cir_core2b_head/summary.json) |
+| 2026-12-23 | Head trên CORE 2B, Embed 60 rồi chấm 50 | PinPoint, 1.000 query | Overall sau trộn 0,234540 với head, 0,234449 không head. Khoảng tin cậy 95% của chênh lệch [−0,0002; +0,0006]. | [Kaggle](https://www.kaggle.com/code/thngtrnnhquc/cs419-pinpoint-core2b-head-60-50/versions/1) · [output](../../artifacts/kaggle/cir-reranker-lora/core2b-head-pinpoint-1000/results-v1) |
+| 2026-12-23 | Head trên CORE 2B, chấm đủ top 60 | PinPoint, 1.000 query | Overall sau trộn 0,236509 với head, 0,236147 không head. | [Kaggle](https://www.kaggle.com/code/thngtrnnhquc/cs419-pinpoint-core2b-head-60-50-delta/versions/1) · [output](../../artifacts/kaggle/cir-reranker-lora/core2b-head-pinpoint-1000/delta-results-v1) |
+| 2026-12-23 | Chạy thử Qwen Embed ghép CORE 2B | 2 truy vấn | Chỉ xác nhận luồng chạy, tổng 3.536.942.080 tham số. | [output](../../outputs/core2b_smoke/result.json) |
+| 2026-12-21 | Head đối chiếu ảnh trên V8 | Visual 1.212 | Overall 0,545961 với head epoch 2, 0,546671 không head. Chênh −0,0007, khoảng tin cậy 95% [−0,0020; +0,0001]. AP@10 tăng ở 29 câu, giảm ở 34 câu. | [Kaggle](https://www.kaggle.com/code/bonguynvnl/cir-v8-comparison/versions/2/log) · [output](../../artifacts/kaggle/cir-reranker-lora/download-comparison) |
+| 2026-12-21 | So sánh hai ảnh ở hạng 10 và 11 bằng V8 | Visual 1.212 | 0/1.212 câu đổi hạng. Cả 605 cặp đều chọn vị trí A khi đảo thứ tự, cho thấy thiên lệch vị trí. | [Kaggle](https://www.kaggle.com/code/bonguynvnl/cir-v8-boundary/versions/1) |
+| 2026-12-20 | LoRA V5, V6 và V7 trên Visual500 val | 1.060 truy vấn | Chưa thu điểm từ Kaggle. | Git: `2026-12-20-cir-visual500-val-lora-v5-v6-v7` |
+| 2026-12-15 | Quy tắc màu MERIT v3 và v4 trên CPU | 845 truy vấn, 940 GT | V3 xác nhận thêm 2 GT đã xem trước, 0 GT trên sáu phần mới. V4 thêm 1 GT so với V3. | Git: `2026-12-15-merit-color-cpu-v3-all` |
 
 ## Thí nghiệm lịch sử
 

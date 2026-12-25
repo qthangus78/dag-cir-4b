@@ -38,7 +38,7 @@ Lệnh train, index, retrieval đầy đủ tham số: `README.md` §3.
 ## Cấu trúc
 
 - `src/` thư viện: `data/`, `models/`, `indexing/`, `pipeline/`, `training/`, `evaluation/`, `submission/`
-- `scripts/` CLI. `configs/` YAML. Dựng index, truy hồi và demo mặc định dùng `shared_qwen_huy_phuc.yaml` với truy hồi `--phase all`. Train DAG head dùng `default_4b_pipeline.yaml` của nhánh BGE.
+- `scripts/` CLI. `configs/` YAML. Dựng index, truy hồi và demo mặc định dùng `shared_qwen_huy_phuc.yaml` với truy hồi `--phase all`. Cấu hình cuối để nộp là `shared_qwen_lora_v10.yaml`, cần adapter trong `checkpoints/reranker_lora_v10/` (README §3). Train DAG head dùng `default_4b_pipeline.yaml` của nhánh BGE.
 - `app/` web demo FastAPI. `tests/` bộ unittest
 - `docs/` tri thức dự án. Bản đồ ở `docs/README.md`
 - Sinh ra khi chạy, không commit: `data/CIRR/`, `data/pinpoint/`, `checkpoints/`, `artifacts/`, `outputs/`, `kaggle/cir_labels.ipynb`, `.cs419/`

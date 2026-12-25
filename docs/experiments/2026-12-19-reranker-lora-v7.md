@@ -6,7 +6,7 @@ Kaggle nhận [phiên riêng tư số 7](https://www.kaggle.com/code/bonguynvnl/
 
 - [Kế hoạch V7](../research/2026-12-19-reranker-lora-v7.md) kiểm tra tác động chung của việc tăng tỷ lệ truy vấn nhiều đích và giảm trọng số nhãn chưa xác minh. [YAML V7](../../configs/reranker_lora_v7.yaml) ghi đè [LoRA nền](../../configs/reranker_lora.yaml). Seed 42, Qwen gốc, LoRA hạng 16, AdamW, LR đỉnh 0,00005, warmup 28 bước. Chỉ đánh giá adapter cuối sau 936 bước và 85.513 lượt cặp.
 - Commit `c85e9af`, cây Git có thay đổi. SHA-256 mã nhúng `797876849bb1d62eea7713857c2e0f3e2c3a6a9b99d6b5f22137edbba772975d`. SHA-256 [notebook](../../artifacts/kaggle/cir-reranker-lora/run-v7/cir-reranker-lora.ipynb) `0c1b81ee89f745efadc113c3ef6d24fced4582304c847fff2aa51ede48dcc24c`.
-- Gói ảnh và model offline như [V6](2026-12-18-reranker-lora-v6.md). Tệp nhãn bổ sung nhúng riêng có SHA-256 `4709d772503e92e937d00aa26e9e680e5c35f336e835faf8768fa845bd4490a7`. Đã xác minh hai hash thứ tự, loại 1.004 âm CIRR, giữ 32 cặp mức 0,2 và kiểm tra 41 ánh xạ MERIT theo pixel. Không dùng PinPoint.
+- Gói ảnh và model offline như V6. Tệp nhãn bổ sung nhúng riêng có SHA-256 `4709d772503e92e937d00aa26e9e680e5c35f336e835faf8768fa845bd4490a7`. Đã xác minh hai hash thứ tự, loại 1.004 âm CIRR, giữ 32 cặp mức 0,2 và kiểm tra 41 ánh xạ MERIT theo pixel. Không dùng PinPoint.
 - Yêu cầu một RTX PRO 6000, BF16 native, Internet tắt, tối đa 21.600 giây, dành 20 phút cuối để lưu. Mỗi bước tối đa 16 query, mỗi microbatch tối đa 32 cặp và 16.384 token. Chặn fallback và giữ `valid_for_submission: false` vì dùng nhãn bổ sung theo [ADR 0010](../decisions/0010-offline-label-distillation.md).
 
 ## Lệnh đã chạy
@@ -20,7 +20,7 @@ kaggle kernels push -p artifacts/kaggle/cir-reranker-lora/run-v7 --accelerator N
 
 ## Kết quả kiểm tra tại máy
 
-[184 unit test đạt](../../artifacts/kaggle/cir-reranker-lora/tests-v7.log). [Kiểm tra CPU](../../artifacts/kaggle/cir-reranker-lora/v7/preflight.json) trên 10.475 truy vấn phân biệt cho prompt dài nhất 891 token, nhóm lớn nhất sau đệm 12.320 token. Đã kiểm tra lưu và nạp lại adapter PEFT và RNG trên CPU, biên dịch mã nhúng và kiểm tra lệnh khởi động. Phát lại thứ hạng V5 qua phần tính điểm V7 cho Overall sau trộn 0,749137 trên CIRR val, khớp báo cáo V5. Không chạy train thử.
+184 unit test đạt. [Kiểm tra CPU](../../artifacts/kaggle/cir-reranker-lora/v7/preflight.json) trên 10.475 truy vấn phân biệt cho prompt dài nhất 891 token, nhóm lớn nhất sau đệm 12.320 token. Đã kiểm tra lưu và nạp lại adapter PEFT và RNG trên CPU, biên dịch mã nhúng và kiểm tra lệnh khởi động. Phát lại thứ hạng V5 qua phần tính điểm V7 cho Overall sau trộn 0,749137 trên CIRR val, khớp báo cáo V5. Không chạy train thử.
 
 ## Kết quả GPU
 
@@ -32,9 +32,9 @@ Theo [manifest](../../artifacts/kaggle/cir-reranker-lora/download-v7/output/cir_
 
 Kaggle nhận [V7 Resume phiên 1](https://www.kaggle.com/code/bonguynvnl/cir-reranker-lora-v7-resume/versions/1/log) lúc 10 giờ 53 phút 22 giây UTC+7, trạng thái ban đầu `QUEUED`. Đã tải lại và đối chiếu cả sáu cell và nguồn đầu vào. Notebook riêng tư, Internet tắt, yêu cầu một RTX PRO 6000 trong tối đa 21.600 giây. Đây là phiên phục hồi bổ sung do nhóm yêu cầu sau sự cố ghi đĩa. Mốc 936 và toàn bộ cấu hình huấn luyện giữ nguyên.
 
-- Commit `e304544`, cây Git có thay đổi. [Builder](../../kaggle/build_reranker_lora_v7_resume.py) giữ nguyên gói V7 cũ ngoại trừ `lora_vision.py` và `lora_v7_train.py`. SHA-256 gói mới `5c67bebe72e2954a32d97e59b458dc997cc81ac3fc72ae9aa8d8bf8290859319`, notebook `9b5d18b50d60ce302418dcd215d87c574e655ff49bdd26ac9451a958a56b4aa0`.
+- Commit `e304544`, cây Git có thay đổi. Builder `build_reranker_lora_v7_resume.py` (đã gỡ ngày 24/12) giữ nguyên gói V7 cũ ngoại trừ `lora_vision.py` và `lora_v7_train.py`. SHA-256 gói mới `5c67bebe72e2954a32d97e59b458dc997cc81ac3fc72ae9aa8d8bf8290859319`, notebook `9b5d18b50d60ce302418dcd215d87c574e655ff49bdd26ac9451a958a56b4aa0`.
 - Dùng Output của notebook cũ làm input, khóa SHA-256 của `last/state.json` tại `bb79e986028ee42bd560cb9c2d4d857f9299e624c5cb9333a706d2b9d8118aea`. Kiểm tra mã nguồn gốc khi nạp, ghi mã nguồn mới khi lưu. Cache vision chỉ dùng RAM, giới hạn 8 GiB mỗi cache. Giữ `valid_for_submission: false` theo ADR 0010.
-- [187 unit test đạt](../../artifacts/kaggle/cir-reranker-lora/tests-v7-resume.log), [demo CPU offline đạt](../../artifacts/kaggle/cir-reranker-lora/demo-v7-resume.log). Đã chạy cell kiểm tra trên Output thật và mô phỏng lệnh khởi động tại máy.
+- 187 unit test đạt, demo CPU offline đạt. Đã chạy cell kiểm tra trên Output thật và mô phỏng lệnh khởi động tại máy.
 
 ```powershell
 kaggle -W kernels output bonguynvnl/cir-reranker-lora -p artifacts/kaggle/cir-reranker-lora/download-v7/output --page-size 100 --file-pattern '^(?!.*previous/.*(?:safetensors|resume.pt)).*' -q

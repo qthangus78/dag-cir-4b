@@ -43,6 +43,8 @@ Tra hạn chính thức trong [yêu cầu môn học §10](requirements.md#10-li
 
 **Shared Qwen mặc định.** [Cấu hình truy hồi](../configs/shared_qwen_huy_phuc.yaml) mã hóa tất cả ảnh tham chiếu và câu sửa đổi bằng Qwen3-VL-Embedding-2B, lấy top 50 qua FAISS FlatIP 2.048 chiều rồi chấm và trộn điểm. Qwen3-VL-Reranker-2B dùng chung bộ mã hóa ảnh và embedding token với nhánh truy hồi. Tổng đo trực tiếp là **3.536.942.080 tham số**. Cấu hình tắt DAG head và gate, chạy hai tầng cùng tiến trình với `--phase all`. [ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md)
 
+**Cấu hình cuối để nộp.** [shared_qwen_lora_v10.yaml](../configs/shared_qwen_lora_v10.yaml) là cấu hình trên cộng adapter LoRA V10 của reranker, tổng 3.571.807.232 tham số ([ADR 0024](decisions/0024-choose-lora-v10.md)). Adapter không nằm trong Git, cách đặt file ở [README](../README.md#final-configuration-lora-v10).
+
 **Nhánh BGE-VL và DAG head.** P0/P1 tắt head để làm đối chứng. [Cấu hình huấn luyện BGE](../configs/default_4b_pipeline.yaml) bật head. Khi truy hồi nghiêm ngặt, dùng checkpoint được chỉ định và index của nhánh BGE. [Kiến trúc và ngân sách](team-masterplan.md#4-kiến-trúc-và-ngân-sách-tham-số)
 
 **Rà nhãn offline.** S1, reranker 8B và bộ chấm 32B phục vụ tạo và rà nhãn ngoại tuyến theo ADR 0015. Bản xuất nghiên cứu giữ `train_eligible: false` và `valid_for_submission: false`. ADR 0010 mô tả cách đưa nhãn dương cuối vào bản train distillation. Xem [quy trình CIRR](research/cir-labeling-kaggle.md) và [quy trình tập ngoài](experiments/2026-12-14-external-cir.md).
@@ -193,7 +195,7 @@ File: [../src/evaluation/metrics.py](../src/evaluation/metrics.py).
 | [run_demo_check.py](../scripts/run_demo_check.py) | Bộ ảnh tổng hợp 22 ảnh, 4 truy vấn | Smoke test trên CPU |
 | [app/server.py](../app/server.py) | FastAPI "ComposeSearch Studio" | Dùng `shared_qwen_huy_phuc.yaml` và cho phép fallback (xem §6) |
 
-**Config.** [default_4b_pipeline.yaml](../configs/default_4b_pipeline.yaml) dành cho train DAG head và các lượt BGE có head. Các đối chứng P0, P1, Top 50 và RRF được lưu nguyên bản trong [configs/](../configs/). Khi thay đổi thông số, tạo bản mới để giữ checksum của lượt cũ.
+**Config.** [default_4b_pipeline.yaml](../configs/default_4b_pipeline.yaml) dành cho train DAG head và các lượt BGE có head. Các đối chứng P0, P1 và Top 50 được lưu nguyên bản trong [configs/](../configs/). Khi thay đổi thông số, tạo bản mới để giữ checksum của lượt cũ.
 
 ---
 

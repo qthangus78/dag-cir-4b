@@ -8,7 +8,7 @@ Chỉnh câu tiếng Anh cho tự nhiên và giữ nguyên ý định tìm kiế
 
 Ngày 17/12/2026 đã thay 800 câu trong các manifest train nghiên cứu. Lấy 428 ID từ hai lô cũ sau khi loại 72 ID trùng, ưu tiên 372 câu V3 và sửa 58 câu theo điều kiện gốc bằng quy tắc CPU. Còn 1.061 câu hai ảnh và 30 câu ba ảnh. Tệp cục bộ `data/external_cir/merit_rewrites.json` lưu câu gốc, câu mới và thứ tự tham chiếu sau khi ghép. Giữ tệp này khi chạy lại `scripts/export_cir_review.py` để đối chiếu teacher trên câu gốc. ZIP review đánh dấu câu đã xử lý bằng trường `rewritten_text` khác rỗng.
 
-Xem các manifest và ZIP review trước khi sửa trong `outputs/merit_merge800/backup/`. Bản sao này không còn ZIP ảnh train. Đối chiếu từng câu sửa tại `outputs/merit_merge800/repairs.jsonl`. Trong summary distillation của lần ghép này, `inputs_sha256` ghi đầu vào lịch sử, `merit_rewrites` ghi hash ngay trước và sau khi sửa. Chỉ sử dụng cho nghiên cứu ngoại tuyến khi Q7 còn mở. Chưa có kết quả chấm người độc lập cho toàn bộ 800 câu.
+Bản sao manifest và ZIP review trước khi sửa (`outputs/merit_merge800/backup/`) đã được xóa ngày 24/12/2026 theo yêu cầu của nhóm. Câu gốc của 800 câu còn trong `data/external_cir/merit_rewrites.json`. Đối chiếu từng câu sửa tại `outputs/merit_merge800/repairs.jsonl`. Trong summary distillation của lần ghép này, `inputs_sha256` ghi đầu vào lịch sử, `merit_rewrites` ghi hash ngay trước và sau khi sửa. Chỉ sử dụng cho nghiên cứu ngoại tuyến khi Q7 còn mở. Chưa có kết quả chấm người độc lập cho toàn bộ 800 câu.
 
 Trong `outputs/cir_review/MERIT_queries.zip`, cả 1.891 câu ở trường `text_to_rewrite` đều bắt đầu bằng “Find a product of” và không câu nào có dấu hỏi. Có 1.861 câu dùng hai ảnh và 30 câu dùng ba ảnh.
 

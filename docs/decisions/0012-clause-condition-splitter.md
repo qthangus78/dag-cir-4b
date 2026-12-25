@@ -27,7 +27,7 @@ Vì vậy các lượt kể trên chưa đo được nhánh per-condition.
    - Query nhiều ảnh nêu rõ từng ảnh vẫn dùng `explicit-image-roles-v1`.
 2. **Thêm config `configs/shared_qwen_per_condition.yaml`.** Config này chỉ khác `shared_qwen_huy_phuc.yaml` ở dòng `condition_scoring.splitter: clauses`. Cách gộp điểm là geomean có holistic, giữ nguyên như ADR 0008.
 3. **Luật chọn phương pháp, chốt trước khi chạy:**
-   - So sánh trên toàn bộ 4.181 query CIRR val, cùng danh sách ứng viên Stage 1. Mọi biến thể đều được replay từ điểm thô của một lần chạy (`kaggle/cirr_condition_compare.py`).
+   - So sánh trên toàn bộ 4.181 query CIRR val, cùng danh sách ứng viên Stage 1. Mọi biến thể đều được replay từ điểm thô của một lần chạy (`kaggle/cirr_condition_compare.py`, xem bằng `git show 79ea9b6:kaggle/cirr_condition_compare.py`).
    - **Chọn per-condition** khi biến thể `geomean+h+s0.5/fused` có mAP@10 cao hơn `holistic/fused` **và** cận dưới của khoảng tin cậy 95% (bootstrap cặp theo query) lớn hơn 0.
    - Các biến thể gộp điểm khác (mean, min, có hoặc không có holistic) chỉ để tham khảo. Nếu nhóm muốn đổi sang một biến thể khác, phải ghi rõ rằng biến thể đó được chọn trên chính CIRR val, nên con số sẽ lạc quan.
    - Không dùng nhãn hay câu mô tả PinPoint cho quyết định này (DR-02).
@@ -46,7 +46,7 @@ Lượt chạy `tnina2612/cs419-cirr-condition-compare` (commit `4fec7e9`) so s�
 | Query được tách (719) | 65,60 | 64,02 | −1,59 [−2,73; −0,44] |
 
 - Theo luật ở mục 3, per-condition không đạt: mAP@10 thấp hơn, và cả khoảng tin cậy nằm dưới 0. Mọi biến thể gộp điểm khác cũng thua holistic.
-- Cấu hình mặc định vẫn là `configs/shared_qwen_huy_phuc.yaml`. Config `shared_qwen_per_condition.yaml` và lượt PinPoint `tnina2612/cs419-pinpoint-per-condition` được giữ lại làm ablation.
+- Cấu hình mặc định vẫn là `configs/shared_qwen_huy_phuc.yaml`. Config `shared_qwen_per_condition.yaml` và lượt PinPoint `tnina2612/cs419-pinpoint-per-condition` được giữ lại làm ablation. Từ ngày 24/12, YAML này chỉ còn trong Git (commit `4fec7e9`). Muốn chạy lại, thêm `splitter: clauses` vào `condition_scoring` trong một bản sao của cấu hình mặc định.
 
 ## Hệ quả
 

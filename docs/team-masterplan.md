@@ -114,7 +114,24 @@ Nguồn số tham số và điều kiện kiểm chứng GPU nằm trong [ADR 00
 
 Hai checkpoint dùng giấy phép Apache-2.0. Xem [ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md) để biết revision và cách audit.
 
-Nhánh [LoRA nghiên cứu](decisions/0013-reranker-lora.md) cộng 17.432.576 tham số decoder, dự kiến tổng 3.554.374.656 và còn 445.625.344 dưới trần. Cấu hình nộp bài giữ nguyên.
+### Ngân sách cấu hình cuối, có LoRA V10
+
+| Thành phần | Tham số |
+| --- | ---: |
+| Shared Qwen, bảng trên | 3.536.942.080 |
+| LoRA V10 trong decoder xác minh | 34.865.152 |
+| **Tổng** | **3.571.807.232** |
+| **Còn lại dưới trần 4B** | **428.192.768** |
+
+Cấu hình là [shared_qwen_lora_v10.yaml](../configs/shared_qwen_lora_v10.yaml), chọn theo [ADR 0024](decisions/0024-choose-lora-v10.md). `PipelineComplianceAuditor` đếm adapter trực tiếp trên model đã nạp.
+
+### Các nhánh đã thử, không dùng để nộp
+
+Nhánh [LoRA nghiên cứu](decisions/0013-reranker-lora.md) cộng 17.432.576 tham số decoder, dự kiến tổng 3.554.374.656 và còn 445.625.344 dưới trần.
+
+[V8 nghiên cứu](decisions/0019-reranker-lora-v8.md) dùng một adapter rank 32 gồm 34.865.152 tham số. Tổng dự kiến 3.571.807.232, còn 428.192.768. Kiểm kê lại trên model khi chạy.
+
+[CORE 2B nghiên cứu](decisions/0021-core2b-ap10.md) dùng decoder CORE CC BY 4.0, chia sẻ bộ mã hóa ảnh và bảng token đã kiểm chứng với Qwen Embed. Với adapter rank 32, tổng dự kiến là 3.571.807.232 tham số. Notebook train và notebook đánh giá đều kiểm kê model trực tiếp.
 
 Bản nghiên cứu [Huy A9 và LoRA V7](decisions/0017-huy-a9-lora-v7-cache.md) cộng 6.422.528 tham số cho hai adapter truy hồi. Tổng dự kiến 3.560.797.184, còn 439.202.816 dưới trần. Notebook kiểm kê cả hai adapter và các module dùng chung trước khi xuất ranking.
 

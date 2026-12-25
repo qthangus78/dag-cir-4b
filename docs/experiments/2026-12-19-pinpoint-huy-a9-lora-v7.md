@@ -33,7 +33,7 @@ kaggle -W kernels push -p outputs/kaggle_pinpoint/cs419-pinpoint-a9-lora-v7-resu
 
 ## Điểm toàn bộ 7.635 câu
 
-Đã tải [điểm JSON](../../outputs/kaggle_pinpoint/results/bao-a9-v7-full-7635/pinpoint_a9_v7/pinpoint_metrics.json) và [manifest](../../outputs/kaggle_pinpoint/results/bao-a9-v7-full-7635/pinpoint_a9_v7/run.json) của phiên tiếp tục. Manifest ghi `complete: true`, `labels_scored: true`, `fallback_mode: false` và `valid_for_submission: false` cho lượt nghiên cứu trên cây mã có thay đổi. Stage 2 SHA-256 theo manifest là `a3e373433ad9f325d23351760992620f02aa486b2db35baf558bb7e0709aae3e`. Trên toàn bộ lượt, 216.820 cặp dùng lại điểm V7 và 164.930 cặp được GPU chấm mới.
+Đã tải điểm JSON và manifest của phiên tiếp tục. Bản cục bộ của các lượt A9 + V7 đã được xóa ngày 24/12/2026 theo yêu cầu của nhóm, có thể tải lại bằng lệnh bên dưới. Manifest ghi `complete: true`, `labels_scored: true`, `fallback_mode: false` và `valid_for_submission: false` cho lượt nghiên cứu trên cây mã có thay đổi. Stage 2 SHA-256 theo manifest là `a3e373433ad9f325d23351760992620f02aa486b2db35baf558bb7e0709aae3e`. Trên toàn bộ lượt, 216.820 cặp dùng lại điểm V7 và 164.930 cặp được GPU chấm mới.
 
 ```powershell
 kaggle -W kernels output bonguynvnl/cs419-pinpoint-a9-lora-v7-resume/1 -p outputs/kaggle_pinpoint/results/bao-a9-v7-full-7635 --file-pattern '(run\.json|pinpoint_metrics\.json)$' --page-size 100

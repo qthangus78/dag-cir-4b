@@ -127,7 +127,7 @@ Kaggle báo COMPLETE cho cả bảy phiên khi kiểm tra lúc 07:12. Đã chạ
 | Âm khó chấm âm / 450 | 89 | 223 | 343 | 356 |
 | Âm khó chấm dương / 450 | 12 | 40 | 26 | 27 |
 
-Lượt 896 px tăng ròng 5 GT dương, tất cả ở MERIT (129 lên 134). FashionIQ giữ nguyên 432/620 và M-FashionIQ giữ nguyên 48/530. Số âm khó được chấm âm tăng 13, số dương giả tăng 1. Xem [phân tích màu MERIT v3 trên cả bảy phần](2026-12-15-merit-color-cpu-v3-all.md#merit-v3-trên-cả-bảy-phần) để đối chiếu riêng tác động của quy tắc CPU.
+Lượt 896 px tăng ròng 5 GT dương, tất cả ở MERIT (129 lên 134). FashionIQ giữ nguyên 432/620 và M-FashionIQ giữ nguyên 48/530. Số âm khó được chấm âm tăng 13, số dương giả tăng 1. Quy tắc màu CPU thử sau đó chỉ xác nhận thêm 2 GT. [Tóm tắt](README.md#hướng-đã-dừng-log-đã-gỡ-ngày-24122026)
 
 ## Pilot checklist trên 100 truy vấn ngoài
 

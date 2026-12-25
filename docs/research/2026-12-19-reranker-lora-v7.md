@@ -10,7 +10,7 @@ Mỗi vòng dùng 1.455 câu CIRR nhiều đích, toàn bộ 3.020 câu ngoài C
 
 ## 1. Cơ sở chọn V7
 
-[Đối chiếu V5 và V6](../experiments/2026-12-18-reranker-lora-v6.md) cho thấy V6 ở bước 2.814 đã xử lý 223.454 lượt cặp, trong đó 161.840 cặp phân biệt. So với V5 chỉ có thêm 6.557 cặp dương và 537 cặp âm khó, không có âm CIRR mới. Khối thứ tư diễn ra sau checkpoint đã chọn. Trên 508 câu đầu ngoài tập chọn, V6 hơn V5 0,46 điểm phần trăm Overall, khoảng bootstrap 95% từ −0,44 đến +1,39. Chưa thể quy thay đổi cho sampling hay loss riêng lẻ.
+Đối chiếu V5 và V6 cho thấy V6 ở bước 2.814 đã xử lý 223.454 lượt cặp, trong đó 161.840 cặp phân biệt. So với V5 chỉ có thêm 6.557 cặp dương và 537 cặp âm khó, không có âm CIRR mới. Khối thứ tư diễn ra sau checkpoint đã chọn. Trên 508 câu đầu ngoài tập chọn, V6 hơn V5 0,46 điểm phần trăm Overall, khoảng bootstrap 95% từ −0,44 đến +1,39. Chưa thể quy thay đổi cho sampling hay loss riêng lẻ.
 
 - Nếu đọc mỗi query một lần với trọng số bằng nhau, CIRR chiếm 90,33% và chỉ 10,41% query có nhiều đích. Trong 26.770 câu CIRR một đích, phần lớn chưa được teacher chấm. [Teacher chỉ chấm 2.280 câu CIRR train](external-cir-import.md). Số dương trong manifest phản ánh cả độ phủ gán nhãn.
 - Nếu bỏ toàn bộ CIRR một đích, còn 4.475 query, tỷ lệ nhiều đích lên 72,72%. Đổi lại, mất 106.212 so sánh dương–âm sau lọc. Trong 14.286 cặp dương còn lại có 7.891 cặp bổ sung ngoài nhãn gốc. Giữ một phần CIRR một đích để bảo toàn tín hiệu phân biệt ảnh gần giống nhau.
@@ -29,7 +29,7 @@ Dùng [manifest train](../../data/cirr_distill/queries_train.json) cùng [corpus
 
 1. Gọi `DatasetSplitGuard.assert_trainable` trước khi đọc từng nguồn train và `assert_no_eval_overlap` sau khi nạp corpus, ID và đường dẫn tham chiếu như [loader hiện có](../../kaggle/lora_data.py). Chỉ nhận `train_eligible=true`. Kiểm tra thứ tự hai ảnh MERIT, ID trùng, xung đột dương–âm, ảnh tham chiếu lọt vào ứng viên và đường dẫn thiếu.
 2. Nối CIRR theo `str(pairid) == query_id`. Kiểm tra khớp ảnh tham chiếu và `target_hard`. Từ 112.524 âm trong nhóm, bỏ khỏi cả BCE và ranking **1.004 cặp** có `target_soft >= 0.5` gồm 412 cặp mức 1,0 và 592 cặp mức 0,5, theo [loader CIRR gốc](../../src/data/cirr_dataset.py#L119). Không chuyển các ảnh này thành dương. Giữ 32 cặp mức 0,2 theo quy tắc hiện hành, ghi riêng để rà. Lọc trong bản dùng train V7.
-3. [Packer cũ](../../kaggle/pack_reranker_lora.py) chỉ đóng gói caption CIRR val. Tạo trên CPU tệp phụ gồm ID query, ID ảnh và mức soft của các cặp bị loại, kèm hash hai đầu vào, hash tệp phụ và phiên bản quy tắc. Đưa vào gói V7 và kiểm lại hash, số cặp cùng các phép giao trên Kaggle. Dừng nếu thiếu tệp hoặc lệch số liệu.
+3. Packer cũ chỉ đóng gói caption CIRR val. Tạo trên CPU tệp phụ gồm ID query, ID ảnh và mức soft của các cặp bị loại, kèm hash hai đầu vào, hash tệp phụ và phiên bản quy tắc. Đưa vào gói V7 và kiểm lại hash, số cặp cùng các phép giao trên Kaggle. Dừng nếu thiếu tệp hoặc lệch số liệu.
 4. MERIT dùng `gallery_positive_ids` và `gallery_hard_negative_ids` từ ba nguồn `merit`, `merit_shoes`, `merit_multi` sau khi chuẩn hóa ID. Khi đối chiếu 1.847 câu, 19 đích gốc và 22 âm khác ID sau gộp giữa các nguồn. Đã xác nhận tất cả khớp theo kích thước và SHA-256 pixel RGB sau chỉnh hướng EXIF. Bảo toàn bảng ánh xạ này khi đóng gói.
 5. Đếm theo cặp `(query_id, image_id)`. Đích trong `target_hard` luôn được ưu tiên khi trùng nhãn teacher. Trên toàn bộ train có 33.165 dương gốc, 7.667 dương thêm từ Qwen 32B, 224 dương tạm thời của LaSCo và 119.780 âm sau lọc. Không coi ảnh chưa chấm là âm.
 
@@ -123,7 +123,7 @@ Khi không có âm, đặt $N_q=R_q=0$ trước khi chia. Giữ hệ số rankin
 
 ## 5. Cấu hình và ngân sách một phiên
 
-Giữ [Shared Qwen](../../configs/shared_qwen_huy_phuc.yaml), [LoRA nền](../../configs/reranker_lora.yaml) và các thiết lập phù hợp của [V6](../../configs/reranker_lora_v6.yaml). Khi triển khai, ghi đè lịch, loss và thời gian trong YAML V7 riêng. Không dùng lại các hằng số số bước, số cặp và mốc 2.814 trong mã V6.
+Giữ [Shared Qwen](../../configs/shared_qwen_huy_phuc.yaml), [LoRA nền](../../configs/reranker_lora.yaml) và các thiết lập phù hợp của V6. Khi triển khai, ghi đè lịch, loss và thời gian trong YAML V7 riêng. Không dùng lại các hằng số số bước, số cặp và mốc 2.814 trong mã V6.
 
 | Hạng mục | V7 dự kiến |
 | --- | --- |
@@ -163,7 +163,7 @@ Một phiên kết hợp nhiều thay đổi chỉ đo được hiệu quả chu
 
 ## 7. Checklist triển khai một phiên
 
-- [ ] Tách YAML, lịch V7 và gói dữ liệu có tệp phụ khỏi V5/V6. Dùng lại kiểm tra của [loader](../../kaggle/lora_data.py). Thay lịch cố định ở [bộ dựng lịch V6](../../kaggle/lora_v6_plan.py), bỏ cơ chế thử batch trong [trainer](../../kaggle/lora_v6_train.py) và bỏ sàng lọc, chọn checkpoint trong [eval](../../kaggle/lora_v6_eval.py) khi viết bản V7.
+- [ ] Tách YAML, lịch V7 và gói dữ liệu có tệp phụ khỏi V5/V6. Dùng lại kiểm tra của [loader](../../kaggle/lora_data.py). Thay lịch cố định ở bộ dựng lịch V6, bỏ cơ chế thử batch trong trainer và bỏ sàng lọc, chọn checkpoint trong eval khi viết bản V7.
 - [ ] Trên CPU, kiểm tra hai hash thứ tự, giao hai vòng, số cặp, lọc soft, GT trùng teacher, nhóm không âm, nhóm 16 ảnh và bốn âm hệ số 0,2. Dùng `unittest` kiểm tra cách chia microbatch và việc nạp lại trạng thái. Không chạy train thử.
 - [ ] Kiểm tra mã nhúng, seed, commit, trạng thái Git, hash dữ liệu, quyền sử dụng các nguồn trong [báo cáo](../report/README.md) và gói Kaggle riêng tư. Đặt giới hạn một phiên, 21.600 giây, Internet tắt.
 - [ ] Chạy nghiêm ngặt với `allow_fallback=False` khi dựng backbone, `allow_local_fallback=False` cho pipeline. Dừng nếu có fallback, thiếu adapter khi đánh giá, thiếu kiểm kê hoặc vượt 4B theo `PipelineComplianceAuditor`. Giữ teacher 32B ngoài pipeline, chỉ dùng nhãn đã xuất.

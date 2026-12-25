@@ -11,7 +11,7 @@
 
 ## Lệnh đã chạy
 
-> Builder trong lệnh dưới đây chỉ còn trong lịch sử Git, ví dụ tại commit `e1a758c`. Runtime `kaggle/cirr_condition_compare.py` và mã replay vẫn còn trong repo.
+> Builder trong lệnh dưới đây chỉ còn trong lịch sử Git, ví dụ tại commit `e1a758c`. Runtime `kaggle/cirr_condition_compare.py` đã gỡ ngày 24/12, xem tại commit `79ea9b6`. Mã replay vẫn còn trong repo.
 
 ```powershell
 py -3.14 kaggle/build_cirr_condition_compare.py

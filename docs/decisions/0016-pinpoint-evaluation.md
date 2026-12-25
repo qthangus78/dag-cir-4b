@@ -1,6 +1,6 @@
 # 0016. Tách chấm điểm PinPoint khỏi kiểm tra kết quả nộp
 
-Ngày 18/12/2026. Thay thế quy ước khóa một phương pháp và giới hạn của [lượt nghiên cứu LoRA v5](../experiments/2026-12-18-pinpoint-lora-v5.md) cho các lượt chạy mới. Từ ngày 20/12, [ADR 0018](0018-yaml-submission-trace.md) thay điều kiện về commit và bản chụp mã bằng truy vết YAML.
+Ngày 18/12/2026. Thay thế quy ước khóa một phương pháp và giới hạn của lượt nghiên cứu LoRA v5 ngày 18/12 cho các lượt chạy mới. Từ ngày 20/12, [ADR 0018](0018-yaml-submission-trace.md) thay điều kiện về commit và bản chụp mã bằng truy vết YAML.
 
 ## Cơ sở
 

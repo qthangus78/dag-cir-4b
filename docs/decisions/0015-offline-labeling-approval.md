@@ -16,4 +16,4 @@ Xác nhận này chỉ giải đáp phần gán nhãn. Các trường hợp khá
 
 ## Hệ quả
 
-Nhóm có thể tiếp tục huấn luyện từ LoRA v5 mà không cần bỏ adapter chỉ vì nguồn nhãn Qwen 32B. Giữ nguyên các cờ lịch sử và [báo cáo nghiên cứu v5](../experiments/2026-12-18-pinpoint-lora-v5.md). Khi chuẩn bị nộp, kiểm tra nguồn dữ liệu, ngân sách tham số, phương pháp trong báo cáo và trạng thái của lần xuất chính thức. Không nộp kết quả có `valid_for_submission: false`.
+Nhóm có thể tiếp tục huấn luyện từ LoRA v5 mà không cần bỏ adapter chỉ vì nguồn nhãn Qwen 32B. Giữ nguyên các cờ lịch sử và báo cáo nghiên cứu v5. Khi chuẩn bị nộp, kiểm tra nguồn dữ liệu, ngân sách tham số, phương pháp trong báo cáo và trạng thái của lần xuất chính thức. Không nộp kết quả có `valid_for_submission: false`.
