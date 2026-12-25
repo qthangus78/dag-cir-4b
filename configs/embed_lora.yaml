@@ -1,0 +1,49 @@
+# Query-side LoRA for the Stage 1 embedder, read by kaggle/embed_lora.py. The gallery vectors stay those of the
+# original Qwen3-VL-Embedding-2B, so an existing index stays valid and every checkpoint is cheap to measure.
+seed: 42
+rank: 32
+alpha: 64
+projections: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+parameters: 34865152          # all decoder layers. V10 pipeline plus this adapter: 3,606,672,384 parameters
+
+lr: 0.00005
+betas: [0.9, 0.999]
+eps: 0.00000001
+decay: 0.01
+clip: 1.0
+warmup: 0.1                   # share of all steps, then cosine decay
+epochs: 3
+batch: 32                     # queries per optimizer step
+micro: 16                     # queries per forward. The loss of a query does not depend on the others
+
+queries:
+  cirr_share: 0.30            # the base model already finds 95% of the CIRR targets in its top 50
+  solved_by_text: 10          # skip CIRR queries that the sentence alone solves
+  outside_rank: 50            # targets below this base rank teach Recall@50, so they count more
+  outside_weight: 2.0
+  marker_rate: 0.3            # MERIT sentences that keep [REF1]. The others say "the first image" or similar
+
+loss:
+  kl_weight: 1.0
+  kl_temperature: 0.05        # cosine gaps in a teacher list are about 0.1, teacher logit gaps about 2
+  teacher_temperature: 1.0    # on logits. Raw 8B probabilities give an almost uniform list
+  nce_weight: 0.5
+  nce_temperature: 0.03       # spreads the gradient over the photos around rank 100, not only the first few
+
+evaluation:
+  strengths: [0.25, 0.5, 0.75, 1.0]   # LoRA scale, chosen on Visual 1212 without another training run
+  finalists: 2                        # candidates that the V10 reranker scores
+  depths: [50, 100]                   # photos that the reranker sees
+  min_overlap: 0.97                   # base top 50 against the stored V10 shortlist
+  max_score_gap: 0.02                 # V10 probabilities against the stored ones
+  bootstrap: 2000
+
+embed_batch: 32
+query_batch: 32
+loader_workers: 16
+log_steps: 20
+train_minutes: 110            # stop training here, then measure what exists
+stop_minutes: 150             # no new reranker batch on Visual 1212 after this
+pinpoint_stop_minutes: 210    # the same limit for the PinPoint step, so it always keeps at least 60 minutes
+
+scorer: {tokens: 18432, max_pairs: 48, cache_ram_gib: 40, shard_mib: 384, cache_atol: 0.03, cache_rtol: 0.01}

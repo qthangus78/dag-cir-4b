@@ -1,0 +1,9 @@
+# Image-side LoRA of the Stage 1 embedder, read by kaggle/embed_lora_image.py. Every other setting, the loss included,
+# comes from embed_lora.yaml. The query LoRA of the first run is locked. V10 pipeline plus both: 3,641,537,536 parameters.
+epochs: 2
+photos_per_query: 8           # verified targets (at most 2) plus photos of the teacher list, drawn anew every epoch
+photos: 32                    # photos per forward. Gradients are exact for any value
+strengths: [0.5, 1.0]         # every strength needs the 32,334 validation photos encoded again
+train_minutes: 150            # stop training here, then measure what exists
+stop_minutes: 210             # no new reranker batch on Visual 1212 after this
+pinpoint_stop_minutes: 300

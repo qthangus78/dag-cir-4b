@@ -236,6 +236,21 @@ python scripts/pick_embed_images.py --teacher outputs/embed_teacher/output/embed
 
 These commands need the rewritten sentences in `data/external_cir/embed_v1/rewrites.json` (`gate` stops without them), the local source annotations in `data/external_cir/sources/`, the earlier train snapshots, the archived 8B scores in `outputs/cir-v8-teacher-s1-rerank8b-bao/` and `data/cir_split_1212_val/`.
 
+#### Stage 1 embedder LoRA
+
+Two Kaggle runs train rank 32 adapters for the Stage 1 embedder on the train set above. The first adapter changes only the query vectors, so an existing gallery index stays valid. The second changes the gallery photo vectors and trains against the locked query adapter. Both are experiments, and the final configuration uses neither.
+
+Claude rewrote the sentences of 2,846 of the 7,676 queries in the train pack. The TA has not confirmed that this is allowed, so do not submit a model trained on this pack yet ([ADR 0025](docs/decisions/0025-embed-train-data.md)).
+
+```powershell
+python kaggle/build_embed_lora.py         # train pack, PinPoint pack, query notebook and photo mirror notebook
+python kaggle/build_embed_lora_image.py   # image notebook, from the same packs
+```
+
+Both commands only write to `outputs/embed_lora/`. The first needs the final labels in `data/embed_train_v1/`, `outputs/embed_teacher_round2/dataset/embed_teacher_round2.bin`, `data/cir_split_1212_val/` and the stored V10 results on the 1,000-query PinPoint sample under `artifacts/kaggle/cir-reranker-lora/`. Upload the two packs and run the mirror notebook, then the query notebook, then the image notebook, which reads the output of the query run. Do not rebuild the packs between these runs.
+
+Settings are in `configs/embed_lora.yaml` and `configs/embed_lora_image.yaml`. Each run chooses its checkpoint on Visual 1,212. A separate process then measures the locked choice once on the PinPoint sample, for evaluation only.
+
 ### Step A — Optional BGE experiment with a trained DAG-CIR head
 
 The head trainer defaults to `configs/default_4b_pipeline.yaml` and requires BGE features. To use that model after training, pass `--config configs/default_4b_pipeline.yaml` to both Steps B and C and choose a separate BGE index directory.
