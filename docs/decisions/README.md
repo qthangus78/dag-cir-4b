@@ -19,7 +19,7 @@
 | [0021](0021-core2b-ap10.md) | Dùng CORE 2B và trọng số thay đổi AP@10 cho loss xếp hạng. | Nghiên cứu LoRA |
 | [0023](0023-reranker-lora-v10.md) | LoRA V10 học thứ tự từ danh sách top 20 của Qwen 8B trên reranker gốc. Hòa với CORE epoch 2 trên [Visual 1.212](../experiments/2026-12-24-reranker-lora-v10.md). | Đã chạy, được chọn trong ADR 0024 |
 | [0024](0024-choose-lora-v10.md) | Chọn LoRA V10 chạy một lượt, không ghép thêm V9-C. Ưu tiên nhóm câu ngoài CIRR, khác quy tắc chọn ở ADR 0023. | Cấu hình cuối, chưa có lượt chạy đủ 7.635 câu |
-| [0025](0025-embed-train-data.md) | Dữ liệu train cho embedder Stage 1: viết lại câu bằng luật cố định, chọn ảnh sai khó theo điểm Qwen 8B. | Đề xuất, chờ điểm 8B |
+| [0025](0025-embed-train-data.md) | Dữ liệu train cho embedder Stage 1: câu mới do Claude viết lại, chọn ảnh sai khó theo điểm Qwen 8B. | Đề xuất, chờ TA xác nhận nguồn câu |
 
 Xem [hướng dẫn gán nhãn CIRR](../research/cir-labeling-kaggle.md) để chạy lại quy trình ngoại tuyến. Quy cách Public Test và công thức điểm nằm trong [đặc tả yêu cầu](../requirements.md). Chi tiết của [pilot graph](../experiments/2026-12-06-cir-labeling-pilots.md#32b-shared-graph-v4) và lượt nghiên cứu LoRA v5 nằm trong nhật ký tương ứng.
 

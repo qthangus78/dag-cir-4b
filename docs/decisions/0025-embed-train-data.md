@@ -1,6 +1,6 @@
 # 0025. Dữ liệu train cho embedder Stage 1
 
-- **Trạng thái:** Đề xuất, chờ điểm 8B và lượt train đầu tiên
+- **Trạng thái:** Đề xuất, chờ TA xác nhận nguồn câu (Q7) và lượt train đầu tiên
 - **Ngày:** 2026-12-24
 - **Yêu cầu liên quan:** CR-01, CR-02, DR-02, DR-04, RR-08, [Q7](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
 
@@ -12,7 +12,8 @@ TA mới xác nhận dùng model lớn để **gán nhãn** ngoại tuyến ([AD
 
 ## Quyết định
 
-1. **Viết lại câu bằng luật cố định, không dùng model.** [query_rewrite.py](../../src/data/query_rewrite.py) phân tích câu gốc rồi ghép lại các điều kiện vào khung câu có sẵn. Câu nào không phân tích được trọn vẹn thì loại. Claude Code viết phần code này và được khai báo trong báo cáo.
+1. **Viết lại câu ngoại tuyến bằng Claude (`claude-opus-5-6`).** [query_rewrite.py](../../src/data/query_rewrite.py) phân tích câu gốc và ghép thành bản nháp bằng luật cố định. Câu nào không phân tích được trọn vẹn thì loại. Claude viết lại từ câu gốc và lưu vào `data/external_cir/embed_v1/rewrites.json`: 3.556 câu, trong đó 3.475 câu khác bản nháp. Bước `gate` chỉ dùng các câu này. Claude Code cũng viết phần code.
+   *Đính chính ngày 25/12/2026: bản trước ghi rằng câu được viết bằng luật cố định và không LLM nào sinh văn bản. Dữ liệu thực tế không phải vậy.*
 2. **Thêm 2.000 câu MERIT và 1.000 câu FashionIQ** từ split train phát hành, chọn theo thứ tự băm cố định:
    - MERIT: có một ảnh đích, từ 3 ảnh sai khó, chỉ gồm thuộc tính nhìn thấy được trong ảnh, chia theo loại sản phẩm.
    - FashionIQ: có từ hai nhóm chi tiết, chia đều `dress`, `shirt`, `toptee`. Loại cặp có hai chú thích mâu thuẫn.
@@ -34,8 +35,10 @@ Mỗi câu giữ tối đa 5 ảnh sai có điểm 8B cao nhất trong nhóm an 
 
 ## Hệ quả
 
-- Chạy lại cho ra cùng bộ câu, và không LLM nào sinh văn bản cho 3.000 câu mới.
+- **TA chưa xác nhận cách viết lại này.** Claude là model đóng, còn [ADR 0015](0015-offline-labeling-approval.md) chỉ cho dùng model lớn để gán nhãn và vẫn yêu cầu model mở. Cần hỏi TA hoặc loại các câu này trước khi đưa model train trên chúng vào pipeline dự thi.
+- Tập cuối còn 2.846 câu do Claude viết lại, gồm 1.929 MERIT và 917 FashionIQ. Cả 2.846 câu đều nằm trong gói train LoRA của embedder (7.676 câu).
+- Chạy lại với cùng `rewrites.json` cho ra cùng bộ câu.
 - Các câu cũ giữ nguyên văn bản đang có. Một phần trong đó được viết lại ở các đợt trước, xem [Viết lại MERIT](../research/merit-query-paraphrases.md).
-- Kiểu câu ít đa dạng hơn so với khi dùng LLM. Một số câu FashionIQ bỏ bớt chi tiết mà luật không phân tích được.
+- Một số bản nháp FashionIQ bỏ bớt chi tiết mà luật không phân tích được.
 - MERIT không chia đều được vì chỉ có 7 câu về bàn và 40 câu về điện thoại qua được các luật.
 - Chọn checkpoint embedder bằng Visual 1.212.

@@ -64,7 +64,7 @@ Ngày 17/12 đã thay [800/1.891 câu MERIT](../research/merit-query-paraphrases
 
 ### Bản train embedder Stage 1
 
-[Bản này](../decisions/0025-embed-train-data.md) thêm 2.000 câu MERIT và 1.000 câu FashionIQ từ split train phát hành, theo nguồn và giấy phép trong bảng trên. BGE-VL-MLLM-S1 (`455ac20c`) tìm ứng viên FashionIQ và Qwen3-VL-Reranker-8B (`b212dc8c`) chấm điểm ngoại tuyến. Không dùng LaSCo, CIRCO, OACIRR, CIRR val và FashionIQ val. Chưa có model nào train trên bản này. Khi train xong, cập nhật số câu thực dùng từ `data/embed_train_v1/summary.json`.
+[Bản này](../decisions/0025-embed-train-data.md) thêm 2.000 câu MERIT và 1.000 câu FashionIQ từ split train phát hành, theo nguồn và giấy phép trong bảng trên. Claude (`claude-opus-5-6`) viết lại các câu này ngoại tuyến. Tập cuối còn 2.846 câu như vậy (1.929 MERIT, 917 FashionIQ). TA chưa xác nhận cách làm này ([Q7](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)). BGE-VL-MLLM-S1 (`455ac20c`) tìm ứng viên FashionIQ và Qwen3-VL-Reranker-8B (`b212dc8c`) chấm điểm ngoại tuyến. Không dùng LaSCo, CIRCO, OACIRR, CIRR val và FashionIQ val. Chưa có model nào train trên bản này. Khi train xong, cập nhật số câu thực dùng từ `data/embed_train_v1/summary.json`.
 
 ## Dataset ngoài dùng cho pilot nghiên cứu CIR
 
