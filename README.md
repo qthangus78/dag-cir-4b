@@ -359,12 +359,13 @@ The checkpoint tensors alone occupy about 7.07 GB at 16-bit precision. For fp16 
 
 `configs/shared_qwen_lora_v10.yaml` is the default configuration plus the selected reranker adapter ([ADR 0024](docs/decisions/0024-choose-lora-v10.md)). The adapter has 34,865,152 parameters, so the audit reports 3,571,807,232 in total. It needs `peft==0.22.0`, which is in `requirements.txt`.
 
-Git does not hold the adapter. Copy `adapter_config.json` and `adapter_model.safetensors` from `cir_reranker_v10/epoch_1/` of the training notebook's output:
+Git does not hold the adapter. Download both files (140 MB) from the [reranker-lora-v10 release](https://github.com/qthangus78/dag-cir-4b/releases/tag/reranker-lora-v10):
 
 ```powershell
 $adapter = 'checkpoints/reranker_lora_v10'
+$release = 'https://github.com/qthangus78/dag-cir-4b/releases/download/reranker-lora-v10'
 New-Item -ItemType Directory -Force $adapter | Out-Null
-Copy-Item <download>/cir_reranker_v10/epoch_1/adapter_* $adapter
+foreach ($file in 'adapter_config.json', 'adapter_model.safetensors') { curl.exe -fL "$release/$file" -o "$adapter/$file" }
 (Get-FileHash "$adapter/adapter_model.safetensors").Hash  # 6BEC8E19...EDDEEA, full value in the YAML
 ```
 
