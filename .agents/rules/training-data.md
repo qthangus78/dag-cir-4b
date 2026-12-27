@@ -1,3 +1,13 @@
+---
+paths:
+  - "src/training/**/*.py"
+  - "src/data/**/*.py"
+  - "scripts/train*.py"
+  - "scripts/sweep*.py"
+  - "scripts/prepare_*train*.py"
+  - "scripts/pick_embed_images.py"
+---
+
 # Luật cho training và dữ liệu
 
 - PinPoint chỉ dùng để đánh giá (DR-02). Không dùng query, qrels hoặc corpus PinPoint để tạo batch train, tính loss, chọn model hay dò siêu tham số. Cho phép chạy suy luận và chấm các phương pháp đã xác định độc lập với nhãn PinPoint. Chấm điểm tách khỏi kiểm tra điều kiện nộp theo [ADR 0016](../../docs/decisions/0016-pinpoint-evaluation.md).

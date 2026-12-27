@@ -2,12 +2,13 @@
 paths:
   - "src/submission/**/*.py"
   - "scripts/run_retrieval.py"
+  - "scripts/check_retrieval_export.py"
 ---
 
-# Luật cho submission
+# Luật cho inference và submission
 
-- Output mỗi truy vấn: 1 ≤ K ≤ 50 ID ảnh không trùng nhau, xếp giảm dần theo độ liên quan (FR-02, FR-03). `validate_predictions` phải tiếp tục kiểm tra điều này.
-- Inference hoàn toàn tự động (CR-04, CR-05): không `input()`, không ghi đè theo từng truy vấn, không sửa tay file kết quả.
-- `run_retrieval.py` mặc định chạy nghiêm ngặt. Khi chạy với `--allow-fallback`, zip phải mang hậu tố `.FALLBACK_DO_NOT_SUBMIT.zip`. Không được bỏ cơ chế này.
-- Định dạng Codabench chính thức chưa được xác nhận (§11 Q1). Đừng đổi schema output theo phỏng đoán. Hãy hỏi người dùng định dạng trên trang cuộc thi Codabench.
-- Mỗi lần nộp thật đều ghi vào `docs/submissions/log.md`, kèm YAML, SHA-256 và commit nếu có. Áp dụng [ADR 0018](../../docs/decisions/0018-yaml-submission-trace.md) cho cả hai phase.
+- Mỗi truy vấn có 1–50 ID ảnh duy nhất, theo thứ tự giảm dần về độ liên quan (FR-02, FR-03). Giữ kiểm tra trong `validate_predictions` và bảo toàn thứ tự xếp hạng khi export.
+- Inference chạy hoàn toàn tự động (CR-04, CR-05). Cấm `input()`, ghi đè theo từng truy vấn và sửa tay kết quả.
+- `run_retrieval.py` mặc định chạy nghiêm ngặt. Giữ cờ `model_mode.valid_for_submission: false` và hậu tố `.FALLBACK_DO_NOT_SUBMIT.zip` khi dùng fallback. Giữ cờ và nhãn `DO_NOT_SUBMIT` cho export tập con.
+- Training – Public Test dùng ZIP có `submission.csv` ở thư mục gốc (Slide 9). Đối chiếu cách đóng gói Private Test với hướng dẫn của phase. Xem Q1 về định dạng và Q4 về ID trong `docs/requirements.md`. Dùng `scripts/check_retrieval_export.py` để kiểm tra ZIP theo định dạng hiện tại của repo.
+- Cả hai phase truy vết pipeline theo [ADR 0018](../../docs/decisions/0018-yaml-submission-trace.md). Đối chiếu đường dẫn, SHA-256 và bản YAML đã nạp trong `run_config` với phương pháp trong báo cáo (CR-06). Cho phép pipeline đã train hoặc fine-tune hợp lệ. Git và bản chụp mã là thông tin bổ sung. Chỉ nộp bản xuất đầy đủ có `valid_for_submission: true`, giữ nguyên cờ của artifact cũ. Dùng tài khoản nhóm trưởng (SR-04) và ghi mỗi lần upload thật vào `docs/submissions/log.md`.
