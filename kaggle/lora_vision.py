@@ -252,15 +252,18 @@ class Scorer:
         tokens = torch.tensor([[self.tokenizer.pad_token_id] * (width - len(x)) + x for x in ids])
         mask = torch.arange(width)[None, :] >= width - torch.tensor(list(map(len, ids)))[:, None]
         grids, values = zip(*(features[path] for p in pairs for path in p.images))
-        shape = (4, sum(value.shape[1] for value in values), values[0].shape[2])
-        flat = torch.empty(shape, dtype=values[0].dtype, pin_memory=True)
-        torch.cat(values, dim=1, out=flat)
         types = (tokens == self.token).int()
-        if int(types.sum()) != flat.shape[1]:
+        if int(types.sum()) != sum(value.shape[1] for value in values):
             raise ValueError("Mismatched image tokens")
         return dict(input_ids=tokens.pin_memory(), attention_mask=mask.long().pin_memory(),
                     mm_token_type_ids=types.pin_memory(), image_grid_thw=torch.tensor(grids, pin_memory=True),
-                    features=flat)
+                    **self.pack_features(values))
+
+    def pack_features(self, values: tuple[torch.Tensor, ...]) -> dict[str, torch.Tensor]:
+        shape = (4, sum(value.shape[1] for value in values), values[0].shape[2])
+        flat = torch.empty(shape, dtype=values[0].dtype, pin_memory=True)
+        torch.cat(values, dim=1, out=flat)
+        return {"features": flat}
 
     @staticmethod
     def transfer(staged: dict[str, torch.Tensor]) -> dict[str, Any]:

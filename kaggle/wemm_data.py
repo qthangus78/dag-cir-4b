@@ -16,10 +16,25 @@ from threading import local
 import time
 from zipfile import ZIP_STORED, ZipFile
 
+import yaml
+
 from lora_data import Row, read, save, sha
 
 MODEL, ANNOTATIONS, PHOTOS, SUMMARY = "model", "circo_val.json", "coco_unlabeled2017.zip", "summary.json"
 SMALLEST = 4096
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "configs/wemm_v10.yaml"
+OFFLINE = ROOT / "docs/experiments/2026-12-26-wemm-offline.yaml"
+
+
+def comparison_settings() -> Row:
+    """Add the optional Visual/CIRCO checks only for the comparison notebooks."""
+    return yaml.safe_load(OFFLINE.read_bytes())["comparison"] | yaml.safe_load(CONFIG.read_bytes())
+
+
+def selection_settings() -> Row:
+    """Read the original LaSCo selection and teacher settings."""
+    return yaml.safe_load(OFFLINE.read_bytes())["selection"]
 
 
 def download(url: str, target: Path, size: int | None = None) -> Path:

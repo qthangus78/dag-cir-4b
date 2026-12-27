@@ -108,6 +108,7 @@ def stage() -> None:
 def build(job: str) -> None:
     from build_cir_s1_mining_notebooks import (
         ACCELERATOR, COMPETITION, DOCKER_IMAGE, INPUT_SLUGS, MODULES, OWNER, S1_SLUG, SHARED, assemble_notebook, git,
+        throughput_settings,
     )
     from build_cir_hard_mining import OFFLINE_ENVIRONMENT
     from build_shared_qwen_benchmark import INPUT_SLUG, MODELS, PACKAGES, SETUP
@@ -135,7 +136,7 @@ def build(job: str) -> None:
         slug, title = "external-cir-s1-rerank-8b", "External CIR S1 Rerank 8B"
         sources = [INPUT_SLUGS["s1"], INPUT_SLUGS["rerank"], S1_SLUG]
         modules["external_mining.py"] = (ROOT / "kaggle/external_mining.py").read_text(encoding="utf8")
-        config.update(batch_size=12, rerank_batch=10, frozen={
+        config.update(batch_size=12, rerank_batch=10, throughput=throughput_settings(), frozen={
             name: file_hash(frozen / "gallery_index" / name) for name in ("gallery.faiss", "index_metadata.json")
         })
         entry = OFFLINE_ENVIRONMENT + "\nfrom external_mining import run\nrun(CONFIG)\n"

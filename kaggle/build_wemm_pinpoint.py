@@ -28,7 +28,7 @@ from build_shared_qwen_benchmark import INPUT_SLUG as BENCHMARK_INPUTS, PACKAGES
 from build_shared_qwen_notebook import bootstrap, source_bundle
 from cir_notebook import DOCKER_IMAGE
 
-WORK, CONFIG, PIPELINE = ROOT / "outputs/wemm_pinpoint", ROOT / "configs/wemm_trial.yaml", "configs/shared_qwen_lora_v10_d100.yaml"
+WORK, CONFIG, PIPELINE = ROOT / "outputs/wemm_pinpoint", ROOT / "configs/wemm_v10.yaml", "configs/shared_qwen_lora_v10_d100.yaml"
 
 
 def runtime_bundle() -> tuple[str, str]:
@@ -50,7 +50,7 @@ extract_gallery(mirror, root)
 raw = lzma.decompress(base64.b85decode(PAIRS))
 if hashlib.sha256(raw).hexdigest() != PAIRS_SHA:
     raise ValueError("Damaged WeMM workload")
-replay(root, json.loads(raw), ADAPTER_DIR, yaml.safe_load((CODE / "configs/wemm_trial.yaml").read_bytes()),
+replay(root, json.loads(raw), ADAPTER_DIR, yaml.safe_load((CODE / "configs/wemm_v10.yaml").read_bytes()),
        WORK / "run", Path("/kaggle/working/wemm_replay"),
        {"source_sha256": SOURCE_SHA, "git_commit": GIT_COMMIT, "git_dirty": GIT_DIRTY, "pairs_sha256": PAIRS_SHA})
 """

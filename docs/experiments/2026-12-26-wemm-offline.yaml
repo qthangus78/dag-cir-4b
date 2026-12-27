@@ -1,0 +1,66 @@
+# Historical settings for the optional Visual/CIRCO comparison and the completed LaSCo selection.
+# Neither block is needed for WeMM + V10 inference.
+comparison:
+  circo:
+    annotations: https://raw.githubusercontent.com/miccunifi/CIRCO/6db0150476ffcee0f60ea1d8fb04d15e6845f5db/annotations/val.json
+    license: CC BY-NC 4.0          # annotations only
+    photos_license: Flickr terms of each COCO photo, academic use only
+    annotations_sha256: 6b31a1dbc3c85627501d9a250f87708f24a27d74d6a65360b6ddd2537a154d04
+    photos: http://images.cocodataset.org/zips/unlabeled2017.zip
+    photos_bytes: 20126613414
+    gallery: 123403
+    queries: 151
+    new_queries: 91               # not in Visual 1212, they join it. The other 60 are already there
+    jpeg_quality: 90              # photos are stored at the size that both embedders read, about 8 GB
+    trained: [6, 9, 17, 18, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 33, 39, 46, 49, 57, 61, 67, 69, 70, 71, 75, 76, 77, 80, 83, 87,
+              90, 93, 94, 98, 101, 103, 104, 109, 110, 111, 113, 114, 117, 120, 129, 130, 132, 134, 138, 140, 142, 145, 146, 153,
+              156, 158, 161, 166, 169, 171, 174, 180, 185, 188, 189, 204, 206, 214, 218]   # V10 learned these 69 queries
+
+  bootstrap: 4000
+  seed: 42
+  min_overlap: 0.97               # current embedder, top 50 against the stored V10 shortlist
+  max_score_gap: 0.02             # V10 probabilities against the stored ones
+  max_circo_minutes: 150          # skip the check on all COCO photos when the measured speed of WeMM makes them slower than this
+
+  # Fixed on 2026-12-25. On 2026-12-26 the 91 new CIRCO queries joined the first condition, before any WeMM score on Visual or
+  # CIRCO existed. Dropped as the condition for choosing WeMM later on 2026-12-26, see docs/research/2026-12-25-wemm-embedding-trial.md.
+  # The trial still reports whether both hold for Overall after V10.
+  rule:
+    visual_non_cirr_low: 0.0      # lower end of the 95% interval of the gain on the 603 queries outside CIRR of the merged set, above this
+    circo_gain: 0.0               # gain on the 151 CIRCO queries with all 123,403 photos, at least this
+
+selection:
+  # LaSCo train queries for the Stage 1 embedder, read by kaggle/wemm_lasco.py. WeMM only picks queries and photos here.
+  # The embedder itself is described in configs/wemm_v10.yaml. No COCO photo of the validation set is used and
+  # PinPoint is not read. The MERIT gallery is that of the earlier train pack.
+  lasco:
+    queries_url: https://raw.githubusercontent.com/levymsn/LaSCo/1b130fbc03723a2a08c9e9f400e5b68fefde43c5/downloads/lasco_train.json
+    queries_sha256: 77ab90f10b7658ba1002661e99a816756f4785f96416a1716bafe86386e25a9c
+    license: MIT                  # sentences, written by GPT-3 from VQA 2.0 labels
+    photos_url: http://images.cocodataset.org/zips/train2014.zip
+    photos_license: Flickr terms of each COCO photo, academic use only
+    photos_bytes: 13510573713
+    photos: 82783
+    min_words: 4                  # shorter sentences and questions are dropped
+    pool: 12000                   # queries that WeMM ranks, no photo and no sentence twice
+    queries: 5000                 # queries for the S1 and 8B teachers
+    gallery: 30000                # photos for S1: every reference and target, then rank 1 of all queries, rank 2, ...
+
+  merit:
+    scored: 20                    # MERIT queries with fewer 8B scores get more photos, up to this many
+
+  wording: mmeb                   # query instruction of configs/wemm_v10.yaml, as in the PinPoint runs
+  solved_by_text: 10              # drop a LaSCo query when its sentence alone ranks the target this high
+  batch: 32
+
+  # Offline teacher run on the frozen WeMM selection. See kaggle/lasco_teacher.py.
+  teacher:
+    inputs_sha256:
+      lasco_queries.json: 56266faec936683f123a4635a6949c0b260739ae6baacc88477ea29fa561ec5b
+      lasco_gallery.json: c78b23ec6433125a8930853a4b7943b52fe3adcff305bbc51598e64e72e6248b
+    depth: 50
+    min_target: 0.08
+    probe: 9
+    max_above: 4
+    keep: 3000
+    round_size: 10

@@ -25,7 +25,7 @@ INPUT_SLUGS = {"s1": "cirr-mining-s1-inputs", "rerank": "cirr-mining-rerank-8b-i
 DEFAULT_COHORT = ROOT / "outputs/artifact_archive/artifacts-2026-12-09.zip"
 COHORT_PREFIX = "artifacts/kaggle/cir-dsg-labels-full/cpu-resume-check/mining/"
 COHORT_SHA256 = "8f3c07f7f22f01dfeee54acc0d07dd7c24ab394af9abb1762bc866cf2210f85b"
-MODULES = ("cir_labels_core.py", "cir_s1_dataset.py", "cir_s1_mining.py")
+MODULES = ("cir_labels_core.py", "cir_s1_dataset.py", "cir_s1_mining.py", "lora_vision.py", "s1_throughput.py")
 SHARED = ("src/__init__.py", "src/data/__init__.py", "src/data/cirr_dataset.py", "src/data/schemas.py",
           "src/models/__init__.py", "src/models/backbones.py", "src/models/param_auditor.py",
           "src/models/reranker.py", "src/indexing/__init__.py", "src/indexing/faiss_index.py")
@@ -69,6 +69,12 @@ run(CONFIG)
 
 def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+
+def throughput_settings() -> dict[str, Any]:
+    import yaml
+
+    return yaml.safe_load((ROOT / "configs/s1_mining.yaml").read_text(encoding="utf-8"))
 
 
 def assemble_notebook(config: dict, modules: dict, intro: str, entry: str) -> dict:
@@ -126,6 +132,7 @@ def main() -> None:
                         help="Frozen cohort directory or the original December 9 archive")
     parser.add_argument("--s1-batch-size", type=int, default=8)
     parser.add_argument("--rerank-batch-size", type=int, default=8)
+    parser.add_argument("--optimized", action="store_true", help="Use VRAM tiers instead of fixed batches")
     parser.add_argument("--s1-manifest", type=Path, help="Pin reranking to a downloaded S1 manifest")
     args = parser.parse_args()
     if min(args.s1_batch_size, args.rerank_batch_size) < 1:
@@ -143,6 +150,7 @@ def main() -> None:
     code.update({name: (ROOT / name).read_text(encoding="utf-8") for name in SHARED})
     config = {
         "query_ids": ids, "cirr_train_id": data_id, "cohort_sha256": cohort_sha,
+        "throughput": throughput_settings() if args.optimized else None,
         "git_commit": git("rev-parse", "HEAD"), "git_dirty": bool(git("status", "--porcelain")),
         "source_snapshot": digest([code, ENVIRONMENT]),
     }

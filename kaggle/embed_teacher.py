@@ -71,7 +71,8 @@ def previous_run(archive_sha256: str) -> tuple[dict[str, dict], dict[str, list[s
     return read_scores(folder / SCORES), json.loads((folder / POOLS).read_bytes()), parameters
 
 
-def mine_fashion(queries: list[dict], gallery: list[str], paths: dict[str, str], batch: int) -> tuple[dict[str, list[str]], int]:
+def mine_fashion(queries: list[dict], gallery: list[str], paths: dict[str, str], batch: int,
+                 settings: dict | None = None) -> tuple[dict[str, list[str]], int]:
     import numpy as np
     import torch
     from src.indexing.faiss_index import OfflineVectorIndex
@@ -80,11 +81,11 @@ def mine_fashion(queries: list[dict], gallery: list[str], paths: dict[str, str],
     parameters = s1.audit_model("offline_mining_s1", s1.S1_MODEL, "MIT", 7_570_000_000, model)["total_parameters"]
     files = [paths[i] for i in gallery]
     index = OfflineVectorIndex()
-    index.build(gallery, files, s1.s1_encode(model, processor, files, batch, "FashionIQ gallery"))
+    index.build(gallery, files, s1.s1_encode(model, processor, files, batch, "FashionIQ gallery", settings=settings))
     if index.backend_used != "faiss_FlatIP":
         raise RuntimeError("S1 requires FAISS FlatIP")
     vectors = s1.s1_encode(model, processor, [paths[q["reference_ids"][0]] for q in queries], batch,
-                           "FashionIQ queries", [q["modification_text"] for q in queries])
+                           "FashionIQ queries", [q["modification_text"] for q in queries], settings)
     pools = {}
     for query, vector in zip(queries, vectors, strict=True):
         ids, scores = index.search(vector, top_k=s1.DEPTH, exclude_ids=set(query["reference_ids"]))
@@ -120,7 +121,8 @@ def run(config: dict[str, Any]) -> None:
 
     fashion = [q for q in queries if q["source"] == "FashionIQ"]
     if not {q["query_id"] for q in fashion} <= pools.keys():
-        pools, s1_parameters = mine_fashion(fashion, data["gallery_ids"], paths, config["batch_size"])
+        pools, s1_parameters = mine_fashion(fashion, data["gallery_ids"], paths, config["batch_size"],
+                                           config.get("throughput"))
 
     output = Path("/kaggle/working/embed_teacher")
     output.mkdir(parents=True, exist_ok=True)
@@ -132,9 +134,12 @@ def run(config: dict[str, Any]) -> None:
     if reranker.using_fallback:
         raise RuntimeError("Expected the real 8B teacher")
 
+    stats = {}
+
     def save_status() -> None:
         (output / STATUS).write_text(json.dumps({
             "archive_sha256": config["archive_sha256"], "query_count": len(queries), "scored": len(done),
+            "batch_stats": stats, "throughput": config.get("throughput"),
             "complete": len(done) == len(queries), "s1_model": s1.S1_MODEL, "s1_revision": s1.S1_REVISION,
             "s1_parameters": s1_parameters, "reranker_model": s1.RERANKER_MODEL, "reranker_revision": s1.RERANKER_REVISION,
             "reranker_parameters": audit["total_parameters"], "fallback_mode": reranker.using_fallback, "teacher_only": True,
@@ -144,15 +149,16 @@ def run(config: dict[str, Any]) -> None:
         for row in done.values():
             stream.write(json.dumps(row) + "\n")
         save_status()
-        for query in queries:
-            if query["query_id"] in done:
-                continue
+        left = [(q, candidates_for(q, pools)) for q in queries if q["query_id"] not in done]
+        jobs = [([paths[i] for i in q["reference_ids"]], q["modification_text"], [paths[i] for i in ids])
+                for q, ids in left]
+        results = s1.score_jobs(reranker, jobs, config, stats)
+        for query, ids in left:
             if time.monotonic() - started > config["time_limit_seconds"]:
+                results.close()
                 print("Time limit reached. Attach this output to a new run to continue.", flush=True)
                 break
-            ids = candidates_for(query, pools)
-            scores = [float(v) for v in reranker.score_candidates([paths[i] for i in query["reference_ids"]],
-                                                                  query["modification_text"], [paths[i] for i in ids])]
+            scores = next(results)
             if len(scores) != len(ids) or not all(0 <= v <= 1 for v in scores):
                 raise ValueError(f"Invalid scores: {query['query_id']}")
             row = {"query_id": query["query_id"], "modification_text": query["modification_text"],

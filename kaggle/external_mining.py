@@ -45,7 +45,8 @@ def retrieve(config: dict, data: dict, paths: dict, report: dict) -> list[list[d
     batch = config["batch_size"]
     start = time.perf_counter()
     extra = sorted(set().union(*data["pools"].values()) - set(base))
-    new = s1.s1_encode(model, processor, [paths[i] for i in extra], batch, "external gallery")
+    new = s1.s1_encode(model, processor, [paths[i] for i in extra], batch, "external gallery",
+                       settings=config.get("throughput"), report=report)
     vectors.update(zip(extra, new, strict=True))
     indexes = {}
     for name, ids in data["pools"].items():
@@ -61,7 +62,8 @@ def retrieve(config: dict, data: dict, paths: dict, report: dict) -> list[list[d
     # MERIT uses literal <image> placeholders. LLaVA inserts its own token for each actual image.
     pairs = [(paths[i], q["modification_text"].replace("<image>", ""))
              for q in queries for i in q["reference_ids"]]
-    raw = s1.s1_encode(model, processor, [p for p, _ in pairs], batch, "S1 references", [t for _, t in pairs])
+    raw = s1.s1_encode(model, processor, [p for p, _ in pairs], batch, "S1 references", [t for _, t in pairs],
+                       config.get("throughput"), report)
     encoded = combine_references(queries, raw)
     report["query_encoding_sec"] = time.perf_counter() - start
     start = time.perf_counter()
@@ -113,10 +115,11 @@ def run(config: dict) -> None:
     report["reranker_load_sec"] = time.perf_counter() - start
     start = time.perf_counter()
     complete, selected, judge = [], [], []
-    for n, (q, pool) in enumerate(zip(data["queries"], pools, strict=True), 1):
-        scores = model.score_candidates([paths[i] for i in q["reference_ids"]], q["modification_text"],
-                                        [paths[c["image_id"]] for c in pool])
-        top, short, pairs = review_rows(q, pool, scores.tolist(), data["relative"])
+    jobs = [([paths[i] for i in q["reference_ids"]], q["modification_text"], [paths[c["image_id"]] for c in pool])
+            for q, pool in zip(data["queries"], pools, strict=True)]
+    results = s1.score_jobs(model, jobs, config, report.setdefault("batch_stats", {}))
+    for n, (q, pool, scores) in enumerate(zip(data["queries"], pools, results, strict=True), 1):
+        top, short, pairs = review_rows(q, pool, scores, data["relative"])
         complete.append(top)
         selected.extend(short)
         judge.extend(pairs)

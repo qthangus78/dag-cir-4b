@@ -22,9 +22,10 @@ from build_shared_qwen_benchmark import ACCELERATOR, INPUT_SLUG, OWNER, write_no
 from cir_notebook import DOCKER_IMAGE
 from lora_data import sha
 from lora_v10_plan import TRAIN
+from wemm_data import CONFIG, OFFLINE
 from wemm_trial import PIPELINE
 
-WORK, CONFIG = ROOT / "outputs/wemm_trial", ROOT / "configs/wemm_trial.yaml"
+WORK = ROOT / "outputs/wemm_trial"
 INPUTS, RUN, PHOTO_DATASET = "cs419-wemm-inputs", "cs419-wemm-trial", "cs419-cir-train-val-v4"
 SCORES, SCORES_SHA = "p_yes_new.jsonl", "0a370274b768d834b47a28d729550cc79112e6d7c82f59927a2433f6ba470dd2"
 
@@ -39,11 +40,10 @@ WORK.mkdir(parents=True, exist_ok=True)
 subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "qwen-vl-utils==0.0.14", "PyYAML"])
 """
 PREPARE = """
-import yaml
 sys.path.insert(0, str(CODE / "kaggle"))
-from wemm_data import run
+from wemm_data import comparison_settings, run
 print(shutil.disk_usage("/kaggle/working"), shutil.disk_usage(WORK), flush=True)
-run(yaml.safe_load((CODE / "configs/wemm_trial.yaml").read_bytes()), Path("/kaggle/working/wemm_inputs"), WORK / "download")
+run(comparison_settings(), Path("/kaggle/working/wemm_inputs"), WORK / "download")
 """
 LOCATE = """
 FOUND = {name: [] for name in ("manifest", "base", "v10", "wemm")}
@@ -67,8 +67,9 @@ if any(len(paths) != 1 for paths in FOUND.values()):
 print("Inputs located. Earlier V10 scores:", scores or "none, so the run takes about an hour longer", flush=True)
 """
 STAGES = """
-import yaml
-cfg = yaml.safe_load((CODE / "configs/wemm_trial.yaml").read_bytes())
+sys.path.insert(0, str(CODE / "kaggle"))
+from wemm_data import comparison_settings
+cfg = comparison_settings()
 inputs = {name: str(FOUND[name][0]) for name in ("base", "v10", "wemm")} | ({"scores": str(scores)} if scores else {})
 command = "from wemm_trial import main; import json, sys; a = sys.argv; main(a[1], a[2], a[3], json.loads(a[4]), json.loads(a[5]), a[6], a[7], float(a[8]))"
 env = dict(os.environ, PYTORCH_ALLOC_CONF="expandable_segments:True", PYTHONPATH=os.pathsep.join(map(str, (CODE, CODE / "kaggle", deps))))
@@ -99,7 +100,7 @@ def build() -> dict[str, object]:
     if sha(PEFT) != PEFT_SHA:
         raise ValueError("Unexpected PEFT wheel")
     code = ROOT / "kaggle"
-    data_bundle = source_bundle((CONFIG, code / "wemm_data.py", code / "lora_data.py"))
+    data_bundle = source_bundle((CONFIG, OFFLINE, code / "wemm_data.py", code / "lora_data.py"))
     write_notebook(WORK / "inputs", INPUTS, "CS419 WeMM Inputs", [
         ("markdown", "purpose", "# Inputs of the WeMM-Embedding-2B trial\nThe public model, the CIRCO validation annotations and the COCO "
                                 "unlabeled2017 photos at reading size. Academic use only."),
@@ -107,7 +108,7 @@ def build() -> dict[str, object]:
     ], enable_internet=True)
 
     names = ("wemm_trial", "wemm_data", "vocab_prune", "embed_lora", "embed_lora_plan", "lora_data", "lora_v10_plan", "lora_vision")
-    bundle, fingerprint = source_bundle((CONFIG, ROOT / "configs" / PIPELINE, *(code / f"{name}.py" for name in names)))
+    bundle, fingerprint = source_bundle((CONFIG, OFFLINE, ROOT / "configs" / PIPELINE, *(code / f"{name}.py" for name in names)))
     env = replace(ENV.split("offline, =")[0], ("/working/cir_reranker", "/working/wemm_trial"), ("/temp/cir_reranker", "/temp/wemm_trial"))
     install = replace(offline_install(),
                       ('manifest, = INPUT.rglob("shared_qwen_inputs/manifest.json")', 'manifest, = FOUND["manifest"]'),

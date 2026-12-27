@@ -1,0 +1,52 @@
+# WeMM Stage 1 and V10 reranking. See ADR 0027 for the parameter audit and CLI status.
+# The V10 adapter and fusion settings come from shared_qwen_lora_v10_d100.yaml.
+wording: mmeb
+embedder:
+  name: tencent/WeMM-Embedding-2B
+  revision: bbd6cd4bf52cfc6716f752a2df80b2706720bd95
+  license: Apache-2.0
+  sha256:
+    model.safetensors: e1a1ad752808c26965aa97d37bf4a9bca71d838513f41e83790cb1e71cac6e59
+    tokenizer.json: 40e444c744512f423da4c8443c47c21e22ff76056ba4e9796a81c04c13a9daf0
+  parameters: 2212746048        # without the output head, which embedding() never runs, before the vocabulary is cut
+  device: cuda
+  dtype: bfloat16
+  text_max_length: 8192
+  min_pixels: 65536             # processor_config.json of the release
+  max_pixels: 262144            # same limit as the current pipeline
+  image_loader_workers: 16
+  gallery_instruction: "Represent the given image."
+  # The historical CIRR comparison also tested the team wording.
+  query_instructions:
+    mmeb: "Given an image, find a similar everyday image with the described changes:"   # CIRR task of the official evaluation
+    team: "Find the image matching the reference image with the requested change:"      # wording of the current pipeline
+  # Two cosines printed on the model card. The loaded model must reproduce them.
+  card:
+    queries: ["Which Llama 4 model variants are available?", "How is mapo tofu prepared?"]
+    document: "Mapo tofu is a Sichuan dish of soft tofu simmered in a spicy, numbing sauce of chili bean paste and Sichuan peppercorn."
+    cosines: [0.0685, 0.7829]
+    tolerance: 0.02
+
+vocabulary:                     # rows left in the token tables, see kaggle/vocab_prune.py
+  embedder: 115183              # of 248,078
+  reranker: 80496               # of 151,936
+total_parameters: 3956665152    # cut WeMM + cut reranker + LoRA V10
+
+depth: 100                      # photos per query for the reranker, ADR 0026
+embed_batch: 32
+min_cosine: 0.999               # vectors before and after the vocabulary is cut
+reranker_stop_minutes: 240      # no new reranker batch after this
+
+scorer:
+  tokens: 18432
+  max_pairs: 48
+  # Inference only. Pick the largest tier that fits free VRAM after model load.
+  # These are ceilings, not target batch sizes. OOM retries lower the ceilings.
+  vram_tiers:
+    - {free_gib: 32, tokens: 27648, max_pairs: 72}
+    - {free_gib: 64, tokens: 36864, max_pairs: 96}
+  prefetch_images: true
+  cache_ram_gib: 40
+  shard_mib: 384
+  cache_atol: 0.03
+  cache_rtol: 0.01

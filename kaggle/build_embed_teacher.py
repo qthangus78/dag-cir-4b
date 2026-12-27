@@ -18,7 +18,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "kaggle")]
 
 from build_cir_hard_mining import OFFLINE_ENVIRONMENT
 from build_cir_s1_mining_notebooks import (
-    ACCELERATOR, COMPETITION, DOCKER_IMAGE, INPUT_SLUGS, MODULES, OWNER, SHARED, assemble_notebook, git,
+    ACCELERATOR, COMPETITION, DOCKER_IMAGE, INPUT_SLUGS, MODULES, OWNER, SHARED, assemble_notebook, git, throughput_settings,
 )
 from cir_labels_core import digest, file_hash
 from embed_teacher import check_manifest
@@ -97,7 +97,8 @@ def build(owner: str) -> None:
     code = OFFLINE_ENVIRONMENT + "from embed_teacher import run\nrun(CONFIG)\n"
     pairs = sum(20 if q["source"] == "FashionIQ" else 1 + len(q["hard_negative_ids"]) for q in queries)
     config = {"archive": ARCHIVE, "archive_sha256": fingerprint, "query_count": len(queries), "batch_size": 16,
-              "rerank_batch": 20, "time_limit_seconds": 30000, "git_commit": git("rev-parse", "HEAD"),
+              "rerank_batch": 20, "throughput": throughput_settings(),
+              "time_limit_seconds": 30000, "git_commit": git("rev-parse", "HEAD"),
               "git_dirty": bool(git("status", "--porcelain")), "source_snapshot": digest([modules, code])}
     document = assemble_notebook(config, modules, "# 8B teacher scores for the new embedder train queries", code)
     for cell in document["cells"]:

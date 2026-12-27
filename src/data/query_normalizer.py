@@ -61,9 +61,11 @@ class QueryNormalizer:
         self,
         strip_conversational_prefix: bool = True,
         detect_negation_and_swap: bool = True,
+        natural_references: bool = False,
     ) -> None:
         self.strip_conversational_prefix = strip_conversational_prefix
         self.detect_negation_and_swap = detect_negation_and_swap
+        self.natural_references = natural_references
         self._prefix_regexes = [
             re.compile(p, flags=re.IGNORECASE) for p in self._QUESTION_PREFIXES
         ]
@@ -84,6 +86,8 @@ class QueryNormalizer:
         )
 
         cleaned = re.sub(r"\s+", " ", raw)
+        if self.natural_references:   # LoRA V11 never saw the [REF1] markers of MERIT
+            cleaned = re.sub(r"\[REF(\d+)\]", r"image \1", cleaned)
         if self.strip_conversational_prefix:
             for rx in self._prefix_regexes:
                 updated, n_subs = rx.subn("", cleaned)

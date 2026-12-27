@@ -2,7 +2,7 @@
 
 Ngày 25/12/2026 · Kế hoạch và mã đã sẵn sàng. **Chưa chạy lượt thử trên Visual và CIRCO.** Đã đo [1.000 câu](../experiments/2026-12-26-wemm-pinpoint-1000.md) và [đủ 7.635 câu PinPoint](../experiments/2026-12-26-wemm-pinpoint-full.md) để báo cáo. Sau [lượt thử MegaPairs](../experiments/2026-12-25-megapairs-pilot.md), nhóm dừng kế hoạch train LoRA truy vấn v2 và reranker V11 để thử WeMM.
 
-**Quyết định ngày 26/12 (Thắng):** chọn WeMM thay Qwen ở Stage 1 theo số công bố trong bảng dưới. Lượt đo trên tập val không còn là điều kiện để chọn. Quyết định này được đưa ra sau khi đã biết WeMM + V10 cao hơn Qwen + V10 0,0100 Overall trên PinPoint. Báo cáo cần nêu rõ trình tự đó, vì [ADR 0016](../decisions/0016-pinpoint-evaluation.md) cấm chọn phương pháp theo điểm PinPoint. Muốn nộp vẫn cần TA xác nhận cách đếm tham số (Q5) và ADR đổi bộ model.
+**Quyết định ngày 26/12 (Thắng):** chọn WeMM thay Qwen ở Stage 1 theo số công bố trong bảng dưới. Lượt đo trên tập val không còn là điều kiện để chọn. Quyết định này được đưa ra sau khi đã biết WeMM + V10 cao hơn Qwen + V10 0,0100 Overall trên PinPoint. Báo cáo cần nêu rõ trình tự đó, vì [ADR 0016](../decisions/0016-pinpoint-evaluation.md) cấm chọn phương pháp theo điểm PinPoint. Nhóm đã ghi [ADR 0027](../decisions/0027-wemm-v10.md). Cách tính tham số còn chờ TA xác nhận.
 
 **Mục đích của lượt thử (không bắt buộc):** biết WeMM có tìm được ứng viên tốt hơn embedder đang dùng hay không. Reranker V10 và độ sâu 100 ảnh ([ADR 0026](../decisions/0026-rerank-100-candidates.md)) giữ nguyên.
 
@@ -54,7 +54,7 @@ Các điểm cần nhớ khi đọc kết quả:
 
 ## Nguồn gốc tập val gộp
 
-Bản đã dựng nằm trong `data/cir/val/` trên máy nhóm, chỉ dùng để đánh giá. Dùng `CIRRDataset("data/cir/val", split="val")` để đọc 1.303 câu và 62.334 ảnh. Nhóm đã bỏ các script dựng tập này sau khi đóng gói.
+Bản đã dựng nằm trong `data/cir/val/` trên máy nhóm, chỉ dùng để đánh giá. Dùng `CIRRDataset("data/cir/val", split="val")` để đọc tập này. Từ 27/12/2026 tập có 1.403 câu và 62.434 ảnh, vì thêm 100 câu LaSCo giữ riêng. Các bước dưới đây mô tả bản 1.303 câu. Nhóm đã bỏ các script dựng tập này sau khi đóng gói.
 
 1. [CLIP ViT-B/32 của LAION](https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K) (MIT, revision `1a25a446712ba5ee05982a381eed697ef9b435cf`) mã hóa 123.403 ảnh COCO unlabeled2017. CLIP chỉ dùng để chuẩn bị dữ liệu, không nằm trong pipeline và không tính vào 4B.
 2. Mỗi câu trong 151 câu CIRCO chọn tối đa 250 ảnh gần nhất với ảnh tham chiếu, ảnh đúng hoặc câu mô tả. Các câu chọn lần lượt theo thứ hạng.
@@ -94,7 +94,7 @@ Lệnh `kaggle` cần đang đăng nhập đúng tài khoản. Kiểm tra bằng
 
 ### Theo dõi tốc độ V10
 
-Khi nạp reranker, xem dòng `V10: ... GiB free` để biết giới hạn token sau khi đệm và số cặp tối đa mỗi lô. Các mức trong [cấu hình WeMM](../../configs/wemm_trial.yaml) là giá trị thử ban đầu. Số cặp thực tế còn phụ thuộc độ dài truy vấn và số ảnh. Nếu gặp `V10 OOM`, chương trình giảm giới hạn, chấm lại nhóm đang dở và giữ giới hạn mới cho các nhóm tiếp theo của cùng reranker.
+Khi nạp reranker, xem dòng `V10: ... GiB free` để biết giới hạn token sau khi đệm và số cặp tối đa mỗi lô. Các mức trong [cấu hình WeMM + V10](../../configs/wemm_v10.yaml) là giá trị thử ban đầu. Số cặp thực tế còn phụ thuộc độ dài truy vấn và số ảnh. Nếu gặp `V10 OOM`, chương trình giảm giới hạn, chấm lại nhóm đang dở và giữ giới hạn mới cho các nhóm tiếp theo của cùng reranker.
 
 CPU chuẩn bị trước một lô ảnh khi GPU đang tính. Để đối chiếu tốc độ trên Visual, giữ nguyên danh sách cặp cần chấm, GPU và trạng thái cache ban đầu. Đặt `prefetch_images: false` để tắt chuẩn bị trước và `vram_tiers: []` để dùng giới hạn cũ. Thay từng tùy chọn riêng, dựng lại notebook và so sánh số cặp mới mỗi giây. Kiểm tra cả `Vision parity`, độ lệch điểm và thứ hạng vì đổi cách ghép lô có thể làm tròn khác nhau khi dùng BF16.
 
@@ -106,13 +106,13 @@ Mở `summary.json` trước.
 | :--- | :--- | :--- |
 | `true` | Đạt cả hai điều kiện | Ghi vào báo cáo |
 | `false` | Không đạt | Ghi kết quả âm vào báo cáo, nhóm xem lại lựa chọn |
-| `null` | Tập gộp đạt nhưng chưa đo lại trên đủ ảnh COCO | Xem `status.json`. Nếu WeMM quá chậm, tăng `max_circo_minutes` trong [config](../../configs/wemm_trial.yaml) rồi chạy lại |
+| `null` | Tập gộp đạt nhưng chưa đo lại trên đủ ảnh COCO | Xem `status.json`. Nếu WeMM quá chậm, tăng `max_circo_minutes` trong [thiết lập đối chứng](../experiments/2026-12-26-wemm-offline.yaml) ở mục `comparison` rồi chạy lại |
 
 `visual.json` là tập gộp, `circo.json` là 151 câu CIRCO trên đủ 123.403 ảnh, `visual_set.json` ghi câu và ảnh đã thêm. Hai file đầu có điểm từng nhóm ở `stage1`, `final` và mức tăng ở `gain`. Dù đạt hay không, ghi một log vào `docs/experiments/`.
 
 ## Việc cần làm để nộp WeMM
 
-**Điều kiện trước tiên:** TA đồng ý cách đếm tham số ở mục dưới (Q5). Chưa có câu trả lời thì bản an toàn là Qwen + V10 với 100 ảnh.
+**Điều kiện trước tiên:** TA đồng ý cách đếm tham số ở mục dưới. Chưa có câu trả lời thì bản an toàn là Qwen + V10 với 100 ảnh.
 
 1. Viết ADR đổi bộ model, thêm lớp WeMM và phần cắt từ vựng vào `src/models/`, đăng ký với `PipelineComplianceAuditor`, thêm test, chạy `compliance-auditor`.
 2. Mã hóa lại 109.600 ảnh PinPoint và chạy đủ 7.635 câu đúng một lần (27–28/12). Khóa cấu hình trưa 29/12.
@@ -138,7 +138,7 @@ Bảng từ vựng chứa nhiều token của ngôn ngữ khác. [vocab_prune.py
 
 - Các dòng được giữ không đổi giá trị, nên câu có cùng token cho kết quả y như cũ.
 - Trong 42.635 câu của các tập train và val, chỉ 31 câu bị tách token khác đi. Chữ ngoài tiếng Anh vẫn đọc được nhưng bị tách thành từng byte.
-- **Cần hỏi TA** xem 4B có được đếm theo số tham số thực sự nạp không. Câu hỏi đã thêm vào Q5 trong [requirements.md](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta).
+- **Cần hỏi TA** xem 4B có được đếm theo số tham số thực sự nạp không.
 
 Vision Cache dùng chung đặc trưng của từng ảnh và kiểm tra riêng theo số ảnh tham chiếu. Nếu kiểm tra điểm hoặc tensor đầu vào của nhóm hai ảnh thất bại, nhóm đó chấm trực tiếp. Nhóm một ảnh vẫn dùng cache khi đã đạt kiểm tra. Mỗi nhóm chỉ kiểm tra cặp đầu tiên. Khi đổi bảng từ vựng, reranker kiểm tra lại từ đầu.
 

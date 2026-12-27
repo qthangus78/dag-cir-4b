@@ -1,0 +1,10 @@
+# Offline BGE S1 and Qwen3-VL 8B only. Select after loading each model.
+tiers:
+  - {free_gib: 0,  s1_batch: 8,  vision_batch: 4,  pairs: 20, tokens: 16384}
+  - {free_gib: 32, s1_batch: 16, vision_batch: 8,  pairs: 32, tokens: 32768}
+  - {free_gib: 64, s1_batch: 32, vision_batch: 16, pairs: 64, tokens: 65536}
+query_window: 8
+prefetch_images: true
+cache_ram_gib: 36
+cache_atol: 0.03
+cache_rtol: 0.01

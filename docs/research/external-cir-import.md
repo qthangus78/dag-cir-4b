@@ -59,6 +59,10 @@ Bản cục bộ `data/cirr_distill_visual500_train/` có **30.985 truy vấn** 
 
 Bản lọc và gói manifest bổ sung hiện lưu cục bộ. `cir-reranker-lora-data` trên Kaggle là snapshot dùng để tái lập các lượt đã ghi.
 
+### Nơi đọc dữ liệu chung
+
+Từ 26/12/2026, `data/cir/` là nơi đọc dữ liệu train và val: `train/` (32.086 câu cho reranker), `train_embed/` (12.278 câu cho embed), `val/` (1.403 câu) và kho ảnh chung `photos/`. Tập val gồm 1.212 câu cũ, 91 câu CIRCO và 100 câu LaSCo train giữ riêng từ ngày 27/12/2026. 100 câu này lấy ngẫu nhiên (seed 42) trong 5.000 câu do WeMM chọn, có điểm 8B của ảnh đích từ 0,08, và ảnh không xuất hiện ở câu nào khác. Danh sách và luật chọn nằm trong `val/source_summary.json`. Khi train phải bỏ 100 câu này và gỡ ảnh của chúng khỏi mọi danh sách ứng viên. Bản 1.303 câu được sao lưu ở `artifacts/val_1303_backup/`. Ảnh là hard link tới các thư mục gốc, nên sửa nội dung một ảnh ở nơi này sẽ đổi cả nơi kia. Các bản `cirr_distill_visual500_train`, `…_oacirr_query_aware_train`, `…_fashioniq500_train`, `…_fashioniq_plus500_train`, `external_train` và `embed_train_v1` đã bỏ ngày 26/12/2026 vì mọi câu đều có trong `data/cir/`. Lịch lấy mẫu của các bản cũ nằm ở `artifacts/old_train_sampling/`. Bảng dưới đây ghi cả các bản đã bỏ.
+
 ### Script dựng từng bản ghép
 
 `outputs/` và `artifacts/` không có trong Git, nên cần giữ các script ở đó trên máy.

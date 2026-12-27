@@ -7,7 +7,7 @@ import json
 import math
 from pathlib import Path
 import time
-from typing import TYPE_CHECKING, Literal
+from typing import Any, TYPE_CHECKING, Iterator, Literal
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from cir_labels_core import atomic, digest, file_hash, read_json, rows, write_json, write_rows
@@ -128,37 +128,34 @@ def load_s1(snapshot: Path):
     return model.eval(), processor
 
 
-def s1_encode(model, processor, paths: list[str], batch_size: int, name: str, texts: list[str] | None = None):
-    import numpy as np
-    import torch
-    from PIL import Image
+def s1_encode(model: Any, processor: Any, paths: list[str], batch_size: int, name: str,
+              texts: list[str] | None = None, settings: dict | None = None, report: dict | None = None) -> Any:
+    from s1_throughput import encode_s1, limits
 
+    prompts = ["[INST]  <image> [/INST]"] * len(paths)
+    if texts is not None:
+        if len(texts) != len(paths):
+            raise ValueError("Mismatched S1 images and texts")
+        prompts = [f"[INST] \n <instruct> {S1_PROMPT} <query>  {text} \n <image> [/INST]" for text in texts]
+    stats = {} if report is None else report.setdefault(name, {})
+    if settings:
+        batch_size = limits(settings)["s1_batch"]
     start = time.perf_counter()
-    vectors = []
-    logged = 0
-    device = model.get_input_embeddings().weight.device
-    with torch.inference_mode():
-        for offset in range(0, len(paths), batch_size):
-            batch = paths[offset:offset + batch_size]
-            images = []
-            for path in batch:
-                with Image.open(path) as image:
-                    images.append(image.resize((512, 512)).convert("RGB"))
-            prompts = ["[INST]  <image> [/INST]"] * len(batch)
-            if texts is not None:
-                prompts = [f"[INST] \n <instruct> {S1_PROMPT} <query>  {text} \n <image> [/INST]"
-                           for text in texts[offset:offset + len(batch)]]
-            inputs = processor(images=images, text=prompts, return_tensors="pt", padding=True)
-            hidden = model.model(**inputs.to(device, dtype=torch.bfloat16), use_cache=False).last_hidden_state
-            values = torch.nn.functional.normalize(hidden[:, -1, :].float(), dim=-1).cpu().numpy()
-            if not np.isfinite(values).all() or np.any(np.linalg.norm(values, axis=1) < 0.99):
-                raise RuntimeError(f"Invalid {name} embeddings starting at row {offset}")
-            vectors.append(values)
-            done = offset + len(batch)
-            if offset == 0 or done - logged >= 256 or done == len(paths):
-                print(f"{name}: {done}/{len(paths)} in {time.perf_counter() - start:.1f}s", flush=True)
-                logged = done
-    return np.concatenate(vectors)
+    vectors = encode_s1(model, processor, paths, prompts, batch_size,
+                        bool(settings and settings["prefetch_images"]), stats)
+    print(f"{name}: {len(paths)} in {time.perf_counter() - start:.1f}s {stats}", flush=True)
+    return vectors
+
+
+def score_jobs(reranker: Any, jobs: list[tuple[list[str], str, list[str]]], config: dict,
+               report: dict) -> Iterator[list[float]]:
+    if config.get("throughput"):
+        from s1_throughput import score_windows
+
+        yield from score_windows(reranker, jobs, config["throughput"], report)
+    else:
+        for refs, text, candidates in jobs:
+            yield reranker.score_candidates(refs, text, candidates).tolist()
 
 
 def query_record(query, dataset, split_paths: dict) -> dict:
@@ -193,9 +190,10 @@ def run_s1(config: dict, dataset, split_paths: dict, data_id: str, output: Path)
     audit = audit_model("offline_mining_s1", S1_MODEL, "MIT", 7_570_000_000, model)
     load_s = time.perf_counter() - start
     batch_size = config["batch_size"]
+    settings, stats = config.get("throughput"), {}
     start = time.perf_counter()
     encoded = s1_encode(model, processor, [gallery[q.reference_ids[0]] for q in queries], batch_size,
-                        "S1 query", [q.modification_text for q in queries])
+                        "S1 query", [q.modification_text for q in queries], settings, stats)
     query_s = time.perf_counter() - start
     np.save(output / "query_embeddings.npy", encoded)
     write_rows(output / "queries.jsonl", (query_record(q, dataset, split_paths) for q in queries))
@@ -217,7 +215,8 @@ def run_s1(config: dict, dataset, split_paths: dict, data_id: str, output: Path)
             raise ValueError(f"Frozen S1 index does not match the {split} gallery")
     else:
         start = time.perf_counter()
-        vectors = s1_encode(model, processor, [gallery[iid] for iid in image_ids], batch_size, "S1 gallery")
+        vectors = s1_encode(model, processor, [gallery[iid] for iid in image_ids], batch_size, "S1 gallery",
+                            settings=settings, report=stats)
         index = OfflineVectorIndex()
         index.build(image_ids, [split_paths[iid] for iid in image_ids], vectors, time.perf_counter() - start)
         index.save(output / "gallery_index")
@@ -241,7 +240,7 @@ def run_s1(config: dict, dataset, split_paths: dict, data_id: str, output: Path)
         "cohort_sha256": config["cohort_sha256"], "s1_revision": S1_REVISION, "model_audit": audit,
         "queries_sha256": file_hash(output / "queries.jsonl"), "pools_sha256": file_hash(output / "s1_top20.jsonl"),
         "query_embeddings_shape": list(encoded.shape), "indexing": index.indexing_stats,
-        "frozen_gallery": frozen_index,
+        "frozen_gallery": frozen_index, "batch_stats": stats, "throughput": settings,
         "model_load_sec": load_s, "query_encoding_sec": query_s, "search_sec": time.perf_counter() - start,
         "gpu": torch.cuda.get_device_name(), "peak_allocated_bytes": torch.cuda.max_memory_allocated(),
         "run_config": {key: config[key] for key in ("batch_size", "git_commit", "git_dirty", "source_snapshot")},
@@ -290,11 +289,13 @@ def run_rerank(config: dict, dataset, split_paths: dict, data_id: str, output: P
     eligibility = {"train_eligible": False}
     if split == "val":
         eligibility["valid_for_submission"] = False
-    for count, (query, pool) in enumerate(zip(queries, pools, strict=True), 1):
+    stats = {}
+    jobs = [([gallery[iid] for iid in q["reference_ids"]], q["modification_text"],
+             [gallery[c["image_id"]] for c in pool["candidates"]]) for q, pool in zip(queries, pools, strict=True)]
+    results = score_jobs(reranker, jobs, config, stats)
+    for count, (query, pool, scores) in enumerate(zip(queries, pools, results, strict=True), 1):
         candidates = pool["candidates"]
-        scores = reranker.score_candidates([gallery[iid] for iid in query["reference_ids"]],
-                                           query["modification_text"], [gallery[c["image_id"]] for c in candidates])
-        ranked, shortlist = score_pool(candidates, scores.tolist())
+        ranked, shortlist = score_pool(candidates, scores)
         for item in ranked + shortlist:
             item.update(is_official_anchor=item["image_id"] == query["anchor_positive"])
         complete.append({**query, "candidates": ranked})
@@ -314,6 +315,7 @@ def run_rerank(config: dict, dataset, split_paths: dict, data_id: str, output: P
     write_json(output / "manifest.json", {
         **STATUS, "purpose": f"cirr_{split}_candidate_review",
         "s1": manifest, "reranker_revision": RERANKER_REVISION, "reranker_audit": audit,
+        "batch_stats": stats, "throughput": config.get("throughput"), "fallback_mode": reranker.using_fallback,
         "query_count": len(queries), "reranked_count": len(queries) * DEPTH, "selected_count": len(selected),
         "reranker_slots_per_query": RERANK_SLOTS, "s1_slots_per_query": S1_SLOTS, "s1_selection_depth": S1_LIMIT,
         "model_load_sec": load_s, "rerank_sec": time.perf_counter() - start,
@@ -326,6 +328,57 @@ def run_rerank(config: dict, dataset, split_paths: dict, data_id: str, output: P
         for filename in ("queries.jsonl", "reranked_top20.jsonl", "candidates.jsonl", "candidates.csv", "manifest.json"):
             archive.write(output / filename, filename)
     print(f"Shortlist exported for review: {len(selected)} candidate rows", flush=True)
+
+
+def compare_replay(source: Path, s1: Path, rerank: Path, checksum: str) -> None:
+    """Compare the fresh S1 retrieval and the fixed-pool 8B replay independently."""
+    import numpy as np
+
+    archive = source.parent / "cirr-s1-mining-review.zip"
+    if file_hash(archive) != checksum:
+        raise ValueError("Unexpected baseline review archive")
+    with ZipFile(archive) as old:
+        baseline = json.loads(old.read("manifest.json"))
+        previous = [json.loads(line) for line in old.open("reranked_top20.jsonl")]
+        selected = [json.loads(line) for line in old.open("candidates.jsonl")]
+    current = read_json(rerank / "manifest.json")
+    fresh = read_json(s1 / "manifest.json")
+    if baseline["s1"] != current["s1"] or baseline["reranker_revision"] != current["reranker_revision"]:
+        raise ValueError("Replay did not use the pinned model and pools")
+
+    def scores(row: dict) -> dict[str, float]:
+        return {item["image_id"]: item["rerank_score"] for item in row["candidates"]}
+
+    gaps = []
+    top1 = same_order = same_s1 = 0
+    for before, after, pool in zip(previous, rows(rerank / "reranked_top20.jsonl"), rows(s1 / "s1_top20.jsonl"), strict=True):
+        a, b = scores(before), scores(after)
+        if (not before["base_query_id"] == after["base_query_id"] == pool["base_query_id"]
+                or len(a) != DEPTH or a.keys() != b.keys()):
+            raise ValueError("Changed query or candidate IDs in replay")
+        gaps.extend(abs(a[i] - b[i]) for i in a)
+        top1 += next(iter(a)) == next(iter(b))
+        same_order += list(a) == list(b)
+        original = sorted(before["candidates"], key=lambda c: c["s1_rank"])
+        same_s1 += [c["image_id"] for c in original] == [c["image_id"] for c in pool["candidates"]]
+    chosen = rows(rerank / "candidates.jsonl")
+    slots = RERANK_SLOTS + S1_SLOTS
+    if len(selected) != len(chosen) or len(chosen) != len(previous) * slots:
+        raise ValueError("Incomplete shortlist")
+    matches = [a["base_query_id"] == b["base_query_id"] and a["image_id"] == b["image_id"]
+               for a, b in zip(selected, chosen, strict=True)]
+    report = {**STATUS, "purpose": "cirr_val_speed_replay", "baseline_sha256": checksum,
+              "queries": len(previous), "pairs": len(gaps), "same_s1_order": same_s1, "same_top1": top1,
+              "same_rerank_order": same_order, "same_shortlist_order": sum(
+                  all(matches[i:i + slots]) for i in range(0, len(matches), slots)),
+              "mean_abs_delta": float(np.mean(gaps)), "max_abs_delta": max(gaps),
+              "s1_query_sec": fresh["query_encoding_sec"], "search_sec": fresh["search_sec"],
+              "gallery_reused": bool(fresh["frozen_gallery"]), "rerank_sec": current["rerank_sec"],
+              "pairs_per_sec": len(gaps) / current["rerank_sec"],
+              "rerank_speedup": baseline["rerank_sec"] / current["rerank_sec"],
+              "s1_batch_stats": fresh["batch_stats"], "rerank_batch_stats": current["batch_stats"]}
+    write_json(rerank.parent / "comparison.json", report)
+    print(report, flush=True)
 
 
 def require_rtx_pro_6000() -> None:

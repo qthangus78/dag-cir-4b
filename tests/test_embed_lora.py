@@ -282,8 +282,7 @@ class ImageSideTest(TinyCase):
 
         self.addCleanup(setattr, run, "QueryBatches", tiny)
         run.QueryBatches = Photos
-        self.photo_cfg = {**photo_run.settings(), **{k: self.cfg[k] for k in ("batch", "lr", "loader_workers", "log_steps")},
-                          "epochs": 12, "photos": 3, "photos_per_query": 2}
+        self.photo_cfg = {**self.cfg, "epochs": 12, "photos": 3, "photos_per_query": 2}
         self.fixed = F.normalize(torch.randn(8, 32), dim=-1)
 
     def photo_trainer(self, **changes: object) -> photo_run.PhotoTrainer:
@@ -385,7 +384,7 @@ class ImageStepTest(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         for n, state in enumerate(({"finished": ["epoch 1"]}, {"finished": ["complete"], "verdict": {"best": "base@100"}})):
             run.save(root / "first.json", state)
-            with redirect_stdout(StringIO()) as printed:
+            with patch.object(photo_run, "settings", return_value=CFG), redirect_stdout(StringIO()) as printed:
                 photo_run.run({"query_summary": root / "first.json"}, root / f"out{n}", root / "scratch", 0.0, {})
                 photo_pinpoint.run({}, root / f"out{n}", root / f"pinpoint{n}", root / "scratch", 0.0)
             self.assertIn("skipped: the first run accepted no query LoRA", printed.getvalue())

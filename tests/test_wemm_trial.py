@@ -30,7 +30,7 @@ import vocab_prune
 import wemm_data
 import wemm_trial as trial
 
-CONFIG = yaml.safe_load((ROOT / "configs/wemm_trial.yaml").read_bytes())
+CONFIG = wemm_data.comparison_settings()
 TEXTS = ["make it red and add a side-on view", "a four-piece set, without the T-shirt", "把它变成红色的衣服", "The TV's screen is off."]
 
 
@@ -100,6 +100,14 @@ class VocabularyTest(unittest.TestCase):
 
 
 class DataTest(unittest.TestCase):
+    def test_main_settings_exclude_offline_experiments(self) -> None:
+        main = yaml.safe_load(wemm_data.CONFIG.read_bytes())
+        self.assertTrue({"circo", "rule", "lasco", "teacher"}.isdisjoint(main))
+        self.assertIn(main["wording"], main["embedder"]["query_instructions"])
+        self.assertEqual(main["depth"], trial.pipeline()["reranker"]["adaptive_gate"]["stage1_pool_size"])
+        self.assertLessEqual(main["total_parameters"], 4_000_000_000)
+        self.assertEqual(wemm_data.selection_settings()["lasco"]["queries"], 5000)
+
     def test_photos_are_stored_at_reading_size(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

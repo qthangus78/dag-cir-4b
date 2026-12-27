@@ -1,0 +1,60 @@
+# V11: the V10 recipe on more varied queries and longer 8B lists. See ADR 0028.
+# A fresh adapter on the original Qwen 2B reranker. It does not continue from V10.
+seed: 42
+rank: 32
+alpha: 64
+dropout: 0.0
+projections: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+# Same optimizer and loss as V10. Only the data, the list length and the image names in the text change.
+lr: 0.0001
+betas: [0.9, 0.999]
+eps: 0.00000001
+decay: 0.01
+clip: 1.0
+warmup: 20
+group: 16
+kl_weight: 1.0
+kl_temperature: 1.0
+bce_weight: 0.25
+rank_weight: 0.0
+negative_weight: {CIRR: 1.0, MERIT: 1.0, M-FashionIQ: 0.2, LaSCo: 0.3, CIRCO: 0.3, OACIRR Fashion: 0.5, FashionIQ: 0.3}
+rho: 0.6
+kappa: 2.0
+provisional_mass: 0.3
+
+lists:
+  teacher: 16              # best photos of the 8B
+  stage1: 8                # best remaining photos of S1
+  random: 8                # rest of the S1 top 50. A list of 20 is used whole
+  max_negative: 0.5        # a released negative that the 8B scores this high is not used as a negative
+
+queries:
+  cirr: 2400               # queries that V10 has not seen come first
+  probe: {MERIT: 60, FashionIQ: 30, LaSCo: 40, CIRR: 30}
+  expected: {MERIT: 3392, CIRR: 2400, LaSCo: 1694, FashionIQ: 1543, M-FashionIQ: 431, OACIRR Fashion: 220, CIRCO: 69}
+
+min_kl_drop: 0.10          # no validation when the probe KL has not fallen by this fraction, checked halfway and at the end
+
+tokens: 21504              # padded tokens per forward. V10 used 18,432 and 67 GiB
+max_pairs: 48
+checkpoint_above: 21504    # a longer forward, mostly 32 photos with two references, recomputes its activations
+loader_threads: 16
+cache_ram_gib: 40
+shard_mib: 384
+cache_atol: 0.03
+cache_rtol: 0.01
+save_steps: 50
+log_steps: 25
+window: 50
+
+# One Kaggle session of 540 minutes: training, validation, then the PinPoint report.
+rate_check_step: 40        # every 40 steps, shorten the epoch when the measured speed would miss train_minutes
+reserve_minutes: 10        # kept for the probes and saves
+train_minutes: 370         # counted from the notebook start, like every limit here
+val_stop_minutes: 480
+pinpoint_stop_minutes: 526
+kill_minutes: {precheck: 40, train: 400, shortlist: 440, validate: 490, pinpoint: 532}   # a process that hangs ends here
+
+evaluation:
+  depth: 100               # WeMM photos per query, ADR 0027

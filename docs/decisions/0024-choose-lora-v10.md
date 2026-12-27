@@ -1,6 +1,6 @@
 # 0024. Chọn LoRA V10 chạy một lượt làm cấu hình cuối
 
-- **Trạng thái:** Đã chấp nhận
+- **Trạng thái:** Giữ reranker V10. [ADR 0027](0027-wemm-v10.md) cập nhật Stage 1 và độ sâu của pipeline chính.
 - **Ngày:** 2026-12-24
 - **Yêu cầu liên quan:** CR-03, DR-02, RR-05
 

@@ -12,7 +12,7 @@ from zipfile import ZipFile
 from build_cir_candidate_judge import MINING, MINING_HASH
 from build_cir_s1_mining_notebooks import (
     ACCELERATOR, COMPETITION, DOCKER_IMAGE, ENVIRONMENT, INPUT_SLUGS, MODULES, OWNER,
-    ROOT, SHARED, assemble_notebook, git,
+    ROOT, SHARED, assemble_notebook, git, throughput_settings,
 )
 from cir_labels_core import digest, file_hash, write_json
 from cir_s1_mining import load_train
@@ -71,6 +71,7 @@ def main() -> None:
     filename = f"{slug}.ipynb"
     config = {
         "query_ids": ids, "cirr_train_id": data_id, "cohort_sha256": digest(ids),
+        "throughput": throughput_settings(),
         "frozen_gallery": frozen, "batch_size": 8, "git_commit": git("rev-parse", "HEAD"),
         "git_dirty": bool(git("status", "--porcelain")), "source_snapshot": digest([modules, ENTRY]),
     }

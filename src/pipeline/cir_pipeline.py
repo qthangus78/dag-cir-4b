@@ -159,6 +159,7 @@ class AutonomousCIRPipeline:
             detect_negation_and_swap=bool(
                 norm_cfg.get("detect_negation_and_swap", True)
             ),
+            natural_references=bool(norm_cfg.get("natural_references", False)),
         )
 
         # 3. Stage 1: Multimodal Backbone + DAG-CIR Multi-Image Combiner
