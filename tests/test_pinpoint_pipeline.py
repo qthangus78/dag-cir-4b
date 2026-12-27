@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 import unittest.mock
 import urllib.error
@@ -17,6 +18,7 @@ for entry in (ROOT, ROOT / "kaggle"):
 import yaml
 
 import build_pinpoint_shared_qwen as builder
+import merge_pinpoint_parts as merger
 import pinpoint_gallery as gallery
 import pinpoint_shared_qwen as runtime
 from src.data.pinpoint_dataset import _signature, signature_to_url
@@ -159,6 +161,78 @@ class NotebookBuilderTest(unittest.TestCase):
                 with self.subTest(wrong), self.assertRaises(SystemExit):
                     builder.main(["--output", folder, *wrong])
 
+    def test_two_parts_with_the_adapter_from_a_dataset(self) -> None:
+        d100 = "configs/shared_qwen_lora_v10_d100.yaml"
+        wheel = "WHEEL='peft.whl'\nPEFT_SHA='0'\nWHEEL_BYTES=''\n"
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(builder, "peft_wheel", return_value=wheel):
+            common = ["--output", folder, "--owner", "me", "--config", d100]
+            builder.main([*common, "--slug", "pp-b", "--part", "2/2", "--adapter-dataset", "me/v10"])
+            run = Path(folder) / "pp-b"
+            meta = json.loads((run / "kernel-metadata.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["dataset_sources"], ["me/v10"])
+            self.assertEqual(meta["kernel_sources"], ["me/cs419-shared-qwen-inputs", "me/cs419-pinpoint-gallery"])
+            cells = {c["id"]: "".join(c["source"]) for c in json.loads((run / "pp-b.ipynb").read_text(encoding="utf-8"))["cells"]}
+            self.assertIn("PART = (2, 2)\n", cells["settings"])
+            for wrong in ([], ["--adapter-dataset", "me/v10", "--adapter-from", "me/t"],
+                          ["--adapter-dataset", "me/v10", "--part", "3/2"],
+                          ["--adapter-dataset", "me/v10", "--part", "1/2", "--query-limit", "5"]):
+                with self.subTest(wrong), self.assertRaises(SystemExit):
+                    builder.main([*common, *wrong])
+
+    def test_cells_run_in_order_and_start_the_right_part(self) -> None:
+        """Execute the real cells with stand-ins for the mounted inputs, pip and the GPU run."""
+        import hashlib
+        import runpy
+
+        from build_reranker_lora import PEFT
+
+        if not PEFT.is_file():
+            self.skipTest("The PEFT wheel is not on this machine")
+        d100 = "configs/shared_qwen_lora_v10_d100.yaml"
+        weights = b"adapter"
+        spec = {**builder.adapter_spec(d100), "sha256": hashlib.sha256(weights).hexdigest()}
+        names = {"CODE": None}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            inputs = root / "input"
+            manifest = {}
+            for name, revision in builder.MODELS.items():
+                snapshot = inputs / "a/shared_qwen_inputs/hub" / ("models--" + name.replace("/", "--")) / "snapshots" / revision
+                snapshot.mkdir(parents=True)
+                (snapshot / "config.json").write_text("{}")
+                manifest[name] = {"revision": revision, "files": {"config.json": 2}}
+            (inputs / "a/shared_qwen_inputs/manifest.json").write_text(json.dumps(manifest))
+            for path, data in (("b/pinpoint_gallery/pinpoint_gallery_manifest.json", b"{}"), ("c/v10/adapter_model.safetensors", weights)):
+                (inputs / path).parent.mkdir(parents=True)
+                (inputs / path).write_bytes(data)
+            with unittest.mock.patch.object(builder, "adapter_spec", return_value=spec):
+                builder.main(["--output", folder, "--owner", "me", "--config", d100, "--slug", "pp", "--part", "1/2",
+                              "--adapter-dataset", "me/v10"])
+            cells = [c for c in json.loads((root / "pp/pp.ipynb").read_text(encoding="utf-8"))["cells"] if c["cell_type"] == "code"]
+            real, seen = runpy.run_path, {}
+
+            def run_path(path: str) -> dict:
+                module = real(path)
+                module["extract_gallery"] = lambda mirror, target: {"commit": "c" * 40, "downloaded": 1}
+                module["run_pinpoint"] = lambda *args, **kwargs: seen.update(args=args, **kwargs)
+                return module
+
+            with (unittest.mock.patch("subprocess.check_call"), unittest.mock.patch("runpy.run_path", run_path),
+                  unittest.mock.patch.dict("os.environ"), unittest.mock.patch.object(sys, "path", list(sys.path))):
+                for cell in cells:
+                    source = "".join(cell["source"])
+                    for kaggle in ("input", "temp", "working"):
+                        source = source.replace(f'"/kaggle/{kaggle}', f'"{(root / kaggle).as_posix()}')
+                    self.assertNotIn('"/kaggle', source)
+                    exec(compile(source, cell["id"], "exec"), names)
+        config, provenance = seen["args"][2], seen["args"][3]
+        self.assertEqual(seen["part"], (1, 2))
+        self.assertIsNone(seen["query_limit"])
+        self.assertIsNone(seen["resume_root"])
+        self.assertEqual(runtime.pool_depth(config), 100)
+        self.assertEqual(Path(config["reranker"]["adapter"]["path"]).name, "v10")
+        self.assertEqual(provenance["config_path"], d100)
+
     def test_rejects_resuming_from_itself(self) -> None:
         with tempfile.TemporaryDirectory() as folder, self.assertRaises(SystemExit):
             builder.main(["--output", folder, "--owner", "me", "--slug", "a", "--resume-from", "me/a"])
@@ -240,7 +314,8 @@ class RuntimeHelpersTest(unittest.TestCase):
         from src.submission.config_trace import load_traced_config
 
         ids = [str(i) for i in range(50)]
-        row = dict(query_id="query_00001", stage1_sha256="s", image_ids=ids, stage1_ids=ids, fallback=False)
+        row = dict(query_id="query_00001", stage1_sha256="s", image_ids=ids, stage1_ids=ids, fallback=False,
+                   p_yes=dict.fromkeys(ids, 0.5))
         audit = dict(compliant=True, total_parameters=runtime.EXPECTED_PARAMETERS,
                      components=[{"counted_mode": "exact_pytorch"}])
         _, trace = load_traced_config("configs/shared_qwen_huy_phuc.yaml", root=ROOT)
@@ -263,7 +338,8 @@ class RuntimeHelpersTest(unittest.TestCase):
                 runtime.finalize_rankings(Path(folder), run, [row], ["query_00001"], set(ids))
                 self.assertFalse(run["valid_for_submission"])
                 self.assertFalse((Path(folder) / "export").exists())
-        for change in (dict(fallback=True), dict(stage1_sha256="wrong"), dict(image_ids=["x"] * 50)):
+        for change in (dict(fallback=True), dict(stage1_sha256="wrong"), dict(image_ids=["x"] * 50),
+                       dict(image_ids=[*ids[:49], "50"]), dict(p_yes=dict.fromkeys(ids[1:], 0.5))):
             with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
                 with self.assertRaises(ValueError):
                     runtime.finalize_rankings(Path(folder), base, [{**row, **change}], ["query_00001"], set(ids))
@@ -277,6 +353,108 @@ class RuntimeHelpersTest(unittest.TestCase):
             self.assertEqual(fused, {"00001": {"retrieved_items": [SIG[1]]}})
             line = json.loads((Path(folder) / "predictions.jsonl").read_text(encoding="utf-8"))
             self.assertEqual(line, {"query_id": "query_00001", "image_ids": [SIG[1]]})
+
+
+class DepthAndPartsTest(unittest.TestCase):
+    CONFIG = "configs/shared_qwen_lora_v10_d100.yaml"
+
+    def _record(self, query_id: str = "query_00001", depth: int = 100):
+        from src.pipeline.stages import Stage1Record
+
+        ids = [f"{i:03d}" for i in range(depth)]
+        return Stage1Record(
+            query_id=query_id, reference_ids=["r"], reference_paths=["r.jpg"], canonical_text="red", removed_concepts=[],
+            is_multi_image=False, has_negation=False, is_swap_or_remove=False, candidate_ids=ids,
+            candidate_paths=[f"{i}.jpg" for i in ids], stage1_scores=[1 - i / 1000 for i in range(depth)],
+            max_ref_sims=[0.0] * depth, stage1_ms=1.0)
+
+    def test_depth_100_can_lift_a_late_candidate_into_the_final_50(self) -> None:
+        config = yaml.safe_load((ROOT / self.CONFIG).read_text(encoding="utf-8"))
+        old = yaml.safe_load((ROOT / "configs/shared_qwen_lora_v10.yaml").read_text(encoding="utf-8"))
+        self.assertEqual((runtime.pool_depth(config), runtime.pool_depth(old)), (100, 50))
+        for settings in (config, old):  # The depth is the only change of the method.
+            settings["project"].pop("name")
+            settings["reranker"].pop("adaptive_gate")
+        self.assertEqual(config, old)
+        config = yaml.safe_load((ROOT / self.CONFIG).read_text(encoding="utf-8"))
+        record = self._record()
+        scores = {**dict.fromkeys(record.candidate_ids, 0.1), "099": 0.9}
+        row = runtime.make_row(record, config, "s", scores, "gate_disabled", None)
+        self.assertEqual((row["image_ids"][0], row["verifier_ids"][0]), ("099", "099"))
+        self.assertEqual([len(row[key]) for key in ("image_ids", "verifier_ids", "stage1_ids", "p_yes")], [50, 50, 50, 100])
+        self.assertNotIn("099", row["stage1_ids"])
+        with self.assertRaises(ValueError):
+            runtime.make_row(record, config, "s", dict(list(scores.items())[:50]), None, None)
+
+    def test_parts_cover_every_query_once(self) -> None:
+        queries = list(range(7))
+        self.assertEqual(runtime.select_part(queries, None), queries)
+        self.assertEqual([runtime.select_part(queries, (i, 2)) for i in (1, 2)], [[0, 2, 4, 6], [1, 3, 5]])
+        with self.assertRaises(ValueError):
+            runtime.select_part(queries, (3, 2))
+
+    def _part(self, folder: Path, index: int, query_ids: list[str], change_row=lambda row: None, **changes: object) -> Path:
+        from src.submission.config_trace import load_traced_config
+
+        config, trace = load_traced_config(self.CONFIG, root=ROOT)
+        folder.mkdir()
+        records = [self._record(q) for q in query_ids]
+        records[0].removed_concepts.append("hat\u2028scarf")  # a line separator that str.splitlines would cut at
+        (folder / "stage1.jsonl").write_text("".join(r.to_json() + "\n" for r in records), encoding="utf-8", newline="\n")
+        sha = runtime.sha256_file(folder / "stage1.jsonl")
+        rows = [runtime.make_row(r, config, sha, dict.fromkeys(r.candidate_ids, index / 10), None, None) for r in records]
+        with (folder / "stage2.jsonl").open("w", encoding="utf-8", newline="\n") as stream:
+            for row in rows:
+                change_row(row)
+                runtime.write_line(stream, row)
+        run = {
+            **trace, "torch": "t", "transformers": "f", "part": [index, 2], "part_complete": True, "complete": False, "query_limit": None, "fallback_mode": False,
+            "valid_for_submission": False, "labels_scored": False, "queries": len(rows), "multi_image_queries": 0,
+            "config": config, "config_without_runtime_keys": runtime.strip_runtime_keys(config), "code_sha256": {"a": "b"},
+            "backbone_signature": "qwen", "source_sha256": "src", "checkpoint_manifest_sha256": "w", "gallery_manifest": "c",
+            "gallery_images": 100, "gallery_missing": [], "parquet_sha256": "p", "index_signatures_sha256": "i", "gpu": "g",
+            "model_load_seconds": 1, "gallery_index": {}, "query_encoding": {}, "wall_seconds": 1,
+            "compliance_audit": {"compliant": True, "total_parameters": 3_571_807_232, "components": [{"counted_mode": "exact_pytorch"}]},
+            "stage1": {"stage1_sha256": sha}, "stage2": {"stage2_sha256": runtime.sha256_file(folder / "stage2.jsonl")}, **changes}
+        (folder / "run.json").write_text(json.dumps(run), encoding="utf-8")
+        return folder
+
+    @unittest.mock.patch.object(runtime, "PINPOINT_QUERIES", 3)
+    def test_merge_gives_one_complete_run(self) -> None:
+        queries, corpus = [f"query_0000{i}" for i in (1, 2, 3)], set(self._record().candidate_ids)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            parts = [self._part(root / "b", 2, queries[1::2]), self._part(root / "a", 1, queries[::2])]
+            run = merger.merge(parts, root / "all", queries, corpus)
+            saved = json.loads((root / "all/run.json").read_text(encoding="utf-8"))
+            self.assertTrue(saved["complete"] and saved["valid_for_submission"] and run["valid_for_submission"])
+            self.assertEqual([p["part"] for p in saved["merged_from"]], [[1, 2], [2, 2]])
+            rows = [json.loads(line) for line in merger.read_lines(root / "all/stage2.jsonl")]
+            self.assertEqual(len(merger.read_lines(root / "all/stage1.jsonl")), 3)
+            self.assertEqual([r["query_id"] for r in rows], queries)
+            self.assertEqual([r["p_yes"]["000"] for r in rows], [0.1, 0.2, 0.1])
+            self.assertEqual({r["stage1_sha256"] for r in rows}, {runtime.sha256_file(root / "all/stage1.jsonl")})
+            self.assertEqual(saved["stage2"]["stage2_sha256"], runtime.sha256_file(root / "all/stage2.jsonl"))
+            self.assertTrue((root / "all/export/codabench_submission.zip").is_file())
+            with self.assertRaises(FileExistsError):
+                merger.merge(parts, root / "all", queries, corpus)
+            for name, bad, wanted in (
+                ("one part", parts[:1], queries), ("missing query", parts, [*queries, "query_00004"]),
+                ("same part twice", [parts[0], parts[0]], queries),
+                ("other weights", [parts[1], self._part(root / "c", 2, queries[1::2], checkpoint_manifest_sha256="x")], queries),
+                ("unfinished", [parts[1], self._part(root / "d", 2, queries[1::2], part_complete=False)], queries),
+                ("fallback", [parts[1], self._part(root / "e", 2, queries[1::2], fallback_mode=True)], queries),
+                ("other library", [parts[1], self._part(root / "f", 2, queries[1::2], torch="u")], queries),
+                ("reversed ranking", [parts[1], self._part(root / "g", 2, queries[1::2], lambda r: r["image_ids"].reverse())], queries),
+                ("fewer scores", [parts[1], self._part(root / "h", 2, queries[1::2], lambda r: r["p_yes"].pop("099"))], queries),
+            ):
+                with self.subTest(name), self.assertRaises(ValueError):
+                    merger.merge(bad, root / "bad", wanted, corpus)
+                self.assertFalse((root / "bad").exists())
+            with (parts[0] / "stage2.jsonl").open("a", encoding="utf-8") as stream:
+                stream.write("\n")
+            with self.assertRaisesRegex(ValueError, "changed"):
+                merger.merge(parts, root / "bad", queries, corpus)
 
 
 class ScorePinPointChecksTest(unittest.TestCase):

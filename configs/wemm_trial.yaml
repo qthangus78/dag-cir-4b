@@ -1,0 +1,79 @@
+# Trial of WeMM-Embedding-2B in place of the Stage 1 embedder, read by kaggle/wemm_data.py and kaggle/wemm_trial.py.
+# Both embedders are followed by the same V10 reranker on 100 photos. Nothing is trained and the trial
+# never opens PinPoint. kaggle/build_wemm_pinpoint.py also reads this file, for inference on PinPoint without labels.
+embedder:
+  name: tencent/WeMM-Embedding-2B
+  revision: bbd6cd4bf52cfc6716f752a2df80b2706720bd95
+  license: Apache-2.0
+  sha256:
+    model.safetensors: e1a1ad752808c26965aa97d37bf4a9bca71d838513f41e83790cb1e71cac6e59
+    tokenizer.json: 40e444c744512f423da4c8443c47c21e22ff76056ba4e9796a81c04c13a9daf0
+  parameters: 2212746048        # without the output head, which embedding() never runs, before the vocabulary is cut
+  device: cuda
+  dtype: bfloat16
+  text_max_length: 8192
+  min_pixels: 65536             # processor_config.json of the release
+  max_pixels: 262144            # same limit as the current pipeline
+  image_loader_workers: 16
+  gallery_instruction: "Represent the given image."
+  # The choice between these two uses only the 700 CIRR queries, which the rule below ignores.
+  query_instructions:
+    mmeb: "Given an image, find a similar everyday image with the described changes:"   # CIRR task of the official evaluation
+    team: "Find the image matching the reference image with the requested change:"      # wording of the current pipeline
+  # Two cosines printed on the model card. The loaded model must reproduce them.
+  card:
+    queries: ["Which Llama 4 model variants are available?", "How is mapo tofu prepared?"]
+    document: "Mapo tofu is a Sichuan dish of soft tofu simmered in a spicy, numbing sauce of chili bean paste and Sichuan peppercorn."
+    cosines: [0.0685, 0.7829]
+    tolerance: 0.02
+
+vocabulary:                     # rows left in the token tables, see kaggle/vocab_prune.py
+  embedder: 115183              # of 248,078
+  reranker: 80496               # of 151,936
+total_parameters: 3956665152    # cut WeMM + cut reranker + LoRA V10
+
+circo:
+  annotations: https://raw.githubusercontent.com/miccunifi/CIRCO/6db0150476ffcee0f60ea1d8fb04d15e6845f5db/annotations/val.json
+  license: CC BY-NC 4.0          # annotations only
+  photos_license: Flickr terms of each COCO photo, academic use only
+  annotations_sha256: 6b31a1dbc3c85627501d9a250f87708f24a27d74d6a65360b6ddd2537a154d04
+  photos: http://images.cocodataset.org/zips/unlabeled2017.zip
+  photos_bytes: 20126613414
+  gallery: 123403
+  queries: 151
+  new_queries: 91               # not in Visual 1212, they join it. The other 60 are already there
+  jpeg_quality: 90              # photos are stored at the size that both embedders read, about 8 GB
+  trained: [6, 9, 17, 18, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 33, 39, 46, 49, 57, 61, 67, 69, 70, 71, 75, 76, 77, 80, 83, 87,
+            90, 93, 94, 98, 101, 103, 104, 109, 110, 111, 113, 114, 117, 120, 129, 130, 132, 134, 138, 140, 142, 145, 146, 153,
+            156, 158, 161, 166, 169, 171, 174, 180, 185, 188, 189, 204, 206, 214, 218]   # V10 learned these 69 queries
+
+depth: 100                      # photos per query for the reranker, ADR 0026
+embed_batch: 32
+bootstrap: 4000
+seed: 42
+min_overlap: 0.97               # current embedder, top 50 against the stored V10 shortlist
+max_score_gap: 0.02             # V10 probabilities against the stored ones
+min_cosine: 0.999               # vectors before and after the vocabulary is cut
+max_circo_minutes: 150          # skip the check on all COCO photos when the measured speed of WeMM makes them slower than this
+reranker_stop_minutes: 240      # no new reranker batch after this
+
+scorer:
+  tokens: 18432
+  max_pairs: 48
+  # Inference only. Pick the largest tier that fits free VRAM after model load.
+  # These are ceilings, not target batch sizes. OOM retries lower the ceilings.
+  vram_tiers:
+    - {free_gib: 32, tokens: 27648, max_pairs: 72}
+    - {free_gib: 64, tokens: 36864, max_pairs: 96}
+  prefetch_images: true
+  cache_ram_gib: 40
+  shard_mib: 384
+  cache_atol: 0.03
+  cache_rtol: 0.01
+
+# Fixed on 2026-12-25. On 2026-12-26 the 91 new CIRCO queries joined the first condition, before any WeMM score on Visual or
+# CIRCO existed. Dropped as the condition for choosing WeMM later on 2026-12-26, see docs/research/2026-12-25-wemm-embedding-trial.md.
+# The trial still reports whether both hold for Overall after V10.
+rule:
+  visual_non_cirr_low: 0.0      # lower end of the 95% interval of the gain on the 603 queries outside CIRR of the merged set, above this
+  circo_gain: 0.0               # gain on the 151 CIRCO queries with all 123,403 photos, at least this

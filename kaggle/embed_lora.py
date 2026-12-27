@@ -326,14 +326,37 @@ class Reranker:
         self.scorer = Scorer(pipe.reranker, cfg, {})
         self.scorer.model.eval()
         self.cache = Cache(scratch / "vision", cfg, [])
+        self.tokens, self.limit = cfg["tokens"], cfg["max_pairs"]
+        self.adaptive = bool(cfg.get("vram_tiers")) and torch.cuda.is_available()
+        if self.adaptive:
+            free_gib = torch.cuda.mem_get_info()[0] / (1 << 30)
+            for tier in sorted(cfg["vram_tiers"], key=lambda t: t["free_gib"]):
+                if free_gib >= tier["free_gib"]:
+                    self.tokens, self.limit = tier["tokens"], tier["max_pairs"]
+            print(f"V10: {free_gib:.1f} GiB free, up to {self.tokens} padded tokens / {self.limit} pairs, "
+                  f"prefetch_images={cfg.get('prefetch_images', False)}", flush=True)
 
     @torch.inference_mode()
     def score(self, jobs: list[tuple[Stage1Record, list[int]]]) -> dict[tuple[str, str], float]:
         pairs = [self.pair((r.query_id, r.candidate_ids[k]), (*r.reference_paths, r.candidate_paths[k]), r.canonical_text)
                  for r, rows in jobs for k in rows]
         self.scorer.keys.update({p: p for pair in pairs for p in pair.images})
+        while True:
+            try:
+                return self._forward(pairs)
+            except torch.cuda.OutOfMemoryError:
+                if not self.adaptive or self.limit <= 1:
+                    raise
+                # Keep room for a single long prompt. The pair ceiling can fall to one.
+                self.tokens = max(self.cfg["tokens"], self.tokens // 2)
+                self.limit = max(1, self.limit // 2)
+                print(f"V10 OOM: retrying {len(pairs)} pairs at {self.tokens} tokens / {self.limit} pairs", flush=True)
+            torch.cuda.empty_cache()
+
+    def _forward(self, pairs: list[Any]) -> dict[tuple[str, str], float]:
+        """Commit no partial probabilities if a later batch needs a smaller limit."""
         found = {}
-        for chunk, logits, _, _ in self.scorer.score(pairs, self.cache, self.cfg["tokens"], self.cfg["max_pairs"]):
+        for chunk, logits, _, _ in self.scorer.score(pairs, self.cache, self.tokens, self.limit):
             found.update((pair.key, p) for pair, p in zip(chunk, logits.sigmoid().tolist(), strict=True))
         if len(found) != len(pairs) or not all(0 <= p <= 1 for p in found.values()):
             raise RuntimeError("Invalid V10 scores")

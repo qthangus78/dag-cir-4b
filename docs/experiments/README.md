@@ -15,6 +15,11 @@ Xem [hướng đối chứng dự kiến](../team-masterplan.md#5-chiến-lượ
 
 | Ngày | Thí nghiệm | Split | mAP@10 | R@10 | Ghi chú |
 | :--- | :--- | :--- | ---: | ---: | :--- |
+| 2026-12-26 | [Vision Cache theo số ảnh tham chiếu](2026-12-26-wemm-v10-vision-cache.md) | PinPoint, 1.000 query | — | — | Log Thắng gửi xác nhận đủ 57.360 cặp. V10 tăng từ 28,28 lên 41,66 cặp/giây. Chưa đối chiếu thứ hạng. |
+| 2026-12-26 | [WeMM thay Stage 1 trên đủ PinPoint](2026-12-26-wemm-pinpoint-full.md) | PinPoint, 7.635 query | 23,18% | 28,76% | Overall 0,258488, Qwen + V10 đạt 0,248496. Chạy để báo cáo. |
+| 2026-12-26 | [WeMM thay Stage 1 trên 1.000 câu PinPoint](2026-12-26-wemm-pinpoint-1000.md) | PinPoint, 1.000 query | 23,93% | 29,56% | Overall 0,264458, Qwen + V10 cùng mẫu đạt 0,255437. Chạy để báo cáo. |
+| 2026-12-26 | [LoRA V10 chấm 100 ứng viên trên PinPoint](2026-12-26-pinpoint-v10-d100.md) | PinPoint, 7.635 query | 22,19% | 28,00% | Overall 0,248496. Cùng lượt, 50 ứng viên đạt 0,242543. Chỉ để báo cáo, không dùng để chọn độ sâu. |
+| 2026-12-25 | [Thử chất lượng MegaPairs trước khi train V11](2026-12-25-megapairs-pilot.md) | MegaPairs train, 500 câu × 20 ảnh | — | — | KL từ V10 tới Qwen 8B 0,1219, dưới ngưỡng 0,13. MRR V10 0,6641, bản gốc 0,6679, 8B 0,7026. Chỉ 4,4% câu có từ hai ảnh đúng. Không đạt điều kiện train V11. |
 | 2026-12-24 | [LoRA V10 và bản ghép V10 + V9-C trên PinPoint](2026-12-24-pinpoint-v10-1000.md) | PinPoint, 1.000 query | 22,64% | 28,75% | Overall V10 sau trộn 0,248869, hơn V9-C 0,0126. Bản ghép V10 + V9-C 0,247182, không hơn V10. |
 | 2026-12-24 | [LoRA V10 học thứ tự từ Qwen 8B](2026-12-24-reranker-lora-v10.md) | Visual 1.212 | 51,30% | 70,22% | Overall 0,548428, hòa với CORE epoch 2. Tính lại trên CPU, trung bình điểm V10 và V9-C đạt 0,564861 với 3.606.672.384 tham số. |
 | 2026-12-24 | [CORE 2B train tiếp với loss listwise](2026-12-24-core2b-listwise.md) | Visual 1.212 | 51,38% | 69,53% | Overall epoch 2 là 0,548533, hòa với CORE epoch 2 (0,548959). MERIT giảm 0,028. Giữ CORE epoch 2. |

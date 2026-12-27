@@ -54,7 +54,7 @@ subprocess.check_call([sys.executable, "-m", "pip", "download", "--only-binary=:
     "--platform", "manylinux_2_17_x86_64", "--dest", str(root / "wheels"), *PACKAGES])
 (root / "manifest.json").write_text(json.dumps(models, indent=2), encoding="utf-8")
 '''
-SETUP = '''import hashlib
+_SETUP_INPUTS = '''import hashlib
 import json
 import os
 from pathlib import Path
@@ -70,7 +70,8 @@ if len(inputs) != 1:
     raise RuntimeError(f"Expected one pinned benchmark checkpoint bundle, found {inputs}")
 bundle = inputs[0].parent
 manifest = json.loads(inputs[0].read_text(encoding="utf-8"))
-if {name: data["revision"] for name, data in manifest.items()} != MODELS:
+'''
+_VERIFY_AND_INSTALL = '''if {name: data["revision"] for name, data in manifest.items()} != MODELS:
     raise RuntimeError("Staged model IDs or revisions differ from the benchmark settings")
 for model, entry in manifest.items():
     snapshot = bundle / "hub" / ("models--" + model.replace("/", "--")) / "snapshots" / entry["revision"]
@@ -83,6 +84,10 @@ os.environ["TOKENIZERS_PARALLELISM"] = "false"
 subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-index", "--disable-pip-version-check",
                        "--find-links", str(bundle / "wheels"), "-q", *PACKAGES])
 '''
+SETUP = _SETUP_INPUTS + _VERIFY_AND_INSTALL
+# Replay uses only the required snapshots, even when the mount includes other models.
+REPLAY_SETUP = _SETUP_INPUTS + "manifest = {name: manifest[name] for name in MODELS}\n" + _VERIFY_AND_INSTALL
+
 RUN = '''import yaml
 
 mounts = sorted(p.parent.parent for p in INPUT.rglob("cap.rc2.val.json")

@@ -7,8 +7,9 @@
 The run notebook mounts the two others through kernel_sources. With --resume-from it
 also mounts an earlier run's output to reuse its gallery index, Stage 1 and the
 Stage 2 lines already written. A config with `reranker.adapter` also needs
---adapter-from, the notebook whose output holds the adapter. See
-docs/handoff/pinpoint-kaggle-runbook.md.
+--adapter-from, the notebook whose output holds the adapter, or --adapter-dataset,
+a private dataset with the same files. --part 1/2 and --part 2/2 write two run
+notebooks that share the queries. See docs/handoff/pinpoint-kaggle-runbook.md.
 """
 
 from __future__ import annotations
@@ -66,7 +67,7 @@ run = runtime["run_pinpoint"](PINPOINT, Path("/kaggle/working/pinpoint_shared_qw
     "gallery_manifest": mirror["commit"], "kaggle_resume_from": RESUME_FROM, **trace,
 }, code_root=CODE,
    query_batch_size=QUERY_BATCH_SIZE, query_limit=QUERY_LIMIT,
-   resume_root=INPUT if RESUME_FROM else None, stage2_budget_seconds=STAGE2_BUDGET_SECONDS)
+   resume_root=INPUT if RESUME_FROM else None, stage2_budget_seconds=STAGE2_BUDGET_SECONDS, part=PART)
 '''
 
 
@@ -142,7 +143,8 @@ def write_gallery(directory: Path, owner: str, workers: int) -> Path:
 
 def write_run(directory: Path, owner: str, slug: str, *, query_limit: int | None, resume_from: str | None,
               rerank_batch_size: int, query_batch_size: int, config: str = DEFAULT_CONFIG,
-              adapter_from: str | None = None) -> Path:
+              adapter_from: str | None = None, adapter_dataset: str | None = None,
+              part: tuple[int, int] | None = None) -> Path:
     payload, fingerprint = source_bundle(run_bundle_paths(config))
     sources = [f"{owner}/{INPUT_SLUG}", f"{owner}/{GALLERY_SLUG}", *filter(None, (resume_from, adapter_from))]
     adapter = adapter_spec(config)
@@ -150,7 +152,7 @@ def write_run(directory: Path, owner: str, slug: str, *, query_limit: int | None
     settings = (f"MODELS = {MODELS!r}\nPACKAGES = {PACKAGES!r}\nCONFIG = {config!r}\n"
                 f"QUERY_BATCH_SIZE = {query_batch_size}\nRERANK_BATCH_SIZE = {rerank_batch_size}\n"
                 f"IMAGE_LOADER_WORKERS = 4\nQUERY_LIMIT = {query_limit!r}\n"
-                f"RESUME_FROM = {resume_from!r}\nSTAGE2_BUDGET_SECONDS = {STAGE2_BUDGET_SECONDS}\n")
+                f"PART = {part!r}\nRESUME_FROM = {resume_from!r}\nSTAGE2_BUDGET_SECONDS = {STAGE2_BUDGET_SECONDS}\n")
     title = slug.replace("-", " ").title()  # Kaggle derives the slug from the title
     return write_notebook(directory, owner, slug, title, [
         ("markdown", "title", "# PinPoint, shared Qwen\n\nGallery index, Stage 1, verifier and fusion. "
@@ -162,7 +164,15 @@ def write_run(directory: Path, owner: str, slug: str, *, query_limit: int | None
         ("code", "run", RUN),
     ], enable_gpu=True, enable_internet=False, machine_shape=ACCELERATOR,
        docker_image=DOCKER_IMAGE,
-       competition_sources=[COMPETITION], kernel_sources=sources)
+       competition_sources=[COMPETITION], kernel_sources=sources,
+       dataset_sources=[adapter_dataset] if adapter_dataset else [])
+
+
+def query_part(text: str) -> tuple[int, int]:
+    index, _, count = text.partition("/")
+    if not (index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count)):
+        raise argparse.ArgumentTypeError("expected I/N with 1 <= I <= N, e.g. 1/2")
+    return int(index), int(count)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -174,6 +184,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--resume-from", help="owner/slug of an earlier run notebook whose output to reuse.")
     parser.add_argument("--config", default=DEFAULT_CONFIG, help="Pipeline YAML, relative to the repo root.")
     parser.add_argument("--adapter-from", help="owner/slug of the training notebook that saved the reranker adapter.")
+    parser.add_argument("--adapter-dataset", help="owner/slug of a private dataset with the adapter, instead of --adapter-from.")
+    parser.add_argument("--part", type=query_part, help="I/N: run only every N-th query, starting at query I.")
     parser.add_argument("--rerank-batch-size", type=int, default=25)
     parser.add_argument("--query-batch-size", type=int, default=32)
     parser.add_argument("--gallery-workers", type=int, default=32)
@@ -184,8 +196,10 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--resume-from needs owner/slug")
     if not (ROOT / args.config).is_file():
         parser.error(f"--config {args.config} does not exist")
-    if bool(adapter_spec(args.config)) != bool(args.adapter_from):
-        parser.error("--adapter-from owner/slug is required exactly when the config has reranker.adapter")
+    if bool(args.adapter_from) + bool(args.adapter_dataset) != bool(adapter_spec(args.config)):
+        parser.error("--adapter-from or --adapter-dataset owner/slug is required exactly when the config has reranker.adapter")
+    if args.part and args.query_limit:
+        parser.error("--part and --query-limit cannot be combined")
     if args.resume_from == f"{args.owner}/{args.slug}":
         parser.error("--resume-from must name another notebook than --slug")
     folders = [
@@ -193,7 +207,8 @@ def main(argv: list[str] | None = None) -> None:
         write_gallery(args.output / "gallery", args.owner, args.gallery_workers),
         write_run(args.output / args.slug, args.owner, args.slug, query_limit=args.query_limit,
                   resume_from=args.resume_from, rerank_batch_size=args.rerank_batch_size,
-                  query_batch_size=args.query_batch_size, config=args.config, adapter_from=args.adapter_from),
+                  query_batch_size=args.query_batch_size, config=args.config, adapter_from=args.adapter_from,
+                  adapter_dataset=args.adapter_dataset, part=args.part),
     ]
     for folder in folders:
         print(folder)

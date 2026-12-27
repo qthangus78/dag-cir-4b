@@ -404,6 +404,14 @@ This sample run is evaluation only and does not produce a submission ZIP.
 
 #### PinPoint on RTX PRO 6000
 
+The WeMM benchmark only replays saved candidates through the V10 reranker. It does not run Stage 1 or generate a submission. The previous sample and full-run modes have been retired.
+
+```powershell
+python kaggle/build_wemm_pinpoint.py --owner thngtrnnhquc --replay outputs/kaggle_runs/wemm_pinpoint_1000/wemm_pinpoint
+```
+
+The input directory must contain the original `run.json`, `gallery_ids.json`, `wemm_stage1.jsonl` and `p_yes_new.jsonl`. The private notebook in `outputs/wemm_pinpoint/replay` uses the pinned reranker and wheels from the owner's shared checkpoint bundle, PinPoint gallery and V10 adapter. The Qwen embedding checkpoint is optional for replay. It times only the new reranker pairs.
+
 `python kaggle/build_pinpoint_shared_qwen.py` writes three private Kaggle notebooks:
 
 - **`inputs`** (CPU, Internet on) stages the pinned checkpoints and wheels.

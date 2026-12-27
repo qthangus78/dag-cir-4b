@@ -14,12 +14,13 @@ from pathlib import Path
 import shutil
 import time
 from types import SimpleNamespace
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator, TypeVar
 
 import psutil
 import torch
 
 GiB = 1 << 30
+T = TypeVar("T")
 STORAGE_ERRORS = {errno.EROFS, errno.ENOSPC}
 if hasattr(errno, "EDQUOT"):
     STORAGE_ERRORS.add(errno.EDQUOT)
@@ -51,12 +52,12 @@ def batches(lengths: list[int], budget: int, limit: int) -> Iterator[list[int]]:
 class Cache:
     """Bounded LRU plus append-only shards in disposable storage."""
 
-    def __init__(self, root: Path, cfg: dict[str, Any], priority: list[str]) -> None:
+    def __init__(self, root: Path | None, cfg: dict[str, Any], priority: list[str]) -> None:
         self.root = root
         self.cap = cfg["cache_ram_gib"] * GiB
-        self.shard = cfg["shard_mib"] << 20
+        self.shard = cfg["shard_mib"] << 20 if root is not None else 0
         self.allowed: set[str] = set()
-        if os.environ.get("CIR_VISION_RAM_ONLY") != "1":
+        if root is not None and os.environ.get("CIR_VISION_RAM_ONLY") != "1":
             try:
                 root.mkdir(parents=True, exist_ok=True)
                 free = shutil.disk_usage(root).free
@@ -91,6 +92,7 @@ class Cache:
         self.remember(key, grid, feature)
 
     def append(self, key: str, grid: list[int], feature: torch.Tensor) -> None:
+        assert self.root is not None
         if self.offset + feature.nbytes > self.shard:
             self.part += 1
             self.offset = 0
@@ -123,6 +125,8 @@ class Cache:
 
 
 class Scorer:
+    parity_fields = ("input_ids", "attention_mask", "mm_token_type_ids", "image_grid_thw")
+
     def __init__(self, reranker: Any, cfg: dict[str, Any], keys: dict[str, str]) -> None:
         self.r, self.cfg, self.keys = reranker, cfg, keys
         self.processor, self.model = reranker._processor, reranker.torch_module.model
@@ -131,8 +135,8 @@ class Scorer:
         self.prompts: dict[tuple[str, int], tuple[str, list[int]]] = {}
         self.pool = ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1))
         self.staging = ThreadPoolExecutor(max_workers=1)
-        self.checked: set[int] = set()
-        self.enabled = True
+        self.cache_by_refs: dict[int, bool] = {}
+        self.vision_batch = cfg.get("vision_batch", 16)
         self.hits = self.lookups = 0
         self.seconds = 0.0
         self.token = self.processor.image_token_id
@@ -157,12 +161,38 @@ class Scorer:
         from qwen_vl_utils import fetch_image
         return fetch_image(self.r._image_item(path), image_patch_size=16)
 
-    def standard(self, pairs: list[Pair]) -> dict[str, Any]:
+    def prepare_images(self, pairs: list[Pair]) -> Any:
         texts = [self.prompt(p)[0] for p in pairs]
         paths = [path for pair in pairs for path in pair.images]
-        images = list(self.pool.map(self.fetch, paths))
+        if self.cfg.get("prefetch_images", False):
+            unique = list(dict.fromkeys(paths))
+            decoded = dict(zip(unique, self.pool.map(self.fetch, unique), strict=True))
+            images = [decoded[path] for path in paths]
+        else:
+            images = list(self.pool.map(self.fetch, paths))
         return self.processor(text=texts, images=images, padding=True, pad_to_multiple_of=8,
-                              do_resize=False, return_tensors="pt").to("cuda")
+                              do_resize=False, return_tensors="pt")
+
+    def standard(self, pairs: list[Pair]) -> dict[str, Any]:
+        return self.prepare_images(pairs).to("cuda")
+
+    def prepared(self, chunks: list[list[T]], prepare: Callable[[list[T]], Any], ahead: bool) -> Iterator[Any]:
+        """Keep at most one CPU batch ahead. Only the caller transfers tensors to CUDA."""
+        if not ahead or len(chunks) < 2:
+            yield from map(prepare, chunks)
+            return
+        pending = self.staging.submit(prepare, chunks[0])
+        try:
+            for i in range(len(chunks)):
+                ready = pending.result()
+                if i + 1 < len(chunks):
+                    pending = self.staging.submit(prepare, chunks[i + 1])
+                yield ready
+                del ready
+        finally:
+            # An OOM retry must not race a still-running processor call.
+            if not pending.cancel():
+                pending.exception()
 
     @torch.no_grad()
     def features(self, pairs: list[Pair], cache: Cache) -> dict[str, tuple[list[int], torch.Tensor]]:
@@ -180,18 +210,19 @@ class Scorer:
         self.hits += len(result)
         images = {k: future.result() for k, future in pending.items()}
         keys = sorted(images, key=lambda k: math.prod(images[k].size))
-        for i in range(0, len(keys), 16):
-            chunk = keys[i:i+16]
-            batch = self.processor.image_processor(images=[images[k] for k in chunk],
-                                                   do_resize=False, return_tensors="pt")
+        chunks = [keys[i:i+self.vision_batch] for i in range(0, len(keys), self.vision_batch)]
+
+        def prepare(chunk: list[str]) -> Any:
+            return self.processor.image_processor(images=[images[k] for k in chunk], do_resize=False, return_tensors="pt")
+
+        inputs = self.prepared(chunks, prepare, self.cfg.get("prefetch_images", False))
+        for chunk, batch in zip(chunks, inputs, strict=True):
             grids = batch.image_grid_thw.tolist()
-            with torch.autocast("cuda", dtype=torch.bfloat16):
-                out = self.model.get_image_features(batch.pixel_values.pin_memory().cuda(non_blocking=True),
-                                                    batch.image_grid_thw.cuda(), return_dict=True)
-            if len(out.deepstack_features) != 3:
+            layers = self.encode_images(batch.pixel_values.pin_memory().cuda(non_blocking=True),
+                                        batch.image_grid_thw.cuda())
+            if len(layers) != 4:
                 raise ValueError("Unexpected DeepStack depth")
-            for k, grid, tensors in zip(chunk, grids, zip(out.pooler_output, *out.deepstack_features, strict=True),
-                                         strict=True):
+            for k, grid, tensors in zip(chunk, grids, zip(*layers, strict=True), strict=True):
                 value = torch.stack(tensors).to(device="cpu", dtype=torch.bfloat16).contiguous()
                 if value.shape[1] != math.prod(grid) // 4:
                     raise ValueError("Invalid merged grid")
@@ -199,6 +230,11 @@ class Scorer:
                 cache.put(k, grid, value)
         self.seconds += time.monotonic() - start
         return {path: result[self.keys[path]] for p in pairs for path in p.images}
+
+    def encode_images(self, pixels: torch.Tensor, grids: torch.Tensor) -> tuple[Any, ...]:
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            out = self.model.get_image_features(pixels, grids, return_dict=True)
+        return (out.pooler_output, *out.deepstack_features)
 
     def expand(self, pair: Pair, features: dict[str, Any]) -> list[int]:
         images = iter(pair.images)
@@ -245,31 +281,49 @@ class Scorer:
         try:
             standard, cached = self.standard([pair]), self.transfer(self.stage([pair], features))
             a, b = self.logits(standard), self.logits(cached)
-            self.enabled = torch.allclose(a, b, atol=self.cfg["cache_atol"], rtol=self.cfg["cache_rtol"])
-            for name in ("input_ids", "attention_mask", "mm_token_type_ids", "image_grid_thw"):
-                self.enabled &= torch.equal(standard[name], cached[name])
-            print("Vision parity", len(pair.images)-1, a.item(), b.item(), self.enabled, flush=True)
-            self.checked.add(len(pair.images))
+            passed = torch.allclose(a, b, atol=self.cfg["cache_atol"], rtol=self.cfg["cache_rtol"])
+            for name in self.parity_fields:
+                passed &= torch.equal(standard[name], cached[name])
+            refs = len(pair.images) - 1
+            self.cache_by_refs[refs] = passed
+            print("Vision parity", refs, a.item(), b.item(), passed, flush=True)
         finally:
             self.model.train(training)
             self.model.visual.eval()
 
     def score(self, pairs: list[Pair], cache: Cache, budget: int, limit: int
               ) -> Iterator[tuple[list[Pair], torch.Tensor, int, int]]:
-        features = self.features(pairs, cache) if self.enabled else {}
-        for pair in pairs:
-            if self.enabled and len(pair.images) not in self.checked:
+        # Features are shared by image. Only parity depends on the number of references.
+        eligible = [p for p in pairs if self.cache_by_refs.get(len(p.images) - 1, True)]
+        features = self.features(eligible, cache) if eligible else {}
+        for pair in eligible:
+            if len(pair.images) - 1 not in self.cache_by_refs:
                 self.verify(pair, features)
-        lengths = [len(self.expand(p, features)) if self.enabled else
-                   len(self.prompt(p)[1]) + len(p.images) * (self.r.max_pixels // 1024 - 1) for p in pairs]
+        cached, direct = [], []
+        for pair in pairs:
+            (cached if self.cache_by_refs[len(pair.images) - 1] else direct).append(pair)
+        if cached:
+            yield from self._score_group(cached, features, budget, limit)
+        if direct:
+            yield from self._score_group(direct, None, budget, limit)
+
+    def _score_group(self, pairs: list[Pair], features: dict[str, Any] | None, budget: int, limit: int
+                     ) -> Iterator[tuple[list[Pair], torch.Tensor, int, int]]:
+        lengths = ([len(self.expand(p, features)) for p in pairs] if features is not None
+                   else self.direct_lengths(pairs))
         groups = list(self.partition(pairs, lengths, budget, limit))
         chunks = [[pairs[i] for i in indices] for indices in groups]
-        pending = self.staging.submit(self.stage, chunks[0], features) if self.enabled else None
-        for n, (indices, chunk) in enumerate(zip(groups, chunks, strict=True)):
-            batch = self.transfer(pending.result()) if pending else self.standard(chunk)
-            if pending and n + 1 < len(chunks):
-                pending = self.staging.submit(self.stage, chunks[n+1], features)
+        if features is not None:
+            inputs = self.prepared(chunks, lambda chunk: self.stage(chunk, features), ahead=True)
+        else:
+            inputs = self.prepared(chunks, self.prepare_images, self.cfg.get("prefetch_images", False))
+        for indices, chunk, ready in zip(groups, chunks, inputs, strict=True):
+            batch = self.transfer(ready) if features is not None else ready.to("cuda")
             yield chunk, self.logits(batch), sum(lengths[i] for i in indices), batch["input_ids"].numel()
+            del batch
+
+    def direct_lengths(self, pairs: list[Pair]) -> list[int]:
+        return [len(self.prompt(p)[1]) + len(p.images) * (self.r.max_pixels // 1024 - 1) for p in pairs]
 
     def partition(self, pairs: list[Pair], lengths: list[int], budget: int, limit: int) -> Iterator[list[int]]:
         return batches(lengths, budget, limit)

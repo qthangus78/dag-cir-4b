@@ -75,6 +75,24 @@ python kaggle/build_pinpoint_shared_qwen.py @v10 --slug cs419-pinpoint-lora-v10 
 - Khi chấm trên máy, thêm `--config configs/shared_qwen_lora_v10.yaml` vào `scripts/score_pinpoint.py`.
 - Lượt [1.000 câu](../experiments/2026-12-24-pinpoint-v10-1000.md) mất khoảng 1,5 giây mỗi câu ở Stage 2, tức khoảng 3,2 giờ cho đủ 7.635 câu. Con số này chưa gồm nạp model và index gallery.
 
+### Chia thành hai notebook chạy song song
+
+Mỗi phần lấy cách một câu, tự dựng index và chạy độc lập. Ví dụ với 100 ứng viên ([ADR 0026](../decisions/0026-rerank-100-candidates.md)) trên tài khoản `huytrnngl`, nơi adapter nằm trong một dataset riêng tư:
+
+```powershell
+$d100 = @('--owner', 'huytrnngl', '--config', 'configs/shared_qwen_lora_v10_d100.yaml', '--adapter-dataset', 'huytrnngl/cs419-reranker-lora-v10')
+python kaggle/build_pinpoint_shared_qwen.py @d100 --part 1/2 --slug cs419-pinpoint-v10-d100-part1
+python kaggle/build_pinpoint_shared_qwen.py @d100 --part 2/2 --slug cs419-pinpoint-v10-d100-part2
+
+# Sau khi tải output của cả hai phần:
+python kaggle/merge_pinpoint_parts.py --data-dir data/pinpoint --output <thư-mục-gộp> <phần-1> <phần-2>
+python scripts/score_pinpoint.py --run-dir <thư-mục-gộp> --data-dir data/pinpoint --config configs/shared_qwen_lora_v10_d100.yaml
+```
+
+- Script gộp dừng nếu hai phần khác mã, cấu hình, trọng số hoặc kho ảnh, hoặc nếu thiếu câu.
+- `--adapter-dataset` thay cho `--adapter-from` khi adapter là dataset, không phải output của notebook.
+- Nếu một phần dừng sớm, chạy tiếp phần đó bằng `--resume-from` với cùng `--part`.
+
 ## Thời gian trên RTX PRO 6000
 
 [Lượt holistic ngày 15/12](../experiments/2026-12-15-pinpoint-holistic-head.md) mất 212,1 phút cho toàn notebook. Bảng dưới đây là số đo của lượt đó.

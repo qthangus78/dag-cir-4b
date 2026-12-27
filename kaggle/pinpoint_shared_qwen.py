@@ -3,12 +3,13 @@
 Called from the RTX notebook written by kaggle/build_pinpoint_shared_qwen.py:
 
 1. index the PinPoint gallery (or reuse an index from an earlier run's output),
-2. encode every query and keep the Stage 1 top 50,
-3. verify and fuse the top 50, appending one line per query to stage2.jsonl.
+2. encode every query and keep the Stage 1 pool (`stage1_pool_size`, at least 50),
+3. verify and fuse the whole pool, appending one line with the final 50 per query to stage2.jsonl.
 
 A later run can mount an earlier output and continue: the gallery index is
 reused when it matches, and Stage 2 skips queries already written for the same
 Stage 1 file and verifier. Scoring is optional and follows ranking export.
+With `part=(i, n)` the run covers every n-th query; kaggle/merge_pinpoint_parts.py joins the parts.
 """
 
 from __future__ import annotations
@@ -151,7 +152,7 @@ def localize_index(index_dir: Path, corpus: list[CorpusItem], dest: Path) -> Pat
     return dest
 
 
-SAME_METHOD_KEYS = ("parquet_sha256", "index_signatures_sha256", "query_limit", "gallery_missing")
+SAME_METHOD_KEYS = ("parquet_sha256", "index_signatures_sha256", "query_limit", "gallery_missing", "part")
 
 
 def find_resume_stage1(resume: Path | None, run: dict[str, Any]) -> Path | None:
@@ -193,10 +194,25 @@ def read_done(resume: Path | None, stage1_sha: str) -> dict[str, dict[str, Any]]
     return done
 
 
+def pool_depth(config: dict[str, Any]) -> int:
+    """Number of Stage 1 candidates that Stage 2 scores for every query."""
+    return max(TOP_K, int(config["reranker"].get("adaptive_gate", {}).get("stage1_pool_size", TOP_K)))
+
+
+def select_part(queries: list[Any], part: tuple[int, int] | None) -> list[Any]:
+    """Every n-th query, so neighbours that share a reference are spread over the parts."""
+    if part is None:
+        return queries
+    index, count = part
+    if not 1 <= index <= count:
+        raise ValueError(f"Part {index}/{count} does not exist")
+    return queries[index - 1::count]
+
+
 def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dict[str, Any], *,
                  code_root: Path, query_batch_size: int = 32, query_limit: int | None = None,
-                 resume_root: Path | None = None,
-                 stage2_budget_seconds: float | None = None) -> dict[str, Any]:
+                 resume_root: Path | None = None, stage2_budget_seconds: float | None = None,
+                 part: tuple[int, int] | None = None) -> dict[str, Any]:
     import torch
     import transformers
 
@@ -218,7 +234,8 @@ def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dic
     lost_refs = sorted({r for q in queries for r, p in zip(q.reference_ids, q.reference_paths) if not Path(p).is_file()})
     if lost_refs:
         raise FileNotFoundError(f"{len(lost_refs)} reference images are missing, e.g. {lost_refs[:3]}")
-    complete = query_limit is None
+    complete = query_limit is None and part is None
+    queries = select_part(queries, part)
     if query_limit is not None:
         queries = queries[:query_limit]
     multi = sum(1 for q in queries if len(q.reference_ids) > 1)
@@ -246,7 +263,7 @@ def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dic
         "gpu": gpu.name, "torch": str(torch.__version__), "transformers": transformers.__version__,
         "compliance_audit": audit, "model_load_seconds": round(model_load_sec, 3),
         "gallery_images": len(corpus), "gallery_missing": missing_images,
-        "queries": len(queries), "query_limit": query_limit, "multi_image_queries": multi,
+        "queries": len(queries), "query_limit": query_limit, "part": None if part is None else list(part), "multi_image_queries": multi,
         "parquet_sha256": sha256_file(root / "pinpoint_licensed.parquet"),
         "index_signatures_sha256": sha256_file(root / "index_signatures.txt"),
     }
@@ -304,6 +321,9 @@ def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dic
                                  "batch_size": query_batch_size,
                                  "peak_vram_allocated_gib": round(torch.cuda.max_memory_allocated() / 2**30, 3)}
         run["stage1"] = {"search_seconds": round(search_sec, 3)}
+    depth = pool_depth(config)
+    if any(len(record.candidate_ids) != depth for record in records):
+        raise ValueError(f"Stage 1 must return {depth} candidates for every query.")
     stage1_sha = sha256_file(work / "stage1.jsonl")
     run["stage1"]["stage1_sha256"] = stage1_sha
     write_json(work / RUN_FILE, run)
@@ -335,6 +355,7 @@ def run_pinpoint(root: Path, work: Path, config: dict[str, Any], provenance: dic
                      "routes": routes, "performance_new_queries": performance,
                      "stage2_sha256": sha256_file(work / "stage2.jsonl")}
     run["complete"] = complete and written == len(records)
+    run["part_complete"] = query_limit is None and written == len(records)
 
     if written == len(records):
         with (work / "stage2.jsonl").open(encoding="utf-8") as stream:
@@ -359,14 +380,14 @@ def score_one(pipeline: AutonomousCIRPipeline, record: Stage1Record, config: dic
 
 def make_row(record: Stage1Record, config: dict[str, Any], stage1_sha: str,
              probabilities: dict[str, float], route: str | None, detail: dict[str, Any] | None) -> dict[str, Any]:
-    if len(probabilities) != TOP_K or probabilities.keys() != set(record.candidate_ids[:TOP_K]):
+    if len(probabilities) != pool_depth(config) or probabilities.keys() != set(record.candidate_ids):
         raise ValueError(f"Stage 2 must score all Stage 1 candidates for {record.query_id}.")
     fused = fuse_record(record, probabilities, config["fusion"], TOP_K)
     return {
         "query_id": record.query_id, "stage1_sha256": stage1_sha,
         "image_ids": [candidate.image_id for candidate in fused],
         "stage1_ids": record.candidate_ids[:TOP_K],
-        "verifier_ids": sorted(record.candidate_ids[:TOP_K], key=probabilities.__getitem__, reverse=True),
+        "verifier_ids": sorted(record.candidate_ids, key=probabilities.__getitem__, reverse=True)[:TOP_K],
         "p_yes": {cid: round(float(p), 6) for cid, p in probabilities.items()},
         "candidates": [asdict(candidate) for candidate in fused], "route": route,
         "fallback": False,
@@ -384,7 +405,7 @@ def finalize_rankings(work: Path, run: dict[str, Any], rows: list[dict[str, Any]
     stage1_sha = run["stage1"]["stage1_sha256"] if "stage1" in run else run["stage1_sha256"]
     for row in rows:
         if (row.get("fallback") is not False or row["stage1_sha256"] != stage1_sha
-                or set(row["image_ids"]) != set(row["stage1_ids"])
+                or not row["p_yes"].keys() >= {*row["image_ids"], *row["stage1_ids"]}
                 or not gallery_ids.issuperset(row["image_ids"])):
             raise ValueError(f"Invalid Stage 2 ranking for {row['query_id']}")
     export_rankings(work, rows)

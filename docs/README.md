@@ -9,6 +9,6 @@
 | Đọc thiết kế, ngân sách tham số và lịch phân công ban đầu | [Thiết kế hệ thống](team-masterplan.md) · [Kế hoạch ba tuần](three-week-execution-plan.md) |
 | Tra một quyết định hoặc số đo | [ADR](decisions/README.md) · [Nhật ký thí nghiệm](experiments/README.md) |
 | Chọn hoặc tái lập dữ liệu train | [Các phiên bản tập ghép](research/external-cir-import.md) · [Gán nhãn CIRR trên Kaggle](research/cir-labeling-kaggle.md) · [Viết lại MERIT](research/merit-query-paraphrases.md) · [Dữ liệu train embedder](decisions/0025-embed-train-data.md) |
-| Đọc kế hoạch nghiên cứu trước khi chạy | [LoRA V7](research/2026-12-19-reranker-lora-v7.md) · [Rà soát SOTA tháng 11](research/2026-11-25-sota-review.md) |
+| Đọc kế hoạch nghiên cứu trước khi chạy | [Thử embedder WeMM](research/2026-12-25-wemm-embedding-trial.md) · [LoRA V7](research/2026-12-19-reranker-lora-v7.md) · [Rà soát SOTA tháng 11](research/2026-11-25-sota-review.md) |
 | Chạy PinPoint, kiểm tra ZIP và đối chiếu lượt nộp | [Runbook Kaggle](handoff/pinpoint-kaggle-runbook.md) · [Quy tắc chấm cục bộ](decisions/0016-pinpoint-evaluation.md) · [Truy vết cấu hình](decisions/0018-yaml-submission-trace.md) · [Nhật ký Codabench](submissions/log.md) |
 | Viết báo cáo và khai báo dữ liệu, công cụ AI | [Checklist báo cáo](report/README.md) |
