@@ -1,0 +1,21 @@
+# Fixed evaluation run. Both reference counts follow the same three rounds.
+rounds: [50, 20, 20]
+query_adapter:
+  path: checkpoints/wemm_lora_v2d
+  sha256: c4057dc1d357580c9d73005cc3362acbf121a588faaad0d35d7a839a4e36c5f8
+  config_sha256: f21f9899fc566b0deefd1145a0d60c40063dcf620b65879b23d6e043ce4bce76
+reranker_adapter:
+  path: checkpoints/reranker_lora_v12d
+  sha256: 983a7d2f674189140e8e6695ea6536aad6c34a7e643bf17388a70777fa74a011
+  config_sha256: dacb578485095af9943052f06d1a6e240e09ec855071b292a23321c34f6388f3
+# Hash query fields only. The original mirror was missing two CDN images (HTTP 403).
+queries_sha256: c3e700a92760fc1d2e406fe000d46a9d99b2128ee7b87323eba60873a1a6aa09
+index_sha256: eb8a387ca71f70c85d84bb4f764b461bcca2a3500a773f80fbc33f18f533d095
+mirror_sha256: 681e028bbe8540fb069ce86ee478483d9d543ef4acd1ca5cc4343b5bb42f845e
+# Optional private replay inputs. Never used for fresh inference.
+replay_sha256:
+  pools: ab2c840d6803b05b4bf4554506fac9fbf40cde6259c28c936eb8ba12b71179b7
+  third: 0177f706645c05b1e78a516ada50d0255bc35d86297ff287f48cb721df782df5
+  scores: 29375ddfc1cbe6f8e3cca6bfe1fb5264d9640aabc0100551179040ac2dd033db
+  gallery: c5286d3b886c4353669bf8720d92e0fea1cea3f6ba0b71a90c407d21ad835ff5
+  ids: 45a27bd0a889f7de89b83e3fadaca546fc976ef538a41e2d5e206df5578b4f6b

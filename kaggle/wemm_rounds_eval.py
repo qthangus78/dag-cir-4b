@@ -42,7 +42,8 @@ def shorten(records: list[Any], depth: int) -> list[Any]:
     return result
 
 
-def pulled(view: Any, first: list[Any], vectors: np.ndarray, pull: float, *, depth: int | None = None) -> dict[str, list[Any]]:
+def pulled(view: Any, first: list[Any], vectors: np.ndarray, pull: float, *, depth: int | None = None,
+           previous: int | None = None) -> dict[str, list[Any]]:
     """The first photos plus new ones found by query + pull * weighted mean of the best photos. Photos are never pushed away.
 
     `view` must hold the V12-D scores of the first photos. A query without a photo of at least MIN_P keeps its vector.
@@ -51,9 +52,10 @@ def pulled(view: Any, first: list[Any], vectors: np.ndarray, pull: float, *, dep
     import torch
     from src.pipeline.stages import fuse_record
 
+    previous = FIRST if previous is None else previous
     count = NEW if depth is None else depth
     fusion, sides = shared()["fusion"], {"original": [], "moved": []}
-    for r, vector in zip(shorten(first, FIRST), torch.as_tensor(vectors, device=view.gallery.device).float(), strict=True):
+    for r, vector in zip(shorten(first, previous), torch.as_tensor(vectors, device=view.gallery.device).float(), strict=True):
         scores = {i: view.p_yes[r.query_id, i] for i in r.candidate_ids}
         best = [c.image_id for c in fuse_record(r, scores, fusion, TOP) if scores[c.image_id] >= MIN_P]
         moved = vector
@@ -67,11 +69,11 @@ def pulled(view: Any, first: list[Any], vectors: np.ndarray, pull: float, *, dep
         rows = kept + blocked.topk(count).indices.tolist()
         near = (view.gallery[rows] @ torch.stack([view.references[p] for p in r.reference_paths]).T).amax(dim=1).tolist()
         for name, cosines in (("original", view.gallery[rows] @ vector.to(view.gallery.dtype)), ("moved", line[rows])):
-            record = shorten([r], FIRST)[0]
+            record = shorten([r], previous)[0]
             record.candidate_ids, record.candidate_paths = [view.ids[n] for n in rows], [view.paths[n] for n in rows]
             record.stage1_scores, record.max_ref_sims = cosines.tolist(), list(near)
-            if len(set(record.candidate_ids)) != FIRST + count or set(record.candidate_ids) & set(r.reference_ids):
-                raise RuntimeError(f"Invalid photo list of the second search: {r.query_id}")
+            if len(set(record.candidate_ids)) != previous + count or set(record.candidate_ids) & set(r.reference_ids):
+                raise RuntimeError(f"Invalid photo list after {previous} candidates: {r.query_id}")
             sides[name].append(record)
     return sides
 

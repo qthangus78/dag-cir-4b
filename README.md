@@ -3,6 +3,7 @@
 Official repository for **CS419 — Introduction to Information Retrieval (Fall 2026)** Final Project: **Composed Image Retrieval (CIR)**.
 
 ## Key Highlights
+* **[Run PinPoint with 50 + 20 + 20](#pinpoint-three-round-retrieval)** using WeMM V2-D, V12-D, centered and filled fusion, and voting for the local report. Both one- and two-reference queries use all three rounds.
 * **Main development pipeline on Kaggle** uses WeMM Query LoRA V2-D and Reranker LoRA V12-D. Validation selected one retrieval pass with 80 reranked candidates. The run counted 3,987,925,824 parameters after vocabulary pruning. This includes indexing and both adapters. TA confirmation is pending for AI-assisted training text and labels. The local CLI and demos default to Shared Qwen. [Model selection](docs/decisions/0037-wemm-v2d-v12d.md) · [Candidate count](docs/decisions/0038-second-round-v12d.md)
 * **Zero Proprietary APIs & 100% Autonomous Inference:** Strictly no external commercial APIs and no manual prompt/ranking intervention.
 * **PinPoint Anti-Leakage Lock:** `DatasetSplitGuard` enforces a hard runtime lock preventing any training or fine-tuning on the PinPoint benchmark.
@@ -49,6 +50,7 @@ Official repository for **CS419 — Introduction to Information Retrieval (Fall 
 │   ├── build_reranker_lora_v12.py      # V12 series, including V12-D
 │   ├── build_wemm_v12d.py              # Evaluate the paired adapters
 │   ├── build_wemm_rounds.py            # Compare one pass with a second search
+│   ├── run_pinpoint.py                 # Three rounds, filled fusion and voting
 │   ├── build_pinpoint_reference.py     # Build the four 50 + 20 evaluation notebooks
 │   ├── join_full_rounds.py             # Assemble original and grouped rankings locally
 │   └── score_full_rounds.py            # Report frozen rankings on PinPoint
@@ -247,7 +249,7 @@ python -B kaggle/build_reranker_lora_v12.py --v12d
 
 V12-D balances the label loss for correct and wrong photos ([ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md#reranker-v12-d)). It rebuilds the validation input from the stored WeMM V1 lists and V10 scores and checks the pack hashes against the copies on the second team account. The shared validation upload is under `outputs/reranker_lora_v12/val/`. The generated V12-D notebook is under `outputs/reranker_lora_v12d/`.
 
-V12-D beat V10 on validation with Overall 0.5584 against 0.5477. The experiment used the 1,403-query validation set for checkpoint selection and used PinPoint only for the separate report. The inference configs use V10. [ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md#reranker-v12-d) · [Experiment log](docs/experiments/2026-12-28-reranker-lora-v12d.md)
+V12-D beat V10 on validation with Overall 0.5584 against 0.5477. The experiment used the 1,403-query validation set for checkpoint selection and used PinPoint only for the separate report. The Shared Qwen baseline uses V10. The three-round PinPoint CLI uses V12-D. [ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md#reranker-v12-d) · [Experiment log](docs/experiments/2026-12-28-reranker-lora-v12d.md)
 
 #### Stage 1 embedder train set
 
@@ -255,9 +257,39 @@ V12-D beat V10 on validation with Overall 0.5584 against 0.5477. The experiment 
 
 **V2-C** uses the V11-C pack and a new input for queries with two photos ([ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md#wemm-query-v2-d)). Build it with `python -B kaggle/build_wemm_lora.py --v2c --bao`. After its results are in `artifacts/kaggle/cs419-wemm-query-lora-v2c/run-v1/`, `--v2c-pinpoint` builds a notebook that trains nothing and only ranks the fixed 1,000 PinPoint queries. [Results](docs/experiments/2026-12-28-wemm-query-v2.md#v2-c)
 
-**V2-D** teaches the same queries for one epoch, and 4,000 other CIRR train queries without labels keep their vector near the original WeMM ([ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md#wemm-query-v2-d)). Build it with `python -B kaggle/build_wemm_lora.py --v2d --bao`. It beat the original WeMM on validation and tied with V2-C ([log](docs/experiments/2026-12-28-wemm-query-v2.md#v2-d)). `python -B kaggle/build_wemm_v12d.py` builds a notebook that scores V2-D with the V12-D reranker, without training ([ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md)). The pair won on validation: Overall 0.5665 against 0.5584 for the original WeMM with V12-D ([log](docs/experiments/2026-12-29-wemm-v2d-v12d.md)). The configs still use V10. `python -B kaggle/build_wemm_rounds.py` builds the notebook that tests fewer scored photos and a second search for this pair ([ADR 0038](docs/decisions/0038-second-round-v12d.md)). Validation picked one search with 80 photos and rejected the second search ([log](docs/experiments/2026-12-29-wemm-v2d-v12d-rounds.md)).
+**V2-D** teaches the same queries for one epoch, and 4,000 other CIRR train queries without labels keep their vector near the original WeMM ([ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md#wemm-query-v2-d)). Build it with `python -B kaggle/build_wemm_lora.py --v2d --bao`. It beat the original WeMM on validation and tied with V2-C ([log](docs/experiments/2026-12-28-wemm-query-v2.md#v2-d)). `python -B kaggle/build_wemm_v12d.py` builds a notebook that scores V2-D with the V12-D reranker, without training ([ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md)). The pair won on validation: Overall 0.5665 against 0.5584 for the original WeMM with V12-D ([log](docs/experiments/2026-12-29-wemm-v2d-v12d.md)). The three-round PinPoint CLI loads the V2-D and V12-D adapters directly. `python -B kaggle/build_wemm_rounds.py` builds the notebook that tests fewer scored photos and a second search for this pair ([ADR 0038](docs/decisions/0038-second-round-v12d.md)). Validation picked one search with 80 photos and rejected the second search ([log](docs/experiments/2026-12-29-wemm-v2d-v12d-rounds.md)).
 
 **V3** added a ranking loss on hard negatives. Rebuilding or replaying this retired experiment requires the saved notebook at `outputs/wemm_lora_v3/bao_notebook/cs419-wemm-query-lora-v3.ipynb`. Both commands read its original settings in memory and check the YAML checksum. [Validation retained V2-D](docs/experiments/2026-12-30-wemm-v3-routing.md). Routing by reference count showed no clear gain. With the earlier top-80 run under `artifacts/kaggle/cs419-wemm-v2d-v12d-rounds/run-v1/` and one V3 run under `artifacts/kaggle/cs419-wemm-query-lora-v3/`, run `python -B kaggle/replay_wemm_v3_routes.py` to reproduce the CPU comparison in `outputs/wemm_v3_routes/validation.json`. This uses saved rankings only.
+
+#### PinPoint three-round retrieval
+
+Run [the PinPoint CLI](kaggle/run_pinpoint.py) for the report pipeline. Every query uses the same **50 + 20 + 20** searches. WeMM embeds the gallery without LoRA. V2-D encodes the query with layout D and strength 0.5. After each of the first two rounds, up to ten candidates with V12-D probability at least 0.5 pull the original query toward their weighted mean (pull 0.25). Each round excludes reference images and previously scored candidates.
+
+V12-D scores 90 distinct images per query. Centered and Filled Fusion estimate scores for another 150 images without additional model calls. Voting combines top-50 lists within groups sharing the same ordered reference IDs. A single reference used more than 30 times skips voting. [The archived run](docs/experiments/2026-12-30-filled-fusion.md) scored **0.278365 Overall** locally on 7,635 queries. PinPoint is evaluation-only. [ADR 0038](docs/decisions/0038-second-round-v12d.md) records the separate validation decision.
+
+**Fresh inference** requires a CUDA GPU with BF16 support, the dependencies in `requirements.txt`, and Transformers with `Qwen3_5ForConditionalGeneration`. The original notebooks used an RTX PRO 6000. Put the official `pinpoint_licensed.parquet` and `index_signatures.txt` in `data/pinpoint/`. Extract the gallery JPEGs as `data/pinpoint/images/<signature>.jpg` or pass `--images DIRECTORY`. The [preset](configs/pinpoint_three_rounds.yaml) checks the ordered query fields and the gallery against the full release (109,600 images) or the original mirror (109,598 images after two HTTP 403 responses).
+
+Download the [two adapters](https://github.com/qthangus78/dag-cir-4b/releases/tag/wemm-v2d-reranker-v12d) and pinned base models once. Run from the repository root in the active Python environment.
+
+```powershell
+$release = 'https://github.com/qthangus78/dag-cir-4b/releases/download/wemm-v2d-reranker-v12d'
+$adapters = @{ 'wemm-query-lora-v2d' = 'wemm_lora_v2d'; 'reranker-lora-v12d' = 'reranker_lora_v12d' }
+foreach ($name in $adapters.Keys) {
+    $zip = Join-Path $env:TEMP "$name.zip"
+    curl.exe -fL "$release/$name.zip" -o $zip
+    if ($LASTEXITCODE -ne 0) { throw "Failed to download $name" }
+    Expand-Archive -LiteralPath $zip -DestinationPath "checkpoints/$($adapters[$name])"
+}
+python -c "from huggingface_hub import snapshot_download; snapshot_download('tencent/WeMM-Embedding-2B', revision='bbd6cd4bf52cfc6716f752a2df80b2706720bd95', local_dir='checkpoints/wemm/model', allow_patterns=['*.safetensors','*.json','*.jinja','LICENSE'])"
+python -c "from huggingface_hub import snapshot_download; snapshot_download('Qwen/Qwen3-VL-Reranker-2B', revision='4bd860ac4f15ad1897a214615cccc700f8f71818')"
+python -B kaggle/run_pinpoint.py
+```
+
+**Replay** runs `python -B kaggle/run_pinpoint.py --replay --output-dir outputs/pinpoint_replay` on the original private caches. It verifies the 70-candidate pools and third-round candidates in `outputs/third_round/`, V2-D gallery vectors and IDs, V12-D third-round scores under `artifacts/kaggle/`, and query fields from the local PinPoint mirror. It recomputes fusion and voting without reading relevance labels or saved final rankings. Fresh inference can differ due to GPU precision, batching and gallery coverage.
+
+Both modes require a new output directory. Fresh inference defaults to `outputs/pinpoint_three_rounds/`. Exports include a configuration trace, parameter audit and `codabench_submission.NEEDS_TA_DO_NOT_SUBMIT.zip`. Voting and AI-assisted training sources still need TA confirmation.
+
+#### Earlier two-round PinPoint runs
 
 **PinPoint 50 + 20 and voting (report only).** The only input experiment retained is [voting across queries with the same reference photos](docs/experiments/2026-12-30-full-rounds.md). The reference photos and sentence stay together for retrieval and reranking. The original ranking is retained for single-photo queries whose photo appears more than 30 times. Cross-query voting still needs TA approval before submission.
 
