@@ -1,6 +1,6 @@
 # 2026-12-11 — Chấm CIRR Top 8 bằng ID nguồn và một lượt trực tiếp
 
-- **Người chạy** Codex trên hai tài khoản Kaggle `thngtrnnhquc` và `ducphuc16`.
+- **Phiên chạy** hai tài khoản Kaggle `thngtrnnhquc` và `ducphuc16`.
 - **Câu hỏi** Bao nhiêu cặp có phán quyết cụ thể từ checklist của pilot, và bao nhiêu cặp cần nhánh trực tiếp hoặc xác suất token để có nhãn cuối.
 - **Commit** `9e03a4388b2559f9496e32b72f7e1819ac0632d3`, cây làm việc có thay đổi.
 - **Cấu hình** Qwen3-VL 32B Instruct BF16 qua Transformers, batch 8, ảnh tối đa 672 px, trần 900 token ở lượt ID nguồn và 96 token ở lượt trực tiếp. Dùng lại prompt, cách sinh ID, parser và bộ kiểm của pilot 40 query. Nhánh trực tiếp dùng xác suất token đầu từ cùng lượt sinh khi Qwen trả U hoặc sai định dạng.
@@ -130,7 +130,7 @@ Trong 115 phán quyết âm của direct, 36 chạm trần 96 token và 79 đã 
 
 ## Chấm lại 245 cặp chạm trần token
 
-- **Người chạy** Codex qua tài khoản Kaggle `thngtrnnhquc`.
+- **Phiên chạy** tài khoản Kaggle `thngtrnnhquc`.
 - **Câu hỏi** Phán quyết và tỷ lệ sai định dạng thay đổi thế nào khi nâng trần direct từ 96 lên 900 token trên các cặp đã chạm trần cũ.
 - **Commit** `9e03a4388b2559f9496e32b72f7e1819ac0632d3`, cây làm việc có thay đổi.
 - **Dữ liệu** 245 cặp CIRR train thuộc shortlist 6+2, gồm 68 từ Thắng 01, 86 từ Phúc 01 và 91 từ Phúc 02. Điều kiện chọn là `finish_reason: length` và `generated_tokens: 96`. SHA-256 danh sách `pair_id` đã sắp xếp là `a93ea54f0411b070e0956d2beb0c58c0971d4dfa6797b55c1a83be9d51d1cf23`.

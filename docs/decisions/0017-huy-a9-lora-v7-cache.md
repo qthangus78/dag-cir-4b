@@ -1,6 +1,6 @@
 # 0017. Ghép truy hồi Huy A9 với verifier LoRA V7
 
-Ngày 19/12/2026. Phạm vi nghiên cứu PinPoint, theo [ADR 0016](0016-pinpoint-evaluation.md).
+Ngày 19/12/2026. Phạm vi nghiên cứu PinPoint, theo [ADR 0018](0018-yaml-submission-trace.md#đánh-giá-pinpoint).
 
 ## Bối cảnh
 
@@ -23,4 +23,4 @@ Huy công bố bộ truy hồi A9 đã train trên CIRR tại commit `87c78ad`. 
 
 Từ ngày 20/12, lượt mới chạy đủ có thể xuất ZIP theo [ADR 0018](0018-yaml-submission-trace.md). Đoạn dưới mô tả lượt ngày 19/12.
 
-PinPoint chỉ được chấm sau khi đã tạo xếp hạng đầy đủ. Cache chỉ chứa đầu ra verifier đã đóng băng. Notebook ghi `valid_for_submission: false`, số cặp dùng lại, số cặp chấm mới, thời gian truy hồi và thời gian verifier riêng. Bản xuất phục vụ nghiên cứu trên cây mã có thay đổi, theo [log thí nghiệm](../experiments/2026-12-19-pinpoint-huy-a9-lora-v7.md).
+PinPoint chỉ được chấm sau khi đã tạo xếp hạng đầy đủ. Cache chỉ chứa đầu ra verifier đã đóng băng. Notebook ghi `valid_for_submission: false`, số cặp dùng lại, số cặp chấm mới, thời gian truy hồi và thời gian verifier riêng. Bản xuất phục vụ nghiên cứu trên cây mã có thay đổi.

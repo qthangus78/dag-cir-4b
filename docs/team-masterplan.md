@@ -18,7 +18,7 @@ Theo dõi lịch chạy, mốc khóa cấu hình và ngày nộp trong [kế ho�
 * **Độ đo chính:** `mAP@K` và `Recall@K` tại `K ∈ {1, 5, 10, 25, 50}`.
 
 ### 2.2. Khác biệt giữa CIRR và PinPoint
-CIRR cung cấp dữ liệu train và phase Public Test đối chiếu với CIRR `val`. Gói PinPoint của Private Test có 7.635 truy vấn và 109.600 ID ảnh. Lượt ngày 15/12 lập index cho 109.598 ảnh do hai ảnh CDN trả HTTP 403. [Đối chiếu Q6](requirements.md#11-câu-hỏi-mở-cần-hỏi-ta) · [Lượt PinPoint](experiments/2026-12-15-pinpoint-holistic-head.md)
+CIRR cung cấp dữ liệu train và phase Public Test đối chiếu với CIRR `val`. Gói PinPoint của Private Test có 7.635 truy vấn và 109.600 ID ảnh. Lượt ngày 15/12 lập index cho 109.598 ảnh do hai ảnh CDN trả HTTP 403. [Đối chiếu Q4](requirements.md#11-câu-hỏi-mở-cần-hỏi-ta) · [Lượt PinPoint](experiments/2026-12-15-cirr-condition-compare.md#chấm-toàn-câu-trên-pinpoint)
 
 Slide mô tả bốn khác biệt quan trọng với CIRR. Khoảng 13,4% truy vấn dùng nhiều ảnh tham chiếu, 16,7% ở dạng câu hỏi, và mỗi truy vấn có sáu câu diễn đạt lại. Trung bình có 9,1 ảnh đúng và 32,8 ảnh âm khó mỗi truy vấn. Cần đo độ bao phủ shortlist và chất lượng xếp hạng nhiều đáp án, đồng thời dùng NegRecall và Ling. Sens. để phân tích lỗi. [Độ đo và baseline](requirements.md#5-đánh-giá-evaluation)
 
@@ -32,11 +32,26 @@ PinPoint chỉ dùng để đánh giá (DR-02). Pipeline cuối dùng mô hình 
 
 ## 4. Kiến trúc và ngân sách tham số
 
+### WeMM V2-D và V12-D trên Kaggle
+
+Nhóm chọn WeMM Query V2-D `keep_1` ở độ mạnh 0,5 và reranker V12-D ở 1,0. Với 1.403 câu validation, một lượt 80 ứng viên đạt Overall **0,567082** và giảm 20% số cặp cần chấm so với 100 ứng viên. Bước cuối trộn 20% điểm truy hồi và 80% điểm reranker rồi trả tối đa 50 ID. [Chọn cặp](decisions/0037-wemm-v2d-v12d.md) · [Độ sâu truy hồi](decisions/0038-second-round-v12d.md)
+
+| Thành phần | Số tham số |
+| --- | ---: |
+| WeMM và reranker sau rút gọn, đã gồm V12-D | 3.956.665.152 |
+| LoRA truy vấn V2-D | 31.260.672 |
+| **Tổng khi suy luận** | **3.987.925.824** |
+| Còn lại dưới 4B | 12.074.176 |
+
+[Ngân sách](decisions/0027-wemm-v10.md#ngân-sách-suy-luận) tính cả mô hình dựng chỉ mục. Nguồn câu và nhãn train do AI hỗ trợ vẫn chờ TA xác nhận. [Thử nghiệm 50 + 20 và gộp](experiments/2026-12-30-full-rounds.md) chỉ dùng để báo cáo. Cần xác nhận riêng việc dùng chung kết quả giữa các truy vấn trước khi nộp.
+
+### CLI và web demo
+
 Mặc định dùng [Shared Qwen](../configs/shared_qwen_huy_phuc.yaml) để truy hồi bằng FAISS rồi chấm lại đủ 50 ứng viên và trộn điểm. Cấu hình này tắt DAG head và gate. [Phạm vi mặc định trong ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md#phạm-vi-mặc-định)
 
 ### Nhánh BGE và DAG head
 
-Thiết kế dùng BGE-VL và FAISS để lấy tập ứng viên, sau đó dùng Qwen để chấm lại và trộn điểm. DAG head nằm trong thiết kế và được bật trong [`default_4b_pipeline.yaml`](../configs/default_4b_pipeline.yaml). Chế độ nghiêm ngặt của cấu hình này yêu cầu checkpoint đã train. Các lượt P0/P1 dùng head tắt. [Đối chứng P0/P1](experiments/2026-11-25-p1-heldout-shard7.md)
+Thiết kế dùng BGE-VL và FAISS để lấy tập ứng viên, sau đó dùng Qwen để chấm lại và trộn điểm. DAG head nằm trong thiết kế và được bật trong [`default_4b_pipeline.yaml`](../configs/default_4b_pipeline.yaml). Chế độ nghiêm ngặt của cấu hình này yêu cầu checkpoint đã train. Các lượt P0/P1 dùng head tắt. [Thử nghiệm P0](experiments/2026-11-25-p0-rerank-cirr-val-subset.md)
 
 ```mermaid
 flowchart LR
@@ -84,7 +99,7 @@ flowchart LR
 
 1. **Attention đa ảnh theo câu truy vấn.** DAG head dùng vector văn bản để tính trọng số cho từng ảnh tham chiếu. Mức cải thiện cần được đo bằng đối chứng bật và tắt head.
 2. **Orthogonal Repulsion và Hard-Negative Margin Loss.** Head điều chỉnh thành phần ảnh gốc vuông góc với hướng sửa đổi. Thiết kế huấn luyện dùng ảnh gây nhiễu trong `img_set.members` của CIRR.
-3. **Gate chọn độ sâu rerank.** Gate có thể dùng chênh lệch điểm top-1 và top-5, entropy và cờ phủ định hoặc đa ảnh. P1 tắt tiêu chí entropy. Trong đối chứng giữ nguyên fusion trên shard CIRR val `7/14` gồm 299 truy vấn, P1 chấm trung bình **21,56 thay cho 50 ứng viên** (giảm khoảng **57% lượt chấm**) và `mAP@10` giảm từ **0,6559 xuống 0,6459**. Độ trễ của phép so được ước tính từ cache. [Log đối chứng gate](experiments/2026-11-25-p1-heldout-shard7.md#đối-chứng-gate-cùng-fusion)
+3. **Gate chọn độ sâu rerank.** Gate có thể dùng chênh lệch điểm top-1 và top-5, entropy và cờ phủ định hoặc đa ảnh. P1 tắt tiêu chí entropy.
 4. **Trộn điểm và phạt ảnh gần trùng tham chiếu.** Fusion kết hợp tuyến tính điểm tầng 1 đã hiệu chỉnh với xác suất `P(yes)` của reranker, sau đó áp mức phạt theo cấu hình.
 
 ### Bảng ngân sách tham số của nhánh BGE
@@ -114,7 +129,7 @@ Nguồn số tham số và điều kiện kiểm chứng GPU nằm trong [ADR 00
 
 Hai checkpoint dùng giấy phép Apache-2.0. Xem [ADR 0008](decisions/0008-shared-qwen-retrieval-verifier.md) để biết revision và cách audit.
 
-### Ngân sách cấu hình cuối, có LoRA V10
+### Shared Qwen với LoRA V10
 
 | Thành phần | Tham số |
 | --- | ---: |
@@ -135,12 +150,10 @@ Nhánh [LoRA nghiên cứu](decisions/0013-reranker-lora.md) cộng 17.432.576 t
 
 Bản nghiên cứu [Huy A9 và LoRA V7](decisions/0017-huy-a9-lora-v7-cache.md) cộng 6.422.528 tham số cho hai adapter truy hồi. Tổng dự kiến 3.560.797.184, còn 439.202.816 dưới trần. Notebook kiểm kê cả hai adapter và các module dùng chung trước khi xuất ranking.
 
-<a name="5-chiến-lược-chinh-phục-điểm-tối-đa-100--20-bonus"></a>
-
 ## 5. Thí nghiệm và nội dung báo cáo
 
-- **Chất lượng truy hồi.** So Stage 1 với rerank + fusion trên toàn bộ CIRR val. Dùng cùng top 50 để so các adapter. [Benchmark Shared Qwen](experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md) · [So sánh LoRA](experiments/2026-12-20-cirr-val-lora-v5-v6-v7.md)
-- **Độ sâu rerank và bộ tách.** Đối chứng P1 dùng nhánh BGE và shard 299 truy vấn. Đối chứng bộ tách theo mệnh đề dùng Shared Qwen trên toàn bộ CIRR val. [Gate P1](experiments/2026-11-25-p1-heldout-shard7.md) · [Holistic và per-condition](experiments/2026-12-15-cirr-condition-compare.md)
+- **Chất lượng truy hồi.** So Stage 1 với rerank + fusion trên toàn bộ CIRR val. Dùng cùng top 50 để so các adapter. [Benchmark Shared Qwen](experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md) · [So sánh LoRA](experiments/2026-12-19-reranker-lora-v7.md#so-sánh-trên-cirr-val)
+- **Độ sâu rerank và bộ tách.** Nhóm thử các mức rerank trên 299 truy vấn với nhánh BGE. Đối chứng bộ tách theo mệnh đề dùng Shared Qwen trên toàn bộ CIRR val. [Thử nghiệm gate P0](experiments/2026-11-25-p0-rerank-cirr-val-subset.md) · [Holistic và per-condition](experiments/2026-12-15-cirr-condition-compare.md)
 - **Hiệu năng.** Báo riêng thời gian dựng index từ `index_metadata.json` và chi phí truy vấn. Ghi phần cứng, cách gom batch, độ trễ trung bình, P95 và RAM/VRAM đỉnh. Phân biệt số đo với ước tính khi replay.
 - **Báo cáo và demo.** Trích bảng kết quả kèm split, cỡ mẫu và cấu hình. Dùng ComposeSearch Studio để minh họa truy vấn nhiều ảnh và phép tinh chỉnh bằng kết quả trước. [Checklist](report/README.md) · [Lệnh mở demo](../README.md#4-launch-bonus-20-mvp-web-app-composesearch-studio)
 

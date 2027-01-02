@@ -30,7 +30,7 @@
 | Số nhóm domain | 23 |
 | Chú thích nhân khẩu học | Monk Skin Tones |
 
-Số liệu trong bảng theo slide môn học. [Bản PinPoint dùng trên Kaggle](experiments/2026-12-15-pinpoint-holistic-head.md) tại `059d6e4` có 109.600 ID gallery. Lượt ngày 15/12 lập index cho 109.598 ảnh vì hai ảnh trả HTTP 403.
+Số liệu trong bảng theo slide môn học. [Bản PinPoint dùng trên Kaggle](experiments/2026-12-15-cirr-condition-compare.md#chấm-toàn-câu-trên-pinpoint) tại `059d6e4` có 109.600 ID gallery. Lượt ngày 15/12 lập index cho 109.598 ảnh vì hai ảnh trả HTTP 403.
 
 Hệ quả trực tiếp cho thiết kế: hệ thống phải nhận **1..N ảnh tham chiếu**, chịu được **câu hỏi / paraphrase**, xếp được **nhiều ảnh đúng** lên đầu và tránh **hard negative**.
 
@@ -124,7 +124,7 @@ Hệ quả trực tiếp cho thiết kế: hệ thống phải nhận **1..N ả
 | Mã | Yêu cầu | Nguồn |
 | :--- | :--- | :---: |
 | **SR-01** | Nộp kết quả lên **server Codabench** của môn để nhận phản hồi trong suốt dự án. | 8 |
-| **SR-02** | Có **giới hạn số lần nộp theo ngày và tổng cộng** cho mỗi nhóm. Xem Q4 để biết mức của phase hiện tại. | 8 |
+| **SR-02** | Có **giới hạn số lần nộp theo ngày và tổng cộng** cho mỗi nhóm. Ngày 06/12/2026, [Codabench](https://www.codabench.org/competitions/18798/) công bố mức 5 lần/ngày và 50 lần tổng cộng cho mỗi participant ở Training – Public Test. Kiểm tra giới hạn của đúng phase trước khi nộp. | 8 |
 | **SR-03** | Phase Training – Public Test nhận ZIP với `submission.csv` (UTF-8) ở thư mục gốc. Header chính xác là `input_id,image_ids`. Mỗi `input_id` từ `queries.csv` của phase có một dòng. `image_ids` là danh sách 0–50 ID ảnh trong gallery của phase theo thứ tự ưu tiên, dùng `[]` khi trống. | 9 |
 | **SR-04** | Mỗi nhóm CHỈ được tham gia bằng **tài khoản của nhóm trưởng**. Cấm dùng tài khoản phụ để lách giới hạn nộp. | 12 |
 | **SR-05** | **Cấm** tấn công server, **cấm** spam submission, cấm mọi hành vi giành lợi thế không công bằng. GV/TA có quyền dùng log của nền tảng để điều tra. | 12 |
@@ -184,7 +184,7 @@ PHẢI trình bày trong **báo cáo kỹ thuật** và có **demo** (video, web
 | 18/11/2026 | Đăng ký nhóm trưởng |
 | 04/12/2026 | Codabench mở phase Training – Public Test theo thông báo ngày 04/12 |
 | 18/12/2026 | Dự kiến mở phase Private Test theo thông báo ngày 04/12 |
-| **23/12/2026** | **Hạn nộp cuối trên Codabench** |
+| **31/12/2026** | **Hạn nộp cuối trên Codabench** (trước đó là 23/12, Thắng báo hạn mới ngày 26/12/2026) |
 | **31/12/2026** | **Hạn nộp báo cáo kỹ thuật + source code** |
 
 ---
@@ -195,15 +195,11 @@ Ghi câu trả lời và nguồn khi ban tổ chức xác nhận. Các phần c�
 
 | # | Câu hỏi | Ảnh hưởng tới | Trả lời |
 | :---: | :--- | :--- | :--- |
-| Q1 | Định dạng nộp của từng phase? | SR-03, `src/submission/` | Slide 9 quy định CSV UTF-8 với header `input_id,image_ids`, một dòng mỗi truy vấn và tối đa 50 ID ảnh theo thứ tự xếp hạng. Slide xác nhận ZIP có `submission.csv` ở thư mục gốc cho Training – Public Test. Ngày 19/12/2026 đã xác nhận ID của Private Test theo Q6. Quy cách đóng gói Private Test còn chờ chỉ dẫn của phase. |
+| Q1 | Định dạng nộp của từng phase? | SR-03, `src/submission/` | Slide 9 quy định CSV UTF-8 với header `input_id,image_ids`, một dòng mỗi truy vấn và tối đa 50 ID ảnh theo thứ tự xếp hạng. Slide xác nhận ZIP có `submission.csv` ở thư mục gốc cho Training – Public Test. Ngày 19/12/2026 đã xác nhận ID của Private Test theo Q4. Quy cách đóng gói Private Test còn chờ chỉ dẫn của phase. |
 | Q2 | Công thức "aggregated score" cuối cùng là gì? | EV-05, ưu tiên tối ưu | 06/12/2026, Slide 7 xác nhận công thức trong §5. |
 | Q3 | mAP@K chuẩn hóa mẫu số bằng `min(K, n_pos)` hay `n_pos`? | EV-04, `src/evaluation/metrics.py` | 06/12/2026, Slide 7 xác nhận `min(K, n_pos)`. `n_pos` là số ảnh đúng của truy vấn. Các độ đo chẩn đoán PinPoint theo [ADR 0003](decisions/0003-model-integration-and-training-fixes.md). |
-| Q4 | Giới hạn nộp cụ thể theo ngày / tổng là bao nhiêu? | SR-02, kế hoạch nộp | 06/12/2026, [Codabench](https://www.codabench.org/competitions/18798/) công bố 5 lần/ngày và 50 lần tổng cộng cho mỗi participant ở Training – Public Test. Private Test sẽ có cấu hình riêng khi mở. |
-| Q5 | Có tính vào 4B: mô hình chỉ dùng **offline** (encode corpus khi indexing), mô hình dùng để sinh dữ liệu train, tokenizer, model không phải neural? Có được đếm theo số tham số thực sự nạp không, khi bỏ lớp đầu ra không dùng và cắt bảng từ vựng còn token tiếng Anh? | CR-03 | Xác nhận một phần. Ngày 18/12/2026, nhóm báo TA cho phép dùng mô hình lớn chỉ để gán nhãn train ngoại tuyến. Các mục khác vẫn mở. Xem [ADR 0015](decisions/0015-offline-labeling-approval.md). Câu về tham số thực nạp thêm ngày 25/12/2026 cho [lượt thử WeMM](research/2026-12-25-wemm-embedding-trial.md), chưa hỏi. |
-| Q6 | `input_id` và gallery của mỗi phase khớp bộ dữ liệu nào? | DR-01, EV-02, SR-03 | 08/12/2026 đã xác minh `public-inputs.zip` khớp CIRR `val` với 4.181 truy vấn (`cirr:val:q:<pairid>`) và 2.297 ảnh gallery `dev/` (`cirr:img:<image_id>`). `train-data.zip` khớp CIRR `train` với 28.225 truy vấn, 16.939 ảnh gallery và 28.225 nhãn target hard. Bốn caption train chỉ khác khoảng trắng ở đầu hoặc cuối. Ngày 19/12/2026 đã đối chiếu `CS419_18798_released-pirvate-data.zip` từ [Codabench](https://www.codabench.org/competitions/18798/) với PinPoint `059d6e4`. Toàn bộ 7.635 truy vấn khớp câu mô tả và thứ tự ảnh tham chiếu, với ID phase `pinpoint:q:<số 5 chữ số>`. Toàn bộ 109.600 ID gallery có dạng `pinpoint:img:<signature>` và khớp danh sách PinPoint. Gói Private Test chỉ chứa `queries.csv` và `images.csv`. |
-| Q7 | Có được dùng dữ liệu train do LLM sinh ra (offline, bằng model open-weight) không? | DR-03, CR-02 | Theo xác nhận của TA do nhóm cung cấp ngày 18/12/2026, được dùng nhãn train do mô hình lớn tạo ngoại tuyến, kể cả nhãn Qwen 32B. Các hình thức sinh dữ liệu khác vẫn mở. Xem [ADR 0015](decisions/0015-offline-labeling-approval.md). |
-| Q8 | Link "this retrieval challenge" ở Slide 6 trỏ tới đâu? | EV-05 | [SELab EVENTA](https://selab.hcmus.edu.vn/events/eventa). Cách tính điểm của môn theo Slide 7. |
-| Q9 | Leaderboard cuối lấy submission nào: lần nộp cuối cùng hay lần có điểm cao nhất? Submission được tính phải là phương pháp chính trong báo cáo (CR-06), nên điều này quyết định có được nộp baseline/ablation lên Codabench hay không. | CR-06, SR-02, `docs/submissions/log.md` | |
+| Q4 | `input_id` và gallery của mỗi phase khớp bộ dữ liệu nào? | DR-01, EV-02, SR-03 | 08/12/2026 đã xác minh `public-inputs.zip` khớp CIRR `val` với 4.181 truy vấn (`cirr:val:q:<pairid>`) và 2.297 ảnh gallery `dev/` (`cirr:img:<image_id>`). `train-data.zip` khớp CIRR `train` với 28.225 truy vấn, 16.939 ảnh gallery và 28.225 nhãn target hard. Bốn caption train chỉ khác khoảng trắng ở đầu hoặc cuối. Ngày 19/12/2026 đã đối chiếu `CS419_18798_released-pirvate-data.zip` từ [Codabench](https://www.codabench.org/competitions/18798/) với PinPoint `059d6e4`. Toàn bộ 7.635 truy vấn khớp câu mô tả và thứ tự ảnh tham chiếu, với ID phase `pinpoint:q:<số 5 chữ số>`. Toàn bộ 109.600 ID gallery có dạng `pinpoint:img:<signature>` và khớp danh sách PinPoint. Gói Private Test chỉ chứa `queries.csv` và `images.csv`. |
+| Q5 | Link "this retrieval challenge" ở Slide 6 trỏ tới đâu? | EV-05 | [SELab EVENTA](https://selab.hcmus.edu.vn/events/eventa). Cách tính điểm của môn theo Slide 7. |
 
 ---
 

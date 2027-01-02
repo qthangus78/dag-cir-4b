@@ -14,4 +14,4 @@ Giữ manifest nguồn. Lọc trùng ID với val, khử trùng pixel Qwen theo 
 
 ## Hệ quả
 
-Chọn checkpoint trên CIRR val 561, khóa trước khi báo cáo các tập còn lại. Không sử dụng PinPoint. Giữ `valid_for_submission: false` theo [ADR 0010](0010-offline-label-distillation.md). [Lịch và giới hạn](../research/2026-12-20-reranker-lora-v8.md).
+Chọn checkpoint trên CIRR val 561, khóa trước khi báo cáo các tập còn lại. Không sử dụng PinPoint. Giữ `valid_for_submission: false` theo [ADR 0010](0010-offline-label-distillation.md). [Lịch và giới hạn](../experiments/2026-12-21-reranker-lora-v8.md#lịch-v8).

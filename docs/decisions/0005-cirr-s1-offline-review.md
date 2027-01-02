@@ -2,7 +2,7 @@
 
 - **Trạng thái** Đã chọn cho đợt mining offline.
 - **Ngày** 2026-12-10.
-- **Yêu cầu liên quan** DR-02, CR-01, CR-02, CR-03 và Q5.
+- **Yêu cầu liên quan** DR-02, CR-01, CR-02, CR-03.
 
 ## Bối cảnh
 
@@ -14,4 +14,4 @@ Hai notebook chạy offline trên CIRR train để tạo ứng viên rà ảnh. 
 
 ## Hệ quả
 
-Manifest lưu số tham số thực đếm, kết quả audit riêng của từng model và cờ `valid_for_submission: false`, `train_eligible: false`. Cả S1 và Qwen8B đều vượt trần tham số. Artifact dành cho rà ảnh. Việc dùng dữ liệu phát sinh để train vẫn phụ thuộc vào duyệt nhãn và kết luận Q5. [Câu hỏi mở](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
+Manifest lưu số tham số thực đếm, kết quả audit riêng của từng model và cờ `valid_for_submission: false`, `train_eligible: false`. Cả S1 và Qwen8B đều vượt trần tham số. Artifact dành cho rà ảnh. Xem phạm vi sử dụng nhãn đã duyệt trong [ADR 0015](0015-offline-labeling-approval.md).

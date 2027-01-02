@@ -3,7 +3,7 @@
 Official repository for **CS419 — Introduction to Information Retrieval (Fall 2026)** Final Project: **Composed Image Retrieval (CIR)**.
 
 ## Key Highlights
-* **Main pipeline: [WeMM + V10](docs/decisions/0027-wemm-v10.md).** WeMM retrieves 100 candidates and the V10 reranker scores them. The Kaggle run used 3,956,665,152 parameters after vocabulary pruning. The competition's counting convention still needs confirmation. The local CLI and demos default to Shared Qwen.
+* **Main development pipeline on Kaggle** uses WeMM Query LoRA V2-D and Reranker LoRA V12-D. Validation selected one retrieval pass with 80 reranked candidates. The run counted 3,987,925,824 parameters after vocabulary pruning. This includes indexing and both adapters. TA confirmation is pending for AI-assisted training text and labels. The local CLI and demos default to Shared Qwen. [Model selection](docs/decisions/0037-wemm-v2d-v12d.md) · [Candidate count](docs/decisions/0038-second-round-v12d.md)
 * **Zero Proprietary APIs & 100% Autonomous Inference:** Strictly no external commercial APIs and no manual prompt/ranking intervention.
 * **PinPoint Anti-Leakage Lock:** `DatasetSplitGuard` enforces a hard runtime lock preventing any training or fine-tuning on the PinPoint benchmark.
 * **Multi-Image, Paraphrase & Hard-Negative Ready:** Natively handles `1..N` reference images, canonicalizes conversational/question queries, and suppresses reference clones & explicit hard negatives.
@@ -45,6 +45,13 @@ Official repository for **CS419 — Introduction to Information Retrieval (Fall 
 │   ├── run_retrieval.py                # Autonomous inference & Codabench ZIP generator
 │   └── run_demo_check.py               # Self-contained end-to-end verification benchmark
 ├── kaggle/                             # Private notebook builders, runtimes and collectors
+│   ├── build_wemm_lora.py              # WeMM query adapters, including V2-D
+│   ├── build_reranker_lora_v12.py      # V12 series, including V12-D
+│   ├── build_wemm_v12d.py              # Evaluate the paired adapters
+│   ├── build_wemm_rounds.py            # Compare one pass with a second search
+│   ├── build_pinpoint_reference.py     # Build the four 50 + 20 evaluation notebooks
+│   ├── join_full_rounds.py             # Assemble original and grouped rankings locally
+│   └── score_full_rounds.py            # Report frozen rankings on PinPoint
 ├── app/
 │   └── server.py                       # Bonus (+20%) ComposeSearch Studio Web MVP
 └── tests/
@@ -85,7 +92,7 @@ python scripts/run_demo_check.py
 
 ## 3. Reproducing Training, Indexing & Codabench Submissions
 
-> **Default configuration.** Indexing, retrieval and the demos use [Shared Qwen](configs/shared_qwen_huy_phuc.yaml). Start at Step B. Retrieval requires the default `--phase all` so both stages share live weights. Use a matching 2,048-dimensional Qwen index. Rebuild any existing BGE index in a separate directory. The [WeMM settings](configs/wemm_v10.yaml) are for Kaggle. The local CLI cannot load them as a pipeline config. See [ADR 0027](docs/decisions/0027-wemm-v10.md) for submission status.
+> **Default CLI and demo configuration.** Indexing, retrieval and the demos use Shared Qwen. Start at Step B. Retrieval requires the default `--phase all` so both stages share live weights. Use a matching 2,048-dimensional Qwen index. Rebuild any existing BGE index in a separate directory. The WeMM V2-D + V12-D development runs use the Kaggle builders below. The WeMM + V10 YAML is for the earlier Kaggle baseline. [Shared Qwen config](configs/shared_qwen_huy_phuc.yaml) · [WeMM + V10 config](configs/wemm_v10.yaml)
 >
 > **Strict mode.** `build_index.py` and `run_retrieval.py` require the configured weights. Indexing loads the retriever alone for Shared Qwen. Use `--allow-fallback` only for debugging. Fallback exports carry `model_mode.valid_for_submission: false` and the suffix `*.FALLBACK_DO_NOT_SUBMIT.zip`.
 >
@@ -161,7 +168,7 @@ data/CIRR/
 └── train/<0..99>/train-*.png
 ```
 
-Check: `CIRRDataset("data/CIRR", split="val")` must load 4,181 queries over 2,297 images (test1: 4,148 / 2,315; train: 28,225 queries over 16,939 images). The baseline configs `configs/p0_stage1_only.yaml` (backbone only) and `configs/p0_native_rerank.yaml` (backbone + reranker, no DAG head) are frozen snapshots for the P0 baseline runs in `docs/experiments/`.
+Check: `CIRRDataset("data/CIRR", split="val")` must load 4,181 queries over 2,297 images (test1: 4,148 / 2,315; train: 28,225 queries over 16,939 images). The [P0 and P1 experiments](docs/experiments/README.md) used snapshots from Git commit `2c6b361`. The FashionIQ gallery miner now reads the same BGE backbone settings from `configs/default_4b_pipeline.yaml` and uses native BGE encoding.
 
 ### Merged train and validation data
 
@@ -169,12 +176,13 @@ Check: `CIRRDataset("data/CIRR", split="val")` must load 4,181 queries over 2,29
 
 | Folder | Content |
 | --- | --- |
-| `data/cir/train/` | Reranker labels: 32,086 queries, 34,231 gallery images |
-| `data/cir/train_embed/` | Stage 1 embedder labels: 12,278 queries, 38,592 gallery images |
+| `data/cir/train/` | **The only train set for every model**: 36,221 queries, 50,885 gallery images, and the 8B scores of 19,417 queries |
 | `data/cir/val/` | **Current validation set for every checkpoint choice**: 1,403 queries, 62,434 gallery images. Marked evaluation only. |
-| `data/cir/photos/` | 84,166 photos shared by the three sets |
+| `data/cir/photos/` | 93,968 photos shared by both sets |
 
-Load a set with `CIRRDataset("data/cir/val", split="val")` or `CIRRDataset("data/cir/train", split="train", for_training=True)`. The two train sets stay separate because their label rules differ. `data/cir/summary.json` records where each file came from and its SHA-256.
+Load a set with `CIRRDataset("data/cir/val", split="val")` or `CIRRDataset("data/cir/train", split="train", for_training=True)`. Training code reads `src/data/cir_train.py` and opens no other label file. A version that needs fewer labels filters those rows ([ADR 0031](docs/decisions/0031-one-train-set.md)). `data/cir/summary.json` records where each file came from and its SHA-256.
+
+All label files were merged into this set on 28 December 2026, and the one-time merge script was removed. Add new labels to the rows of `data/cir/train/queries_train.json`.
 
 The V10 builder still reads the frozen folders that its recorded hashes refer to: `cirr_distill_visual500_oacirr_fashioniq500_cirr_val261_train`, `external_cir` and `cir_split_1212_val`. Keep those folders to rebuild V10. The older merged train sets were removed on 26 December 2026, because `data/cir/train/` holds all their queries. Their sampling schedules are in `artifacts/old_train_sampling/`.
 
@@ -186,7 +194,7 @@ The OACIRR Fashion supplement adds 220 queries and 1,600 images. To train on the
 
 The current training set is `data/cirr_augmented_multi/` with **31,116 queries and 27,017 gallery images**. For the optional BGE head experiment, add `--train-data-dir data/cirr_augmented_multi --save-path checkpoints/dag_cir_augmented.pt` to Step A. Keep `--data-dir data/CIRR` for checkpoint selection on official CIRR val. To use this checkpoint for retrieval, set `retriever.dag_head.checkpoint_path` to the same path in the BGE retrieval config. Default Shared Qwen retrieval skips Step A.
 
-The 17 December research snapshot replaces 800 of 1,891 MERIT texts in both training manifests. Preserve the edited source files `data/external_cir/{merit,merit_shoes,merit_multi}/train_queries.json` and `data/external_cir/merit_rewrites.json`. The merger copies source captions. The distillation exporter uses the rewrite map to verify teacher labels against the original texts. [MERIT snapshot and V4 notebook](docs/research/merit-query-paraphrases.md)
+The 17 December research snapshot replaces 800 of 1,891 MERIT texts in both training manifests. Preserve the edited source files `data/external_cir/{merit,merit_shoes,merit_multi}/train_queries.json` and `data/external_cir/merit_rewrites.json`. The merger copies source captions. The distillation exporter uses the rewrite map to verify teacher labels against the original texts. [MERIT snapshot and V4 notebook](docs/research/external-cir-import.md#viết-lại-truy-vấn-merit)
 
 For a fresh import, first prepare the base sources above, including both MERIT evaluation cohorts. The commands below rebuild the expanded set from source captions. To reproduce the edited snapshot, restore the edited source manifests after import and before the merge. Skip the import if those manifests are already in place.
 
@@ -210,9 +218,9 @@ Load the result with `CIRRDataset("data/cir_split_1212_val", split="val")` only 
 
 #### Offline label distillation
 
-For an offline S1 + Qwen 8B speed comparison, run `python -B kaggle/build_cir_val_mining.py --benchmark`. This builds a private notebook in `outputs/cirr-val-s1-rerank-8b-speed/notebook`. It requires access to the original 450-query Kaggle run and both weight notebooks. It reuses the pinned val index, measures fresh S1 query retrieval, then scores the original 9,000 pairs for a like-for-like comparison in `comparison.json`. See the [benchmark log](docs/experiments/2026-12-26-s1-rerank8b-speed.md). For the frozen CIRR train builder, add `--optimized` to `kaggle/build_cir_s1_mining_notebooks.py` to use [VRAM-based batch settings](configs/s1_mining.yaml) instead of fixed batch sizes. These models are for offline research only.
+The [CIRR speed comparison](docs/experiments/2026-12-26-s1-top50-train.md#tốc-độ-trên-cirr-val) used the original 450 queries and 9,000 pairs. For the frozen CIRR train builder, add `--optimized` to `kaggle/build_cir_s1_mining_notebooks.py` to use [VRAM-based batch settings](configs/s1_mining.yaml) instead of fixed batch sizes. These models are for offline research only.
 
-Run `python scripts/export_cir_review.py` after the merge. Keep the older `data/cirr_augmented/corpus_train.json`, the [CIRR review export](docs/research/cir-labeling-kaggle.md), Phuc's Hybrid v2 output, the [six hard CIRR train shards](docs/experiments/2026-12-12-cirr-few-shot-checklist-retry-1080.md) and all seven `artifacts/kaggle/external-cir/source32-retry-merit/*/*/output/external-retry.zip` files available locally. The script writes a separate training manifest under `data/cirr_distill/` and restores missing positive IDs from the older train gallery. For Step A, use `--train-data-dir data/cirr_distill --save-path checkpoints/dag_cir_distill.pt` and keep `--data-dir data/CIRR` for validation. The distillation gallery has 27,577 images. The teacher is used only through exported labels. The TA approved large models for offline training labels as recorded in [ADR 0015](docs/decisions/0015-offline-labeling-approval.md). Existing research exports marked `valid_for_submission: false` remain ineligible for submission. See [ADR 0010](docs/decisions/0010-offline-label-distillation.md) for label rules and [dataset counts](docs/research/external-cir-import.md).
+Run `python scripts/export_cir_review.py` after the merge. Keep the older `data/cirr_augmented/corpus_train.json`, the [CIRR review export](docs/research/cir-labeling-kaggle.md), Phuc's Hybrid v2 output, the [six hard CIRR train shards](docs/experiments/2026-12-12-cirr-train-label-review.md#kiểm-tra-trên-1080-truy-vấn-khó) and all seven `artifacts/kaggle/external-cir/source32-retry-merit/*/*/output/external-retry.zip` files available locally. The script writes a separate training manifest under `data/cirr_distill/` and restores missing positive IDs from the older train gallery. For Step A, use `--train-data-dir data/cirr_distill --save-path checkpoints/dag_cir_distill.pt` and keep `--data-dir data/CIRR` for validation. The distillation gallery has 27,577 images. The teacher is used only through exported labels. The TA approved large models for offline training labels as recorded in [ADR 0015](docs/decisions/0015-offline-labeling-approval.md). Existing research exports marked `valid_for_submission: false` remain ineligible for submission. See [ADR 0010](docs/decisions/0010-offline-label-distillation.md) for label rules and [dataset counts](docs/research/external-cir-import.md).
 
 In `outputs/cir_review/`, join each source's `queries.jsonl` and `labels.jsonl` on `query_id`. Resolve ordered `reference_ids` via `images.jsonl` relative to that directory. The text-only `MERIT_queries.zip` contains three separate JSONL files and editing instructions. Review files contain rejected candidates and must stay separate from the filtered training manifest.
 
@@ -220,72 +228,46 @@ Running the merger without flags reproduces the older Kaggle review set in `data
 
 This variant reuses part of the published MERIT test split for training. Only the frozen 80 MERIT holdout and 30 shoe validation queries remain evaluation sets for MERIT. Use `--plan-only` on the importer to inspect the selection before downloading images.
 
-The [MERIT gallery experiment](docs/experiments/2026-12-15-merit-multi.md) reports the visual similarity of positives to hard negatives and unjudged images in the same category.
+The [MERIT gallery experiment](docs/experiments/2026-12-14-external-cir.md#mở-rộng-merit) reports the visual similarity of positives to hard negatives and unjudged images in the same category.
 
 #### FashionIQ training supplement
 
 Run `python -m scripts.prepare_fashioniq_train` with the local V8 manifests and label sidecar, `data/external_cir/fashion_bge/`, the seven archived Qwen 32B retries, and `data/cir_split_1212_val/`. It creates `data/cirr_distill_visual500_oacirr_fashioniq500_train/` with unified train manifests and label provenance. The supplement adds 120 queries from the released FashionIQ validation split and uses the full `visual_1212` for checkpoint selection. Label weights come from `configs/reranker_lora_v10.yaml`.
 
-The [LaSCo selection and teacher run](docs/experiments/2026-12-26-lasco-s1-rerank8b.md) is complete. WeMM + V10 does not require selecting or rescoring LaSCo.
+The [LaSCo selection and teacher run](docs/experiments/2026-12-26-s1-top50-train.md#lọc-lasco) is complete. WeMM + V10 does not require selecting or rescoring LaSCo.
 
-#### Reranker LoRA V11
+#### Reranker LoRA V12-D
 
-V11 repeats the V10 recipe on 9,749 queries with 32 photos each ([ADR 0028](docs/decisions/0028-reranker-lora-v11.md)). Both commands only write to `outputs/reranker_lora_v11/`. The first needs `data/cir/`, `artifacts/s1_top50/` and the LaSCo teacher output.
+The original V11 run missed reviewed labels, and the V12 run on V11-B was canceled because it still omitted CIRR labels from Qwen 32B. V12-D uses the corrected V11-C pack. The pack builder reuses the uploaded photo locations from `outputs/reranker_lora_v11c/photo_locations.json`. On another machine, give the builder that file or the original V11 pack containing the locations.
 
 ```powershell
-python kaggle/build_v11_pack.py            # private train pack and evaluation pack
-python kaggle/build_reranker_lora_v11.py   # one offline notebook: train, validation, then a 1,000-query PinPoint report
+python kaggle/build_v11_pack.py --version v11c --output outputs/reranker_lora_v11c   # only when building new packs
+python -B kaggle/build_reranker_lora_v12.py --v12d
 ```
 
-Upload both packs as private datasets, then push the notebook with `--accelerator NvidiaRtxPro6000 -t 32400`. The final V10 configuration does not change until V11 beats it on `data/cir/val/`.
+V12-D balances the label loss for correct and wrong photos ([ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md#reranker-v12-d)). It rebuilds the validation input from the stored WeMM V1 lists and V10 scores and checks the pack hashes against the copies on the second team account. The shared validation upload is under `outputs/reranker_lora_v12/val/`. The generated V12-D notebook is under `outputs/reranker_lora_v12d/`.
+
+V12-D beat V10 on validation with Overall 0.5584 against 0.5477. The experiment used the 1,403-query validation set for checkpoint selection and used PinPoint only for the separate report. The inference configs use V10. [ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md#reranker-v12-d) · [Experiment log](docs/experiments/2026-12-28-reranker-lora-v12d.md)
 
 #### Stage 1 embedder train set
 
-The team dropped the LoRA on the Qwen3-VL-Embedding-2B embedder on 26 December 2026. This does not cover WeMM-Embedding-2B, whose LoRA is still being prepared. The finished train set `data/embed_train_v1/` was removed, and its labels and photos are now in `data/cir/train_embed/` and `data/cir/photos/`. The commands in this section and the next one are kept as a record of the experiment and need that folder to be rebuilt first.
+**WeMM query LoRA V2-B** is a retired experiment on the V11-B data. Its exact YAML is embedded in the saved notebooks under `outputs/wemm_lora_v2b/`. The V2-C and V2-D builders still reuse its stored validation scores. [Experiment log](docs/experiments/2026-12-28-wemm-query-v2.md#v2-b)
 
-Adds up to 2,000 MERIT and 1,000 FashionIQ train queries. `summary.json` in the finished set holds the counts that pass every label rule. `gate` uses only the rewritten sentences in `data/external_cir/embed_v1/rewrites.json`. Thresholds live in `configs/embed_train.yaml`. [Decision and label rules](docs/decisions/0025-embed-train-data.md)
+**V2-C** uses the V11-C pack and a new input for queries with two photos ([ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md#wemm-query-v2-d)). Build it with `python -B kaggle/build_wemm_lora.py --v2c --bao`. After its results are in `artifacts/kaggle/cs419-wemm-query-lora-v2c/run-v1/`, `--v2c-pinpoint` builds a notebook that trains nothing and only ranks the fixed 1,000 PinPoint queries. [Results](docs/experiments/2026-12-28-wemm-query-v2.md#v2-c)
 
-```powershell
-python scripts/prepare_embed_train.py select   # pick and rewrite candidate queries, about 15 seconds
-python scripts/prepare_embed_train.py images   # download about 15,000 photos, resumable
-python scripts/prepare_embed_train.py gate     # drop broken, repeated or evaluation photos
-python scripts/pick_embed_images.py            # merge old and new queries and photos in data/embed_train_v1
-python kaggle/build_embed_teacher.py --owner <kaggle-account>
-```
+**V2-D** teaches the same queries for one epoch, and 4,000 other CIRR train queries without labels keep their vector near the original WeMM ([ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md#wemm-query-v2-d)). Build it with `python -B kaggle/build_wemm_lora.py --v2d --bao`. It beat the original WeMM on validation and tied with V2-C ([log](docs/experiments/2026-12-28-wemm-query-v2.md#v2-d)). `python -B kaggle/build_wemm_v12d.py` builds a notebook that scores V2-D with the V12-D reranker, without training ([ADR 0037](docs/decisions/0037-wemm-v2d-v12d.md)). The pair won on validation: Overall 0.5665 against 0.5584 for the original WeMM with V12-D ([log](docs/experiments/2026-12-29-wemm-v2d-v12d.md)). The configs still use V10. `python -B kaggle/build_wemm_rounds.py` builds the notebook that tests fewer scored photos and a second search for this pair ([ADR 0038](docs/decisions/0038-second-round-v12d.md)). Validation picked one search with 80 photos and rejected the second search ([log](docs/experiments/2026-12-29-wemm-v2d-v12d-rounds.md)).
 
-The last command writes a private dataset and a notebook to `outputs/embed_teacher/`. It uploads nothing. Run the notebook on an RTX PRO 6000 with the S1 and 8B weight notebooks attached, download its output, then build the final labels:
+**V3** added a ranking loss on hard negatives. Rebuilding or replaying this retired experiment requires the saved notebook at `outputs/wemm_lora_v3/bao_notebook/cs419-wemm-query-lora-v3.ipynb`. Both commands read its original settings in memory and check the YAML checksum. [Validation retained V2-D](docs/experiments/2026-12-30-wemm-v3-routing.md). Routing by reference count showed no clear gain. With the earlier top-80 run under `artifacts/kaggle/cs419-wemm-v2d-v12d-rounds/run-v1/` and one V3 run under `artifacts/kaggle/cs419-wemm-query-lora-v3/`, run `python -B kaggle/replay_wemm_v3_routes.py` to reproduce the CPU comparison in `outputs/wemm_v3_routes/validation.json`. This uses saved rankings only.
 
-```powershell
-python scripts/pick_embed_images.py --teacher outputs/embed_teacher/output/embed_teacher
-```
+**PinPoint 50 + 20 and voting (report only).** The only input experiment retained is [voting across queries with the same reference photos](docs/experiments/2026-12-30-full-rounds.md). The reference photos and sentence stay together for retrieval and reranking. The original ranking is retained for single-photo queries whose photo appears more than 30 times. Cross-query voting still needs TA approval before submission.
 
-An optional second pass scores the released labels that still lack a score, and the photos that the released 2B embedder confuses with the target. `build_embed_teacher_round2.py` reads the finished labels above, so run it before the final build. Then rebuild with both outputs. The script stops when `data/embed_train_v1/summary.json` already says `final`, so move that file away first.
+With the V2-D, V12-D, paired, top-80 and earlier 50 + 20 runs downloaded, build each private notebook with `python -B kaggle/build_pinpoint_reference.py` and one flag per call. Download the results of `--clusters` to `outputs/full_rounds/clusters/` and `--shared` to `outputs/full_rounds/shared/`. Keep `rounds_DO_NOT_SUBMIT.json` and `rounds_p_yes.jsonl` in each folder for the join, plus `rounds_vectors.npz` to rebuild the third round. Download both `--full1` and `--full2` results to `outputs/full_rounds/`. Run `python -B kaggle/join_full_rounds.py` to produce the original and voted rankings. Use `python -B kaggle/score_full_rounds.py` for the full report or `python -B kaggle/score_cluster_rounds.py` for the original cluster sample.
 
-```powershell
-python kaggle/build_embed_teacher_round2.py --owner <kaggle-account>
-python scripts/pick_embed_images.py --teacher outputs/embed_teacher/output/embed_teacher --second outputs/embed_teacher_round2/output/embed_teacher_round2
-```
+The team dropped the LoRA on the Qwen3-VL-Embedding-2B embedder on 26 December 2026. The finished train set `data/embed_train_v1/` was removed, and its labels and photos are now part of `data/cir/train/` and `data/cir/photos/`. The frozen labels are in `outputs/data_backup_20261228/train_embed/`. The two offline teacher passes are complete. Their original notebook builders are available at Git commit `2c6b361`. See [label selection](docs/decisions/0025-embed-train-data.md) and `configs/embed_train.yaml` for the thresholds.
 
-These commands need the rewritten sentences in `data/external_cir/embed_v1/rewrites.json` (`gate` stops without them), the local source annotations in `data/external_cir/sources/`, the earlier train snapshots, the archived 8B scores in `outputs/cir-v8-teacher-s1-rerank8b-bao/` and `data/cir_split_1212_val/`.
+The [training data record](docs/decisions/0031-one-train-set.md) distinguishes Qwen3-VL-32B-Instruct positive and negative labels from other reviews. Earlier MERIT documentation names Qwen3.8-27B. The December 24 batch used in V11-C records Claude for 1,851 MERIT and 887 FashionIQ rewrites. See the [source disclosure](docs/report/README.md#nguồn-nhãn-và-câu-viết-lại).
 
-#### Stage 1 embedder LoRA
-
-Two Kaggle runs train rank 32 adapters for the Stage 1 embedder on the train set above. The first adapter changes only the query vectors, so an existing gallery index stays valid. The second changes the gallery photo vectors and trains against the locked query adapter. Both are experiments, and WeMM + V10 uses neither.
-
-Claude rewrote the sentences of 2,846 of the 7,676 queries in the train pack. The TA has not confirmed that this is allowed, so do not submit a model trained on this pack yet ([ADR 0025](docs/decisions/0025-embed-train-data.md)).
-
-```powershell
-python kaggle/build_embed_lora.py         # train pack, PinPoint pack, query notebook and photo mirror notebook
-# Only the historical image experiment needs this archived config.
-if (!(Test-Path -LiteralPath configs/embed_lora_image.yaml)) {
-  git restore --source=10e99aa --worktree -- configs/embed_lora_image.yaml
-}
-python kaggle/build_embed_lora_image.py   # image notebook, from the same packs
-```
-
-Both commands only write to `outputs/embed_lora/`. The first needs the final labels in `data/embed_train_v1/`, `outputs/embed_teacher_round2/dataset/embed_teacher_round2.bin`, `data/cir_split_1212_val/` and the stored V10 results on the 1,000-query PinPoint sample under `artifacts/kaggle/cir-reranker-lora/`. Upload the two packs and run the mirror notebook, then the query notebook, then the image notebook, which reads the output of the query run. Do not rebuild the packs between these runs.
-
-Settings are in `configs/embed_lora.yaml` and `configs/embed_lora_image.yaml`. Each run chooses its checkpoint on Visual 1,212. A separate process then measures the locked choice once on the PinPoint sample, for evaluation only.
+Check the eligibility of rewritten queries before submission ([ADR 0025](docs/decisions/0025-embed-train-data.md)). The Qwen Stage 1 query and image adapters are [retired Kaggle workflows](#retired-kaggle-workflows).
 
 ### Step A — Optional BGE experiment with a trained DAG-CIR head
 
@@ -329,13 +311,15 @@ With both models loaded, a complete Shared Qwen run produces the following files
 On labeled data, diagnostics include `Overall_Score`, the harmonic mean of weighted mAP and Recall at K = 1, 5, 10, 25, 50. This score uses weights 30%, 20%, 20%, 15%, 15%, respectively.
 
 ### Optional BGE experiment on small GPUs
-Build a 768-dimensional BGE index for each split you need. The following commands use the backbone-only configuration for gallery encoding. Run the first command for the validation examples below. The second is optional for the historical `test1` baseline.
+The following historical examples use the frozen P0 and P1 configurations. Restore the missing snapshots only when reproducing those runs. The default Shared Qwen workflow does not need them.
 
 ```powershell
+foreach ($name in @('p0_stage1_only', 'p0_native_rerank', 'p1_rerank_gate_margin')) {
+  $path = "configs/$name.yaml"
+  if (!(Test-Path -LiteralPath $path)) { git restore --source=2c6b361 --worktree -- $path }
+}
 python scripts/build_index.py --config configs/p0_stage1_only.yaml --dataset-type cirr --data-dir data/CIRR `
   --split val --output-dir artifacts/cirr_val_index
-python scripts/build_index.py --config configs/p0_stage1_only.yaml --dataset-type cirr --data-dir data/CIRR `
-  --split test1 --output-dir artifacts/cirr_test1_index
 ```
 
 For BGE with a trained DAG head, complete Step A before running the following stages. Separate processes can resume reranking from cached scores.
@@ -365,7 +349,7 @@ python scripts/run_retrieval.py --phase fuse   @common   # model-free: gate + fu
   The packager generates `kernel/run_bge.py` with the job settings. It installs the pinned dependencies, finds the code and CIRR mirror under `/kaggle/input`, and writes results to `/kaggle/working/out/<name>`. This split-phase runner is for BGE experiments. Use the Shared Qwen notebook below for the default pipeline.
 * Per-query latency in two-phase diagnostics = stage-1 time + gate-selected candidates x measured reranker time per candidate + fusion time.
 * Cached files are bound to the exact stage-1 run (sha256) and configuration; scores from a fallback reranker, from another stage-1 run, or from an edited file are refused (strict mode) or flagged `FALLBACK_DO_NOT_SUBMIT`.
-* PinPoint (`--dataset-type pinpoint`) supports inference and optional evaluation with `--final-pinpoint-eval`. The CLI rejects `--score-full-pool` on PinPoint and rejects fallback mode for explicit scoring. Choose models and tune on CIRR `val` only. Method fingerprints record provenance. [PinPoint policy](docs/decisions/0016-pinpoint-evaluation.md)
+* PinPoint (`--dataset-type pinpoint`) supports inference and optional evaluation with `--final-pinpoint-eval`. The CLI rejects `--score-full-pool` on PinPoint and rejects fallback mode for explicit scoring. Choose models and tune on CIRR `val` only. Method fingerprints record provenance. [PinPoint policy](docs/decisions/0018-yaml-submission-trace.md#đánh-giá-pinpoint)
 
 ---
 
@@ -458,7 +442,7 @@ The input directory must contain the original `run.json`, `gallery_ids.json`, `w
 
 By default the RTX notebook runs inference only. It saves the gallery index, the rankings and `run.json` for provenance. Use `--query-limit 20` for a smoke run. Use `--resume-from owner/slug` to reuse an earlier run's gallery index, its Stage 1 and the Stage 2 lines it already wrote.
 
-For local metrics use `python scripts/score_pinpoint.py --run-dir <run-dir> --data-dir data/pinpoint`. Add `--ablations` for separate Stage 1, verifier and available replay metrics. The scorer checks the source bundle, configuration, data and Stage 2 integrity. [Runbook](docs/handoff/pinpoint-kaggle-runbook.md)
+For local metrics use `python scripts/score_pinpoint.py --run-dir <run-dir> --data-dir data/pinpoint`. Add `--ablations` for separate Stage 1, verifier and available replay metrics. The scorer checks the source bundle, configuration, data and Stage 2 integrity. [Local scoring rules](docs/decisions/0018-yaml-submission-trace.md#đánh-giá-pinpoint)
 
 Full Kaggle runs of Shared Qwen with a YAML trace, validated rankings and an exact model audit produce `export/codabench_submission.zip` and diagnostics under the run directory. The ZIP uses `pinpoint:q:00001` and `pinpoint:img:<signature>` IDs. The notebook has not checked the independent phase files (`phase_ids_verified: false`). Check the official Private Test query and gallery IDs, packaging and report method before submission. Regenerate the notebook before starting a new run. Old runs marked `valid_for_submission: false` remain ineligible.
 
@@ -475,7 +459,7 @@ python kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_lora_v1
 
 ### Grouped CIRR validation and full Top-50 control
 
-First [build the BGE val index](#optional-bge-experiment-on-small-gpus) if it is missing. Generate query-ID lists before inspecting scores. The generator groups queries by shared `img_set` images, keeps the same gallery for both splits, and excludes the queries in the historical `0/14` and `7/14` shards from the holdout. Set sample sizes according to the measured GPU budget.
+First [restore the P1 snapshot and build the BGE val index](#optional-bge-experiment-on-small-gpus) if either is missing. Generate query-ID lists before inspecting scores. The generator groups queries by shared `img_set` images, keeps the same gallery for both splits, and excludes the queries in the historical `0/14` and `7/14` shards from the holdout. Set sample sizes according to the measured GPU budget.
 
 ```powershell
 python scripts/make_cirr_holdout.py --data-dir data/CIRR --output-dir artifacts/cirr_grouped_val `
@@ -512,28 +496,20 @@ python scripts/check_retrieval_export.py --zip outputs/cirr_public_submission/co
   --queries-csv artifacts/codabench_public/queries.csv --index-dir artifacts/codabench_public_index
 ```
 
-### External CIR galleries and review on Kaggle
+### Retired Kaggle workflows
 
-The [external CIR runbook](docs/experiments/2026-12-14-external-cir.md) reproduces the historical 23,347-image gallery in `data/cirr_augmented/`. Its frozen IDs and counts apply only to that run. `python kaggle/build_external_cir.py --stage` packages that snapshot. Build each notebook with `--job embed` or `--job mine`. Run `python kaggle/collect_external_cir.py <job> <version>` with the version returned by Kaggle. Use `--local` to verify an existing download.
+Git revision `2c6b361` contains the retired scripts and their tests. To inspect a script, use `git show 2c6b361:kaggle/build_external_cir.py`. Historical commands in the linked notes refer to those scripts and may require older data snapshots such as `data/cirr_augmented/`.
 
-| Job | Output under `artifacts/kaggle/external-cir/` |
-| --- | --- |
-| `embed` | `embed-v<version>/indexes/` with the merged train index and three evaluation galleries. Qwen 2B encodes only new gallery images. |
-| `mine` | `mine-v<version>/judge_train.jsonl` and `judge_val.jsonl` with candidates and controls for offline Qwen 32B review. The job stops before 32B inference. |
+- [External CIR gallery, candidate selection and label review with Direct, Source-ID and Checklist Retry](docs/experiments/2026-12-14-external-cir.md).
+- [CIRR training label review](docs/experiments/2026-12-12-cirr-train-label-review.md) and [validation candidate review](docs/experiments/2026-12-12-cirr-val-review-450.md).
+- [MERIT V4 paraphrase generation](docs/research/external-cir-import.md#viết-lại-truy-vấn-merit) and the Stage 1 image adapter (`configs/embed_lora_image.yaml` in the same revision).
+- Qwen Stage 1 query LoRA (rank 32, frozen gallery, Visual 1,212 selection). In a checkout of `2c6b361`, `python kaggle/build_embed_lora.py` builds the packs and notebooks in `outputs/embed_lora/`. It needs `data/embed_train_v1/`, `outputs/embed_teacher_round2/dataset/embed_teacher_round2.bin`, `data/cir_split_1212_val/` and V10 results on the fixed 1,000-query sample in `artifacts/kaggle/cir-reranker-lora/`. The photo mirror ran before the query notebook. PinPoint evaluation used the locked checkpoint in a separate process.
 
-### External Source-ID checklist retries
-
-Run `python kaggle/external_source_retry.py build` locally after downloading the versioned `output/external-source.zip` files under `artifacts/kaggle/external-cir/source32-v1/<owner>/<slug>/`. The builder verifies available ZIPs, reports missing shards and writes private notebooks and a plan under `source32-retry-v2/`. It does not launch GPU sessions. Check current quota before launching any notebook.
-
-Keep the original private Kaggle notebook attached as a kernel source. The retry notebook verifies the parent ZIP and checkpoint hashes before scoring. The first deployed shard also supports its embedded checkpoint.
-
-The notebooks reuse the original calls and repair unambiguous candidate-only responses. They retry invalid responses, negative candidates in queries with a missed official target, false-positive hard negatives and mandatory visual checks marked U or Z. They reassess eligibility after 672 px before the 896 px pass. Earlier retries count toward the two-call limit. Each task uses the latest valid independent retry for the visual decision and flags conflicting evidence for review. Official labels remain intact. These outputs are for offline research only.
-
-Save each new ZIP at `source32-retry-v2/<owner>/<slug>/output/external-retry.zip`. Run `python kaggle/external_source_retry.py verify` to replay the scheduled calls and final decisions on CPU. Check unprocessed counts before interpreting the results.
+The current S1 Top 50 workflow still uses `kaggle/external_cir.py` and `kaggle/external_mining.py`. Keep the exported labels, teacher scores and rewrite maps for downstream training.
 
 ### Offline CIRR data generation on Kaggle
 
-The workflow reuses 1,200 locked CIRR train queries. The builder reads the local backup `outputs/artifact_archive/artifacts-2026-12-09.zip` by default. On another machine, supply the original snapshot directory containing `queries.jsonl` and `manifest.json` via `--cohort`. BGE-VL-MLLM-S1 retrieves 20 candidates per query, Qwen3-VL-Reranker-8B selects a 6+2 shortlist, and Qwen3-VL 32B Source-ID Direct proposes pair labels and ranking pairs.
+The workflow reuses 1,200 locked CIRR train queries. The builder verifies the local S1 v4 query list and manifest in `artifacts/kaggle/cirr-s1-mining-status-v4/cirr_s1/` by default. On another machine, supply the original snapshot directory containing `queries.jsonl` and `manifest.json` via `--cohort`. BGE-VL-MLLM-S1 retrieves 20 candidates per query, Qwen3-VL-Reranker-8B selects a 6+2 shortlist, and Qwen3-VL 32B Source-ID Direct proposes pair labels and ranking pairs.
 
 ```powershell
 python kaggle/build_cir_s1_mining_notebooks.py --bundle-dir artifacts/kaggle/cirr-s1-mining-qwen8b --s1-batch-size 12 --rerank-batch-size 8
@@ -542,9 +518,9 @@ python kaggle/build_cir_candidate_judge.py --sourced-full
 
 Run and verify S1 and Qwen8B before building 32B, or reuse the verified `artifacts/kaggle/cirr-s1-mining-qwen8b/download/cirr-s1-mining-review.zip`. The judge builder checks the frozen ZIP checksum and writes ten shard bundles to `artifacts/kaggle/cirr-candidate-judge/sources-top8-direct-rebuild/`. Both the source-ID pass and the direct pass cap generation at 900 tokens. Completed shards produce `proposals.jsonl` and `ranking_proposals.jsonl` with `train_eligible: false` and `valid_for_submission: false`. [Runbook and data formats](docs/research/cir-labeling-kaggle.md) · [Measured results](docs/experiments/2026-12-11-cirr-candidate-judge-sources-top8-direct.md)
 
-To stage a CIRR val candidate-review sample, run `python kaggle/build_cir_val_mining.py`. It freezes 450 queries from distinct image groups, builds the S1 index over the full val gallery, and scores 20 candidates per query with the same 8B checkpoint. The private notebook exports a 6+2 shortlist for supplemental evaluation. Keep the official CIRR labels for standard metrics. [Val run settings and artifacts](docs/experiments/2026-12-12-cirr-val-s1-rerank8b-450.md)
+The historical CIRR val review used 450 queries from distinct image groups and scored 20 candidates per query. Keep the official CIRR labels for standard metrics. [Val run settings and artifacts](docs/experiments/2026-12-12-cirr-val-review-450.md#lọc-ứng-viên-bằng-s1-và-qwen8b)
 
-After verifying the val ZIP and deduplicating its review rows, run `python kaggle/build_cir_val_candidate_review.py` to stage six private Qwen 32B notebooks. Each notebook verifies 75 val queries against the frozen shortlist and exports supplemental positive proposals for review. The judge uses the official targets as controls and allows up to two checklist retries. [Val judge settings and notebook links](docs/experiments/2026-12-12-cirr-val-checklist-retry-450.md)
+The subsequent 32B review of this shortlist is part of the [retired Kaggle workflows](#retired-kaggle-workflows).
 
 ## 4. Launch Bonus (+20%) MVP Web App: ComposeSearch Studio
 

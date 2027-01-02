@@ -22,12 +22,13 @@ Có hai lỗ hổng được phát hiện khi đối chiếu code với yêu c�
 **Guard PinPoint**
 - Lớp 1: token trên tên và trên đường dẫn đã resolve (đi theo symlink/junction).
 - Lớp 2: `PinPointEvalDataset` ghi file đánh dấu `.cs419_eval_only` vào thư mục gốc. Guard tìm file này ở thư mục train, các thư mục cha và các thư mục con trực tiếp.
-- Lớp 3: `PinPointEvalDataset` lưu hash ID ảnh corpus vào `.cs419/eval_only_registry.json`. `CIRRDataset(for_training=True)` từ chối nếu số ID trùng vượt `max(10, 1% corpus train)`.
-- **Cập nhật 2026-12-24:** chỉ cần trùng một ID là từ chối. Guard bỏ tiền tố nguồn như `fashioniq:` trước khi so. Registry hỏng thì dừng. Registry thiếu hoặc dưới 100.000 ID thì chỉ cảnh báo, vì Kaggle và máy mới clone không có registry PinPoint. Lý do: ngưỡng cũ để lọt 317 ảnh PinPoint trong corpus 31.731 ảnh, còn ID có tiền tố thì không bao giờ bị phát hiện.
+- Lớp 3: `PinPointEvalDataset` đăng ký hash ID ảnh vào `.cs419/eval_only_registry.json`. Guard chuẩn hóa ID, gồm bỏ tiền tố nguồn như `fashioniq:`, rồi từ chối tập train nếu trùng **một ID đã đăng ký**. Registry hỏng làm lượt chạy dừng. Registry thiếu hoặc có dưới 100.000 ID phát cảnh báo và guard vẫn so với các ID đã có. [Mã guard](../../src/data/schemas.py)
+
+Ngày 24/12/2026, nhóm bỏ ngưỡng cho phép trùng sau khi phát hiện 317 ảnh PinPoint trong kho 31.731 ảnh train đã qua kiểm tra cũ.
 
 ## Hệ quả
 
 - Không còn tạo nhầm được submission từ model dự phòng. Muốn chạy debug trên laptop không có GPU phải chủ động thêm `--allow-fallback`.
 - Muốn nộp bản head chưa train thì đặt `checkpoint_path: null` một cách tường minh và mô tả đúng trong báo cáo.
 - Lớp 2 và 3 chỉ có hiệu lực sau khi PinPoint được nạp ít nhất một lần trên máy. Vì vậy phải chạy `python -m src.data.pinpoint_dataset data/pinpoint` ngay sau khi tải.
-- Lớp 3 so khớp theo ID (tên file không có đuôi). Nếu ai đó đổi tên từng file ảnh thì vẫn lọt; khi đó chỉ còn kỷ luật nhóm và review của `compliance-auditor`.
+- Lớp 3 so khớp theo ID ảnh. Vẫn cần đối chiếu nguồn dữ liệu khi rà tập train.

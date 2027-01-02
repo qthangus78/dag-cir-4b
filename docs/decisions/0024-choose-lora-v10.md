@@ -1,6 +1,6 @@
-# 0024. Chọn LoRA V10 chạy một lượt làm cấu hình cuối
+# 0024. Chọn LoRA V10 chạy một lượt cho nhánh Shared Qwen
 
-- **Trạng thái:** Giữ reranker V10. [ADR 0027](0027-wemm-v10.md) cập nhật Stage 1 và độ sâu của pipeline chính.
+- **Trạng thái:** Mốc đối chứng cho Shared Qwen + V10 và WeMM + V10. Pipeline phát triển hiện dùng [WeMM V2-D + Reranker V12-D](0037-wemm-v2d-v12d.md).
 - **Ngày:** 2026-12-24
 - **Yêu cầu liên quan:** CR-03, DR-02, RR-05
 
@@ -24,7 +24,7 @@
 - Không ghép V9-C. Nhóm đánh giá mức tăng không đáng với việc chạy reranker hai lượt.
 - Chọn V10 thay CORE vì V10 cao hơn trên 512 câu ngoài CIRR của Visual 1.212 (0,6045 so với 0,5977). Nhiều câu CIRR trả lời được chỉ bằng phần chữ, không cần nhìn ảnh tham chiếu ([SEARLE, ICCV 2023](https://arxiv.org/abs/2303.15247)), nên nhóm ưu tiên các nguồn còn lại.
 - **Lựa chọn này khác quy tắc đặt trước.** [ADR 0023](0023-reranker-lora-v10.md) lấy Overall cao nhất trên cả 1.212 câu, tức CORE, hơn V10 0,0005. Nhóm ngoài CIRR khi đó chỉ để tham khảo. Lý do trên được ghi sau khi đã có kết quả.
-- Lúc quyết định, nhóm đã có điểm [PinPoint 1.000 câu](../experiments/2026-12-24-pinpoint-v10-1000.md), trong đó V10 hơn CORE 0,0131. Theo [ADR 0016](0016-pinpoint-evaluation.md), điểm này không được dùng làm lý do chọn.
+- Lúc quyết định, nhóm đã có điểm PinPoint trên mẫu 1.000 câu, trong đó V10 hơn CORE 0,0131. Điểm này chỉ dùng để báo cáo theo DR-02. [Notebook mẫu PinPoint](https://www.kaggle.com/code/thngtrnnhquc/cs419-pinpoint-v10-eval-1000/versions/1) · [Yêu cầu dữ liệu](../requirements.md#3-yêu-cầu-dữ-liệu-data-requirements)
 
 ### Số liệu của lý do chọn
 
@@ -45,8 +45,8 @@ Overall sau trộn trên Visual 1.212. Khoảng tin cậy 95% bằng bootstrap t
 - V7, V8, V9-C và CORE không còn là ứng viên cho cấu hình cuối. Đã gỡ mã train của V7, V8, V9-C, CORE, YAML của V8, V9-C, CORE và trọng số V5, V6, V8, V9-C. Log, điểm và thứ hạng được giữ lại. [Nơi còn lưu mã](../experiments/README.md)
 - Giữ adapter, YAML và file nộp của V7 làm phương án dự phòng cho tới khi có bản xuất đầy đủ của V10. Nếu phải nộp V7, đưa mã train từ notebook `run-v7-resume` trở lại repo để tái lập được.
 - Train lại V10 vẫn cần đầu ra notebook Kaggle `cir-reranker-lora-core2b-ap10-resume`, nơi lưu shortlist Visual 1.212 đã khóa. Chấm mẫu PinPoint cần `cs419-pinpoint-v9c-sample-images`.
-- **V10 chạy được bằng lệnh chính thức** với [shared_qwen_lora_v10.yaml](../../configs/shared_qwen_lora_v10.yaml). Pipeline kiểm tra SHA-256 của hai file adapter, đếm adapter vào tổng tham số và dừng nếu thiếu file. Điểm chấm lại khớp với notebook train trên ba truy vấn ([đối chiếu](../experiments/2026-12-24-reranker-lora-v10.md#đối-chiếu-đường-chạy-chính-thức)). YAML cũ vẫn là mặc định cho demo và các lượt đối chứng. [README](../../README.md#final-configuration-lora-v10)
-- **Chưa có lượt chạy đủ 7.635 câu với V10.** `kaggle/build_pinpoint_shared_qwen.py` đã sinh được notebook cho lượt này, nhưng chưa chạy trên Kaggle. [Runbook](../handoff/pinpoint-kaggle-runbook.md#chạy-cấu-hình-cuối-lora-v10)
+- **V10 chạy được bằng lệnh chính thức** với [shared_qwen_lora_v10.yaml](../../configs/shared_qwen_lora_v10.yaml). Pipeline kiểm tra SHA-256 của hai file adapter, đếm adapter vào tổng tham số và dừng nếu thiếu file. Điểm chấm lại khớp với notebook train trên ba truy vấn ([đối chiếu](../experiments/2026-12-24-reranker-lora-v10.md#đối-chiếu-đường-chạy-chính-thức)). YAML cũ vẫn là mặc định cho demo và các lượt đối chứng. [README](../../README.md#shared-qwen-with-lora-v10)
+- **Chưa có lượt chạy đủ 7.635 câu với V10 tại thời điểm ghi ADR.** `kaggle/build_pinpoint_shared_qwen.py` đã sinh được notebook cho lượt này, nhưng chưa chạy trên Kaggle. [Lệnh dựng notebook](../../README.md#pinpoint-on-rtx-pro-6000)
 - **Adapter công bố ngày 25/12/2026** ở [release `reranker-lora-v10`](https://github.com/qthangus78/dag-cir-4b/releases/tag/reranker-lora-v10). Hai file có đúng SHA-256 ghi trong YAML, để TA tải về và tái lập kết quả (RR-10).
 - **Chưa chọn license cho adapter.** Bảng kiểm kê đang ghi Apache-2.0 theo model gốc, trong khi một phần dữ liệu train (CIRCO, OACIRR) chỉ cho phép dùng phi thương mại. Trang release tạm ghi adapter chỉ dùng cho nghiên cứu phi thương mại. Cần chốt license rồi ghi đúng vào YAML và trang release.
 - **Chưa đo reranker gốc trên Visual 1.212**, nên chưa có số cho biết V10 hơn bản không train bao nhiêu trên tập này.

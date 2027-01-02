@@ -7,7 +7,7 @@
 ## Bối cảnh
 
 - Trên các câu train ngoài CIRR, thứ tự của Qwen 8B tốt hơn Stage 1. AP trên ảnh đích gốc tăng 0,246 ở 1.670 câu mà teacher tự tin và 0,198 ở 421 câu còn lại. Bộ lọc theo độ tự tin vì vậy đã bỏ phí tín hiệu tốt.
-- Lượt listwise trên CORE chỉ có 6–8% loss từ teacher và hòa với điểm xuất phát trên Visual 1.212. Ở V9-C, teacher chỉ chiếm 0,9% loss. [Nhật ký listwise](../experiments/2026-12-24-core2b-listwise.md)
+- Lượt listwise trên CORE chỉ có 6–8% loss từ teacher và hòa với điểm xuất phát trên Visual 1.212. Ở V9-C, teacher chỉ chiếm 0,9% loss. [Nhật ký listwise](../experiments/2026-12-23-v9c-core2b.md#thử-nghiệm-listwise)
 - Distillation bằng KL cho reranker cỡ 1,5B và 3B tổng quát hóa ngoài miền tốt hơn học từ nhãn 1,4 điểm trong [Xu và cộng sự](https://arxiv.org/html/2507.08336v3). Bài báo không báo cáo kiểm định thống kê. BCE thuần kém nhất trong sáu loss ở [một so sánh khác](https://arxiv.org/html/2603.03010v1). Nhóm chưa tìm thấy bài báo nào áp dụng cách này cho CIR, nên đây vẫn là giả thuyết.
 
 ## Quyết định

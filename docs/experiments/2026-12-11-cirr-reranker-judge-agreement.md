@@ -1,10 +1,9 @@
 # 2026-12-11 — Đối chiếu hạng 1 Qwen8B với nhãn Qwen32B trên CIRR train
 
-- **Người chạy** Codex.
 - **Câu hỏi** Bao nhiêu ảnh đứng đầu theo Qwen3-VL-Reranker-8B được Qwen3-VL 32B Instruct chấm dương trước quy tắc giữ ảnh đích? Bao nhiêu ảnh dương có nội dung khác ảnh đích CIRR?
 - **Commit** `9e03a4388b2559f9496e32b72f7e1819ac0632d3`, cây làm việc có thay đổi.
 - **Dữ liệu** 600 query CIRR train thuộc năm lô Thắng 01–02 và Phúc 01–03, gồm 4.800 cặp shortlist 6+2. Archive rerank có SHA-256 `a7d9a5dbf28fa39a8a08e019092a9c81d983bd78999477970e48fbe2e0fe0f31`.
-- **Cấu hình** Ba lô đầu dùng direct 96 token. Phúc 03 và Thắng 02 dùng direct 900 token và prompt yêu cầu căn cứ cho nhãn âm. Kết quả theo từng lô, với tập query khác nhau. [Ba lô đầu](2026-12-11-cirr-candidate-judge-sources-top8-direct.md) · [Hai lô sau](2026-12-11-cirr-top8-wave2.md)
+- **Cấu hình** Ba lô đầu dùng direct 96 token. Phúc 03 và Thắng 02 dùng direct 900 token và prompt yêu cầu căn cứ cho nhãn âm. Kết quả theo từng lô, với tập query khác nhau. [Ba lô đầu](2026-12-11-cirr-candidate-judge-sources-top8-direct.md) · [Hai lô sau](2026-12-12-cirr-train-label-review.md#độ-phủ-trên-1200-truy-vấn)
 - **Phần cứng** AMD Ryzen 7 7435HS, Python 3.13.5 và Pillow khi hậu kiểm kết quả đã lưu. Thông số các phiên GPU nằm trong log của từng lô.
 - **Chế độ model** Dùng thứ hạng và phán quyết từ các phiên model thật đã lưu, trước khi ép ảnh đích thành dương.
 - **Trạng thái xuất** Các artifact giữ `train_eligible: false` và `valid_for_submission: false` do thuộc quá trình hậu kiểm nhãn offline.
@@ -60,7 +59,7 @@ Rà độc lập các cặp chấp nhận dương, chấp nhận âm và bất �
 
 ## Lỗi nhãn ở truy vấn 30541
 
-- **Người chạy** Codex qua Kaggle `thngtrnnhquc`.
+- **Phiên chạy** Kaggle `thngtrnnhquc`.
 - **Câu hỏi** Việc thêm điểm S1 và reranker vào prompt có làm thay đổi phán quyết trực tiếp trên cùng tám ứng viên không?
 - **Commit** `9e03a4388b2559f9496e32b72f7e1819ac0632d3`, cây làm việc có thay đổi.
 - **Dữ liệu** Một query CIRR train, `cirr:train:30541`, và tám cặp 6+2 lấy nguyên từ Thắng 02. Nội dung chỉnh sửa là “Show three dogs.”

@@ -76,7 +76,7 @@ Bảng 4 của bài báo (tách 1 ảnh / 2 ảnh) có chỗ không nhất quán
 | CIRCO | 1.020 truy vấn (val 220) | xem repo `miccunifi/CIRCO` | **Chỉ dùng để đánh giá**: nhiều ảnh đúng, mAP@K, giống PinPoint nhất. |
 | MegaPairs | 26M (có tập con) | annotation MIT, ảnh CC BY 4.0 | Chính là dữ liệu train BGE-VL. Thêm một tập con sẽ ít lệch phân phối của backbone. Có nhiều ảnh đích cho mỗi ảnh tham chiếu, hợp với loss nhiều ảnh đúng. |
 | CIRHS | 534k triplet tổng hợp | chưa rõ | Nhóm tác giả nói "sẽ phát hành"; cần kiểm tra lại. |
-| LaSCo | khoảng 389k | theo VQA2 | Văn bản sinh bởi GPT-3 nên có thể vướng câu hỏi Q7. |
+| LaSCo | khoảng 389k | theo VQA2 | Văn bản do GPT-3 sinh. Cần kiểm tra nguồn trước khi dùng để train. |
 
 Mọi dataset ngoài dùng để train phải khai báo trong `docs/report/README.md` (DR-04).
 
@@ -90,7 +90,7 @@ Hạn Codabench 23/12/2026 (còn khoảng 4 tuần). Thứ tự dưới đây th
 
 1. **Nộp Codabench ngay** với BGE-VL gốc (`dag_head.enabled: false`) + reranker top-50. Theo bảng PinPoint, cấu hình tương đương (MMRet-CLIP-L + rerank) đạt khoảng 0,236 mAP@10, cao hơn mọi baseline hợp lệ khác.
 2. **Thêm loader và đánh giá cho CIRCO val và FashionIQ val.** Mọi quyết định cấu hình phải dựa trên cả ba tập: CIRR val (R@K), CIRCO val (mAP@K, nhiều ảnh đúng), FashionIQ val (domain). Đây cũng là chứng cứ chống overfit cho báo cáo (RR-02).
-3. **Tạo tập kiểm paraphrase cục bộ:** dùng model open-weight viết lại câu của CIRR val thành dạng câu hỏi hoặc dài, rồi đo `Ling. Sens.` trên đó. Cờ dữ liệu: việc này đụng câu hỏi Q7 nếu dùng để *train*. Chỉ dùng để *đánh giá* thì an toàn hơn, nhưng vẫn nên hỏi TA.
+3. **Tạo tập kiểm paraphrase cục bộ:** dùng model open-weight viết lại câu của CIRR val thành dạng câu hỏi hoặc dài, rồi đo `Ling. Sens.` trên đó. Giữ riêng tập này để đánh giá.
 
 ### P1. Bộ viết lại truy vấn thành trạng thái đích (đóng góp lớn nhất)
 
@@ -142,7 +142,7 @@ Ngân sách: 0,428 + 0,010 + 2,128 + khoảng 0,87 ≈ **3,44B**. Cần ADR mớ
 | Fine-tune (LoRA) reranker trên CIRR | Có rủi ro lệch domain, khó chạy trên 6 GB, chưa có tập dev đại diện cho PinPoint để kiểm. Chỉ cân nhắc sau P0–P2. |
 | Rerank dạng lưới ảnh hoặc listwise | Model 2B pointwise không được train cho kiểu này. |
 | Gộp các paraphrase *của tập test* với nhau | Dùng cấu trúc tập test là transductive. Ngoài ra, các truy vấn khác nhau trên cùng ảnh tham chiếu (3–5 chỉ dẫn/ảnh) sẽ bị trộn sai. Nếu muốn, phải hỏi TA trước. Bộ viết lại ở P1 đạt mục tiêu tương tự mà không đụng tới test. |
-| Tách LoRA delta từ Embedding-2B và Reranker-2B để dùng chung base | Ý tưởng tiết kiệm ngân sách thú vị, nhưng cách đếm tham số chưa rõ (Q5), weights đã được merge, và rủi ro kỹ thuật cao. |
+| Tách LoRA delta từ Embedding-2B và Reranker-2B để dùng chung base | Ý tưởng tiết kiệm ngân sách thú vị, nhưng cách đếm tham số chưa rõ, weights đã được merge, và rủi ro kỹ thuật cao. |
 
 ---
 
@@ -164,7 +164,7 @@ Metric PinPoint chỉ tính sau khi cuộc thi kết thúc, với `--final-pinpo
 
 - [ ] Số tham số `exact_pytorch` của Qwen3.5-0.8B (card ghi "0,9B", khoảng 0,87B nếu tính cả vision).
 - [ ] License của CIRCO, FashionIQ, tập con MegaPairs và CIRHS.
-- [ ] Hỏi TA: Q5 (đếm tham số), Q7 (dữ liệu sinh bởi LLM open-weight), có được gộp paraphrase của tập test không.
+- [ ] Hỏi TA về việc gộp paraphrase của tập test.
 - [ ] Phiên bản transformers hỗ trợ Qwen3.5 có tương thích với bản sửa `_restore_checkpoint_weights` cho BGE-VL không (ADR 0003).
 
 ---

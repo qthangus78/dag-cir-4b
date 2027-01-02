@@ -417,7 +417,7 @@ def finalize_rankings(work: Path, run: dict[str, Any], rows: list[dict[str, Any]
     run["valid_for_submission"] = eligible
     run["model_mode"] = {"valid_for_submission": eligible, "fallback_mode": run["fallback_mode"]}
     if eligible:
-        # Q6 defines the IDs. Preflight still needs the independent phase files.
+        # Q4 defines the IDs. Preflight still needs the independent phase files.
         output = work / "export"
         export_codabench_submission(phase_predictions(predictions, "pinpoint"), output,
                                     expected_query_ids=[phase_query_id(q, "pinpoint") for q in query_ids])

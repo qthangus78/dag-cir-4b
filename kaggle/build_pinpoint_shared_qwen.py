@@ -9,7 +9,7 @@ also mounts an earlier run's output to reuse its gallery index, Stage 1 and the
 Stage 2 lines already written. A config with `reranker.adapter` also needs
 --adapter-from, the notebook whose output holds the adapter, or --adapter-dataset,
 a private dataset with the same files. --part 1/2 and --part 2/2 write two run
-notebooks that share the queries. See docs/handoff/pinpoint-kaggle-runbook.md.
+notebooks that share the queries. See README.md#pinpoint-on-rtx-pro-6000.
 """
 
 from __future__ import annotations

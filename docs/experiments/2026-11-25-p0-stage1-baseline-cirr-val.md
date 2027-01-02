@@ -51,4 +51,4 @@ Chẩn đoán (CIRR chỉ có một ảnh đúng; hard negative là các ảnh c
 
 Cùng cấu hình tầng 1 chạy ở chế độ nghiêm ngặt trên 4.148 truy vấn, với index `artifacts/cirr_test1_index` gồm 2.315 ảnh. Độ trễ trung bình là 137,702 ms và P95 là 213,357 ms. Thứ hạng vẫn ở `outputs/p0_cirr_test1_stage1/results.jsonl`.
 
-ZIP JSON cũ có SHA-256 `bfc432d1…8811`, diagnostics lúc chạy ghi `valid_for_submission: true`. Bản đó chưa upload và ZIP đã được dọn khỏi workspace. Theo Q1 và Q6 cập nhật sau thí nghiệm, phase Training – Public Test dùng CIRR `val`, ID của phase và ZIP có `submission.csv`. [Định dạng và đối chiếu dữ liệu phase](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)
+ZIP JSON cũ có SHA-256 `bfc432d1…8811`, diagnostics lúc chạy ghi `valid_for_submission: true`. Bản đó chưa upload và ZIP đã được dọn khỏi workspace. Theo Q1 và Q4 cập nhật sau thí nghiệm, phase Training – Public Test dùng CIRR `val`, ID của phase và ZIP có `submission.csv`. [Định dạng và đối chiếu dữ liệu phase](../requirements.md#11-câu-hỏi-mở-cần-hỏi-ta)

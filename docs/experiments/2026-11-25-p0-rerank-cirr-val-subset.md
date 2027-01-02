@@ -115,7 +115,7 @@ Pareto: không cấu hình nào rẻ hơn (rerank ít ứng viên hơn) mà có 
 
 ## Bước tiếp theo
 
-1. **Đã làm:** xem [2026-11-25-p1-heldout-shard7.md](2026-11-25-p1-heldout-shard7.md). Trên shard 7/14, P1 có độ chính xác ngang P0 trong mức nhiễu (−0,0085 mAP@10, CI chứa 0), độ trễ trung bình bằng một nửa. Mức tăng in-sample không lặp lại. **Kiểm chứng trên truy vấn chưa thấy.** Pareto #5 được chọn trên chính 299 truy vấn này. Cần tạo config mới (ví dụ `configs/p1_rerank_gate_margin.yaml`: α 0,8, tail 0, margin 0,015, entropy `.inf`, min_k 15), rồi chạy `--phase rerank --shard 7/14` (không dùng `--score-full-pool`, chỉ chấm theo gate) và `--phase fuse --shard 7/14` trên một shard khác. Ước tính khoảng 27 phút trên laptop. So với P0 trên cùng shard.
+1. **Kiểm chứng trên truy vấn chưa thấy.** Nhóm chọn cấu hình Pareto #5 trên chính 299 truy vấn này. Cần đánh giá trên một tập truy vấn khác trước khi kết luận về hiệu quả của gate.
 2. Sửa chú thích "~55%" của gate trong `configs/default_4b_pipeline.yaml` theo số đo thật (8,7% truy vấn đi đường nhanh).
 3. Muốn có cả val: chạy các shard 1/14 → 13/14 trên Kaggle. Điểm của shard 0/14 được giữ lại.
 4. Hai hạng mục compliance còn mở, ghi lại từ lần review:

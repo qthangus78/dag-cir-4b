@@ -2,7 +2,7 @@
 
 - **Trạng thái** Phiên nghiên cứu ngoại tuyến. Phần chờ xác nhận về nhãn được thay thế bởi [ADR 0015](0015-offline-labeling-approval.md).
 - **Ngày** 17/12/2026
-- **Yêu cầu liên quan** CR-01–06, DR-02, DR-04, Q5, Q7
+- **Yêu cầu liên quan** CR-01–06, DR-02, DR-04
 
 ## Bối cảnh
 
@@ -16,4 +16,4 @@ Giữ trọng số dùng chung theo [ADR 0008](0008-shared-qwen-retrieval-verifi
 
 ## Hệ quả
 
-Dự kiến tăng 17.432.576 tham số lên 3.554.374.656. Ghi số đo thực vào manifest phiên GPU. Chọn adapter bằng điểm fusion trên 561 câu CIRR tune. Các câu này cũng có trong lần đánh giá đầy đủ. MERIT, FashionIQ và M-FashionIQ chỉ dùng để chẩn đoán riêng. Nhãn theo [ADR 0010](0010-offline-label-distillation.md). Phiên huấn luyện này giữ `valid_for_submission: false`. Các lượt suy luận PinPoint mới dùng adapter đã chọn tuân theo [ADR 0016](0016-pinpoint-evaluation.md).
+Dự kiến tăng 17.432.576 tham số lên 3.554.374.656. Ghi số đo thực vào manifest phiên GPU. Chọn adapter bằng điểm fusion trên 561 câu CIRR tune. Các câu này cũng có trong lần đánh giá đầy đủ. MERIT, FashionIQ và M-FashionIQ chỉ dùng để chẩn đoán riêng. Nhãn theo [ADR 0010](0010-offline-label-distillation.md). Phiên huấn luyện này giữ `valid_for_submission: false`. Các lượt chấm PinPoint dùng adapter đã chọn trên CIRR theo [DR-02](../requirements.md#3-yêu-cầu-dữ-liệu-data-requirements).

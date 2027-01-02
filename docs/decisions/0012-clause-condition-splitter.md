@@ -3,14 +3,14 @@
 - **Trạng thái:** Ngày 15/12/2026, nhóm giữ `explicit-image-roles-v1` làm mặc định. Verifier chấm theo điều kiện khi câu nêu rõ vai trò từng ảnh và chấm holistic ở các trường hợp còn lại. Bộ tách `clauses` được giữ để đối chứng vì kết quả thấp hơn trên [CIRR val](../experiments/2026-12-15-cirr-condition-compare.md).
 - **Ngày:** 2026-12-15
 - **Yêu cầu liên quan:** DR-02, CR-03, CR-04, CR-05, CR-06
-- **Phạm vi hiện hành:** [ADR 0016](0016-pinpoint-evaluation.md) thay quy ước chờ đến sau 23/12 để chấm ablation PinPoint. Luật chọn phương pháp trên CIRR vẫn áp dụng.
+- **Phạm vi hiện hành:** Chọn phương pháp trên CIRR theo DR-02. Chấm PinPoint cục bộ sau khi chốt phương pháp. [Yêu cầu dữ liệu](../requirements.md#3-yêu-cầu-dữ-liệu-data-requirements)
 
 ## Bối cảnh
 
 Ở [ADR 0008](0008-shared-qwen-retrieval-verifier.md), verifier per-condition chỉ chạy khi bộ tách `explicit-image-roles-v1` tách được câu mô tả. Bộ tách này cần ít nhất hai ảnh tham chiếu và câu phải nêu rõ từng ảnh, ví dụ "image 1" hay "the second image". Hệ quả là:
 
 - CIRR chỉ có một ảnh tham chiếu, nên trên CIRR val mọi query đều đi đường holistic. Con số 64,79% của [benchmark CIRR](../experiments/2026-12-12-cirr-shared-qwen-full-benchmark.md) là của verifier holistic.
-- Trên PinPoint cũng vậy: [lượt chạy đủ](../experiments/2026-12-14-pinpoint-shared-qwen-full.md) có cả 7.635 query đi đường holistic. Chẩn đoán này chỉ dựa vào câu mô tả, không dùng nhãn.
+- Trên PinPoint cũng vậy: [lượt chạy đủ](../experiments/2026-12-15-cirr-condition-compare.md#lượt-đầu-ngày-1412) có cả 7.635 query đi đường holistic. Chẩn đoán này chỉ dựa vào câu mô tả, không dùng nhãn.
 
 Vì vậy các lượt kể trên chưa đo được nhánh per-condition.
 
@@ -34,7 +34,7 @@ Vì vậy các lượt kể trên chưa đo được nhánh per-condition.
    - Thống kê route (`stage2.routes`) của lượt chạy PinPoint cho biết số câu được tách. Không được dùng con số này để sửa luật. Nếu có `clause-split-v2`, chỉ được chỉnh dựa trên caption CIRR train hoặc val.
 4. **PinPoint chạy theo config được chọn.**
    - Mỗi dòng `stage2.jsonl` lưu điểm thô trong `verifier_detail`.
-    - Quy ước tại thời điểm chạy chỉ chấm bản trộn của phương pháp đã chọn trước hạn 23/12 và để phần replay đến sau hạn. Quy trình chấm hiện hành theo [ADR 0016](0016-pinpoint-evaluation.md).
+    - Quy ước tại thời điểm chạy chỉ chấm bản trộn của phương pháp đã chọn trước hạn 23/12 và để phần replay đến sau hạn.
 
 ## Kết quả
 

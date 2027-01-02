@@ -4,19 +4,18 @@ Luồng CIRR train ban đầu dùng 1.200 query đã khóa. S1 tạo pool 20 ả
 
 ## Đầu vào đã khóa
 
-**Sau khi dọn ngày 15/12**, builder mặc định đọc hai tệp trong ZIP cục bộ `outputs/artifact_archive/artifacts-2026-12-09.zip`. Nó chuẩn hóa xuống dòng CRLF thành LF trên bản tạm, kiểm tra SHA-256 theo lượt S1 v4 và giữ thứ tự 1.200 truy vấn CIRR train. Các dòng ABO trong bản sao không thuộc đầu vào S1. Máy khác có thể truyền `--cohort` trỏ đến thư mục snapshot gốc có `queries.jsonl` và `manifest.json`. Để kiểm tra kết quả đã lưu, dùng trực tiếp đoạn mã cuối mục 1.
+Builder mặc định dùng danh sách 1.200 truy vấn CIRR train của S1 v4. Nó kiểm tra SHA-256 của danh sách và mã kiểm tra của tập gốc trong manifest. Trên máy khác, có thể trỏ `--cohort` tới thư mục gốc có `queries.jsonl` và `manifest.json`.
 
 | Đầu vào | Vị trí |
 | --- | --- |
 | Ảnh và metadata CIRR train | `data/CIRR` |
-| Cohort đầu vào S1 | `queries.jsonl` và `manifest.json` dưới `artifacts/kaggle/cir-dsg-labels-full/cpu-resume-check/mining/` bên trong ZIP |
 | Pool S1 v4 đã tải | `queries.jsonl`, `s1_top20.jsonl` và `manifest.json` dưới `artifacts/kaggle/cirr-s1-mining-status-v4/cirr_s1/` |
 | Index S1 train để mining query mới | `gallery_index/gallery.faiss` và `gallery_index/index_metadata.json` dưới pool S1 v4. Builder mining query khó đóng gói lại index này. |
 | ZIP shortlist Qwen8B đã xác minh | `artifacts/kaggle/cirr-s1-mining-qwen8b/download/cirr-s1-mining-review.zip` |
 | Metadata cohort pilot | `artifacts/kaggle/cirr-candidate-judge/judge-cohort.json` |
 | ZIP v4 có trích đoạn đã qua kiểm | `artifacts/kaggle/cirr-candidate-judge/shared-graph-v4-output/cirr_candidate_judge/dbd21d0dbbadde4e/cirr-candidate-judge-pilot.zip` |
 
-Hai file cohort giữ thứ tự query của snapshot DSG cũ. Builder đối chiếu ID, ảnh tham chiếu, câu sửa và `target_hard` với CIRR train. Luồng mining và chấm dùng guard của repo để kiểm tra split và ảnh chỉ dùng đánh giá.
+Danh sách S1 v4 giữ thứ tự truy vấn CIRR train của tập DSG gốc. Builder đối chiếu ID, ảnh tham chiếu, câu sửa và `target_hard` với CIRR train. Luồng mining và chấm dùng guard của repo để kiểm tra split và ảnh chỉ dùng đánh giá.
 
 ## 1. Mining S1 và rerank Qwen8B
 
@@ -48,7 +47,7 @@ print(file_hash(archive))
 $check | python -
 ```
 
-ZIP đã kiểm có đúng model Qwen8B, 1.200 query, 24.000 cặp rerank và 9.600 ứng viên. Bộ kiểm đối chiếu CSV với JSONL và tính lại cách chọn 6+2. Giữ manifest S1 của chính lượt đã tạo ZIP. [Log S1](../experiments/2026-12-10-cirr-s1-1200-mining.md) · [Log Qwen8B](../experiments/2026-12-10-cirr-s1-qwen8b-rerank.md)
+ZIP đã kiểm có đúng model Qwen8B, 1.200 query, 24.000 cặp rerank và 9.600 ứng viên. Bộ kiểm đối chiếu CSV với JSONL và tính lại cách chọn 6+2. Giữ manifest S1 của chính lượt đã tạo ZIP. [Nhật ký S1 và Qwen8B](../experiments/2026-12-10-cirr-s1-mining-qwen8b.md)
 
 ## 2. Build và chạy Source-ID 32B
 
@@ -56,11 +55,11 @@ ZIP đã kiểm có đúng model Qwen8B, 1.200 query, 24.000 cặp rerank và 9.
 python kaggle/build_cir_candidate_judge.py --sourced-full
 ```
 
-Builder khóa SHA-256 `a7d9a5dbf28fa39a8a08e019092a9c81d983bd78999477970e48fbe2e0fe0f31` cho ZIP shortlist hiện hành. Kết quả rerank mới cần được kiểm và khóa lại cùng cohort cho lượt chấm mới. Builder cũng kiểm snapshot CIRR train và checksum trong ZIP pilot. Trích đoạn graph được dùng cho năm query. Các query còn lại dùng cụm nguyên văn tách từ câu modification. [Nguồn graph](../experiments/2026-12-06-cir-labeling-pilots.md#32b-shared-graph-v4)
+Builder khóa SHA-256 `a7d9a5dbf28fa39a8a08e019092a9c81d983bd78999477970e48fbe2e0fe0f31` cho ZIP shortlist hiện hành. Kết quả rerank mới cần được kiểm và khóa lại cùng cohort cho lượt chấm mới. Builder cũng kiểm snapshot CIRR train và checksum trong ZIP pilot. Trích đoạn graph được dùng cho năm query. Các query còn lại dùng cụm nguyên văn tách từ câu modification.
 
 Mười bundle dưới `artifacts/kaggle/cirr-candidate-judge/sources-top8-direct-rebuild/` có 120 query và 960 cặp mỗi lô. Dùng `shards.json` để chọn thư mục và tài khoản. Khi khởi chạy trên Kaggle, dùng `--accelerator NvidiaRtxPro6000 --timeout 21600`. Notebook private, Internet Off, dùng Qwen3-VL 32B Instruct BF16 qua Transformers. Lượt ID nguồn và lượt trực tiếp đều có trần 900 token. Cặp có phản hồi lỗi hoặc chưa quyết định mới chạy lượt trực tiếp. Nếu lượt trực tiếp trả U hoặc sai định dạng, runtime dùng xác suất token A/B từ cùng lần sinh. Cặp có xác suất không đạt kiểm tra được lưu để thử lại khi tiếp tục.
 
-Từ lô Phúc 03, prompt direct chỉ cho chọn B nếu trích được yêu cầu trong modification và chỉ ra dấu hiệu ảnh ứng viên vi phạm yêu cầu đó. Prompt chấp nhận khác biệt ngoài yêu cầu và dùng U khi chi tiết quyết định bị che hoặc nằm ngoài khung hình. Bộ kiểm vẫn đọc nhãn A/B/U ở dòng đầu và phần giải thích một dòng sau nhãn. [Nhật ký Phúc 03](../experiments/2026-12-11-cirr-direct-evidence-prompt.md)
+Từ lô Phúc 03, prompt direct chỉ cho chọn B nếu trích được yêu cầu trong modification và chỉ ra dấu hiệu ảnh ứng viên vi phạm yêu cầu đó. Prompt chấp nhận khác biệt ngoài yêu cầu và dùng U khi chi tiết quyết định bị che hoặc nằm ngoài khung hình. Bộ kiểm vẫn đọc nhãn A/B/U ở dòng đầu và phần giải thích một dòng sau nhãn. [Nhật ký Phúc 03](../experiments/2026-12-11-cirr-direct-evidence-few-shot.md#yêu-cầu-căn-cứ-khi-chấm-âm)
 
 ## Tiếp tục lô đã chạy
 
@@ -103,9 +102,9 @@ Chạy `python -m app.cirr_review` để ghi `artifacts/cirr_review_dedup/propos
 
 ## Rà nhãn bổ sung trên CIRR val
 
-Builder `python kaggle/build_cir_val_mining.py` khóa 450 query từ 450 `img_set` khác nhau. Notebook tìm trên gallery val đủ 2.297 ảnh, chấm 9.000 cặp bằng Qwen8B và xuất 3.600 dòng shortlist 6+2. Gói đã kiểm, roster và `review-candidates.jsonl` nằm dưới `artifacts/kaggle/cirr-val-s1-rerank8b-450/`. [Kết quả, checksum và script kiểm](../experiments/2026-12-12-cirr-val-s1-rerank8b-450.md)
+Script `kaggle/build_cir_val_mining.py` ở commit `2c6b361` đã khóa 450 query từ 450 `img_set` khác nhau. Notebook tìm trên gallery val đủ 2.297 ảnh, chấm 9.000 cặp bằng Qwen8B và xuất 3.600 dòng shortlist 6+2. Gói đã kiểm, roster và `review-candidates.jsonl` nằm dưới `artifacts/kaggle/cirr-val-s1-rerank8b-450/`. [Kết quả và checksum](../experiments/2026-12-12-cirr-val-review-450.md#lọc-ứng-viên-bằng-s1-và-qwen8b)
 
-Builder `python kaggle/build_cir_val_candidate_review.py` đọc các artifact đã kiểm và đóng gói sáu shard trong `artifacts/kaggle/cirr-val-checklist-retry-32b-450/`. Tổng đầu vào là 3.194 ứng viên và 450 `target_hard` đối chứng. Judge có tối đa hai retry checklist sau lượt checklist đầu và xuất `supplemental_positive_proposals.jsonl` để rà. Dùng `target_hard` gốc cho metric CIRR chuẩn. Chỉ đưa nhãn bổ sung đã xác nhận vào phép đo mở rộng. [Cấu hình và tiến độ sáu shard](../experiments/2026-12-12-cirr-val-checklist-retry-450.md)
+Bước review 32B sau mining đã được gỡ. Trong bản Git `2c6b361`, lệnh `python kaggle/build_cir_val_candidate_review.py` đọc các artifact đã kiểm và đóng gói sáu shard trong `artifacts/kaggle/cirr-val-checklist-retry-32b-450/`. Tổng đầu vào là 3.194 ứng viên và 450 `target_hard` đối chứng. Judge có tối đa hai retry checklist sau lượt checklist đầu và xuất `supplemental_positive_proposals.jsonl` để rà. Dùng `target_hard` gốc cho metric CIRR chuẩn. Chỉ đưa nhãn bổ sung đã xác nhận vào phép đo mở rộng. [Cấu hình và kết quả sáu lô](../experiments/2026-12-12-cirr-val-review-450.md#rà-nhãn-bằng-qwen32b)
 
 ## Vị trí output và checkpoint
 

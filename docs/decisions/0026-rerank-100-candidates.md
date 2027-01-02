@@ -1,12 +1,12 @@
 # 0026. Cho V10 chấm 100 ứng viên thay vì 50
 
-- **Trạng thái:** Đề xuất
+- **Trạng thái:** Đối chứng V10 ở độ sâu 50 và 100 ảnh. D100 đã đo đủ 7.635 câu. Cấu hình phát triển V2-D + V12-D chọn 80 ảnh theo [ADR 0038](0038-second-round-v12d.md).
 - **Ngày:** 2026-12-25
 - **Yêu cầu liên quan:** CR-03, DR-02, RR-05
 
 ## Bối cảnh
 
-[Cấu hình cuối hiện tại](0024-choose-lora-v10.md) lấy 50 ảnh từ Stage 1 rồi cho V10 chấm cả 50. Ảnh đúng nằm ngoài top 50 không có cơ hội được đưa lên.
+[Cấu hình Shared Qwen + V10 lúc thử nghiệm](0024-choose-lora-v10.md) lấy 50 ảnh từ Stage 1 rồi cho V10 chấm cả 50. Ảnh đúng nằm ngoài top 50 không có cơ hội được đưa lên.
 
 ### Độ sâu rerank trên Visual
 
@@ -23,7 +23,7 @@ Không phải nguồn nào cũng tăng: M-FashionIQ (60 câu) giảm từ 0,5831
 
 **Cấu hình cao nhất trên Visual không phải cấu hình này.** Embedder có LoRA truy vấn với 100 ảnh đạt 0,5762, còn embedder gốc với 100 ảnh đạt 0,5576. Nhóm chưa dùng LoRA truy vấn vì hai lý do không liên quan tới PinPoint:
 
-- 2.846 trong 7.676 câu train của nó do Claude viết lại, TA chưa xác nhận ([ADR 0025](0025-embed-train-data.md)).
+- Gói train thử nghiệm có 2.846 câu viết lại trên 7.676 câu, TA chưa xác nhận nguồn câu ([ADR 0025](0025-embed-train-data.md)).
 - `src/` chưa nạp được adapter cho embedder.
 
 ### Trọng số trộn điểm trên Visual
@@ -41,13 +41,13 @@ Với Qwen gốc, khoảng tin cậy trên toàn bộ Visual còn chứa 0. Cấ
 
 - Dùng [shared_qwen_lora_v10_d100.yaml](../../configs/shared_qwen_lora_v10_d100.yaml). Chỉ đổi số ứng viên từ 50 lên 100. Model, adapter, α và phần phạt ảnh trùng giữ nguyên. Kết quả vẫn trả 50 ảnh.
 - Chạy đủ 7.635 câu PinPoint một lần để báo cáo. **Không đổi độ sâu theo điểm của lượt này.**
-- **Đã biết trước kết quả trên mẫu PinPoint 1.000 câu:** chấm 100 ảnh tăng 0,0071, LoRA truy vấn chỉ hơn embedder gốc 0,0013. Theo [ADR 0016](0016-pinpoint-evaluation.md), hai số này không được dùng làm lý do chọn. Báo cáo cần nêu rõ điều này.
+- Khi chốt thử nghiệm, nhóm đã thấy điểm mẫu PinPoint 1.000 câu: chấm 100 ảnh tăng 0,0071 và LoRA truy vấn hơn embedder gốc 0,0013. Hai số này chỉ dùng để báo cáo theo [DR-02](../requirements.md#3-yêu-cầu-dữ-liệu-data-requirements).
 - Luật nhận trong kế hoạch được viết sau khi đã có số của mức 100 ảnh, và yêu cầu 151 câu CIRCO trong khi hiện mới có 60. Vì vậy đây là kiểm tra lại, không phải phép thử độc lập.
 
 ## Hệ quả
 
 - Tổng tham số không đổi: 3.571.807.232.
-- Stage 2 chậm khoảng gấp đôi: trung bình 3,16 giây mỗi câu, P95 khoảng 4,56 giây, VRAM đỉnh 10.972 MB trên RTX PRO 6000. [Lượt đo đủ 7.635 câu](../experiments/2026-12-26-pinpoint-v10-d100.md)
+- Stage 2 chậm khoảng gấp đôi: trung bình 3,16 giây mỗi câu, P95 khoảng 4,56 giây, VRAM đỉnh 10.972 MB trên RTX PRO 6000. [Lượt đo đủ 7.635 câu](../experiments/2026-12-24-reranker-lora-v10.md#đánh-giá-trên-toàn-bộ-pinpoint)
 - Khi trộn điểm, điểm Stage 1 được chuẩn hóa trên 100 ứng viên nên thứ tự trong top 50 cũ có thể đổi nhẹ.
 - Bản gộp hai phần có thể mang cờ `valid_for_submission: true`. Cờ này chỉ xác nhận điều kiện kỹ thuật, không có nghĩa nhóm đã chọn cấu hình.
-- Nếu nhóm chấp nhận, cập nhật cấu hình cuối trong README, AGENTS.md và [runbook](../handoff/pinpoint-kaggle-runbook.md), rồi đổi trạng thái ADR này.
+- D100 là cấu hình đối chứng cho [WeMM + V10](0027-wemm-v10.md) và có lệnh tái lập trong [nhật ký V10](../experiments/2026-12-24-reranker-lora-v10.md#tái-lập-và-kiểm-tra-bản-xuất).

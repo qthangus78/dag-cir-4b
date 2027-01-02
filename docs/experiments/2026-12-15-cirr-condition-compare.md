@@ -1,26 +1,12 @@
-# 2026-12-15 — So sánh verifier holistic và per-condition trên CIRR val
+# 14–15/12/2026 — Shared Qwen chấm toàn câu và từng mệnh đề
 
-- **Người chạy:** Phúc (Kaggle `tnina2612/cs419-cirr-condition-compare` v1)
-- **Câu hỏi / giả thuyết:** Khi tách câu mô tả thành từng mệnh đề (`clause-split-v1`, [ADR 0012](../decisions/0012-clause-condition-splitter.md)) và chấm riêng từng mệnh đề, kết quả có tốt hơn verifier holistic không? Luật chọn phương pháp đã chốt trong ADR trước khi chạy.
-- **Commit:** `4fec7e9` (sạch, `git_dirty: false`). Source SHA-256 `be1c490c…d6f4`.
-- **Config:** `configs/shared_qwen_per_condition.yaml` (gộp điểm geomean có holistic, `soft_weight` 0,5, α = 0,8). Chỉ ghi đè runtime: `reranker.batch_size 25`.
-- **Dữ liệu / split:** CIRR val, 4.181 query, gallery 2.297 ảnh. Caption lấy từ `cap.rc2.val.json` (SHA-256 `a85c3a1a…f919`). Không dùng PinPoint.
-- **Phần cứng:** NVIDIA RTX PRO 6000 Blackwell, bf16, tắt Internet.
-- **Chế độ model:** `fallback_mode: false`. Audit chính xác 3.536.942.080 tham số.
-- **Cách so sánh:** Mọi biến thể dùng chung ứng viên Stage 1 và điểm verifier thô của một lần chạy, rồi replay bằng `src/evaluation/condition_replay.py`. Khoảng tin cậy 95% tính bằng bootstrap cặp theo query.
+**Giữ cách chấm toàn câu (holistic)** theo [ADR 0012](../decisions/0012-clause-condition-splitter.md). Trên CIRR val, tách mệnh đề giảm mAP@10 0,27 điểm phần trăm và tăng thời gian chấm. Trên PinPoint, lượt tách mệnh đề chỉ đo hiệu năng và số câu được tách. [Lượt toàn câu](#chấm-toàn-câu-trên-pinpoint) có điểm riêng.
 
-## Lệnh đã chạy
+Phúc chạy trên RTX PRO 6000 Blackwell, BF16, batch rerank 25, tắt Internet. Shared Qwen có 3.536.942.080 tham số, `fallback_mode: false`. Hai notebook tách mệnh đề ngày 15/12 dùng commit sạch `4fec7e9` và `configs/shared_qwen_per_condition.yaml`.
 
-> Builder trong lệnh dưới đây chỉ còn trong lịch sử Git, ví dụ tại commit `e1a758c`. Runtime `kaggle/cirr_condition_compare.py` đã gỡ ngày 24/12, xem tại commit `79ea9b6`. Mã replay vẫn còn trong repo.
+## CIRR val
 
-```powershell
-py -3.14 kaggle/build_cirr_condition_compare.py
-kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-cirr-condition-compare" --accelerator NvidiaRtxPro6000 --timeout 32400
-```
-
-## Kết quả
-
-Bộ tách đã tách 719/4.181 query (17,2%). 3.462 query còn lại đi đường holistic, nên ở các query này mọi biến thể đều trùng với holistic.
+`clause-split-v1` tách 719/4.181 câu. Các biến thể dùng cùng điểm toàn câu cho 3.462 câu còn lại. `src/evaluation/condition_replay.py` dùng chung ứng viên Stage 1 và điểm verifier thô. Quy tắc định trước kết hợp trung bình nhân với điểm toàn câu, `soft_weight=0,5` và α = 0,8.
 
 | Tập | Xếp hạng | mAP@10 | R@1 | R@10 | ΔAP@10 so với `holistic/fused` [CI 95%] |
 | :--- | :--- | ---: | ---: | ---: | :--- |
@@ -33,33 +19,74 @@ Bộ tách đã tách 719/4.181 query (17,2%). 3.462 query còn lại đi đư�
 | Toàn bộ (4.181) | `stage1` | 61,02 | 48,43 | 87,11 | −3,74 [−4,52; −2,97] |
 | Được tách (719) | `holistic/fused` | **65,60** | 52,99 | 90,26 | |
 | Được tách (719) | `geomean+h+s0.5/fused` | 64,02 | 50,63 | 90,26 | −1,59 [−2,73; −0,44] |
-| Được tách (719) | `mean+h+s0.5/fused` | 64,20 | 50,90 | 89,99 | −1,41 [−2,52; −0,27] |
-| Được tách (719) | `geomean+noh+s0.5/verifier` | 52,73 | 39,50 | 81,78 | −12,87 [−15,15; −10,60] |
-| Được tách (719) | `stage1` | 62,82 | 50,35 | 88,87 | −2,79 [−4,66; −0,92] |
 
-Trên 719 query được tách, biến thể theo luật chọn thắng 62 query và thua 98 query. Bảng đủ 15 xếp hạng × 3 tập nằm trong `cirr_condition_compare/summary.md` và `metrics.json` của output notebook. Bản sao cục bộ nằm ở `outputs/kaggle_pinpoint/results/cs419-cirr-condition-compare-v1/`.
+Điểm tính theo phần trăm. Chênh lệch và khoảng tin cậy 95% tính bằng bootstrap ghép cặp theo truy vấn trước khi làm tròn. Trong 719 câu được tách, chấm theo mệnh đề thắng 62 và thua 98. Stage 2 mất trung bình 3.318 ms/câu được tách và 1.169 ms/câu còn lại, VRAM đỉnh 9,08 GiB. Dựng index 2.297 ảnh mất riêng 29,2 giây.
+
+Notebook `tnina2612/cs419-cirr-condition-compare` v1 lưu đủ 15 cách xếp hạng trong `cirr_condition_compare/summary.md` và `metrics.json`. Cần dùng builder lịch sử tại `e1a758c` và runtime tại `79ea9b6` nếu tái lập từ mã đã gỡ.
+
+```powershell
+py -3.14 kaggle/build_cirr_condition_compare.py
+kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-cirr-condition-compare" --accelerator NvidiaRtxPro6000 --timeout 32400
+```
+
+## PinPoint
+
+### Chấm từng mệnh đề
+
+Trên bản `059d6e4`, 1.094/7.635 truy vấn (14,3%) được tách thành mệnh đề. 6.541 truy vấn còn lại vẫn chấm toàn câu. P95 của Stage 2 trên toàn tập tăng từ **1,98 giây** ở [lượt holistic](#chấm-toàn-câu-trên-pinpoint) lên **3,55 giây**. Trung bình là 1.690 ms/truy vấn, VRAM đỉnh 10.690 MB. Lập index riêng cho 109.598 ảnh mất 1.087 giây.
+
+Notebook `tnina2612/cs419-pinpoint-per-condition` v1 lưu `stage2.jsonl` kèm `verifier_detail`, SHA-256 `ee847c64…0599`. Lượt này có `complete: true`, `labels_scored: false` và `valid_for_submission: false`. YAML đã gỡ ngày 24/12. Để chấm lại bằng đúng mã và YAML, tạo cây làm việc riêng bằng `git worktree add ../cs419-per-condition 4fec7e9`. Trong cây đó, truyền đường dẫn tuyệt đối cho `--run-dir` và `--data-dir` khi gọi `scripts/score_pinpoint.py`.
+
+```powershell
+py -3.14 kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_per_condition.yaml --slug cs419-pinpoint-per-condition
+kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-per-condition" --accelerator NvidiaRtxPro6000 --timeout 32400
+```
+
+### Chấm toàn câu trên PinPoint
+
+Hai lượt dùng [Shared Qwen](../../configs/shared_qwen_huy_phuc.yaml) với `reranker.batch_size=25` cho **cùng thứ tự top 50 ở cả 7.635 câu**. Nhóm chọn phương pháp trên [CIRR val](#cirr-val) và chấm bản trộn ngày 15/12, **Overall 0,2360**.
+
+- PinPoint `059d6e4` có 1.006 truy vấn hai ảnh. Nhóm lập index cho 109.598/109.600 ảnh vì hai ảnh CDN trả HTTP 403. Cả 7.635 truy vấn đều đi qua `gate_disabled:holistic`.
+- Cả hai notebook suy luận trước khi đọc nhãn, `complete: true`, `labels_scored: false`, `valid_for_submission: false`. Nhóm chấm điểm cục bộ.
+
+#### Lượt đầu ngày 14/12
+
+Tại commit sạch `33bf254`, lượt thử 20 truy vấn dựng index FAISS FlatIP trong 1.090 giây, VRAM đỉnh 8,2 GiB. Lượt đầy đủ dùng lại index này. Stage 2 mất trung bình 1.397 ms/truy vấn, P95 là 1.982 ms. Notebook `tnina2612/cs419-pinpoint-shared-qwen` v1 ghi `stage2_sha256` là `62df69b4…f5d2`.
+
+```powershell
+py -3.14 kaggle/build_pinpoint_shared_qwen.py --slug cs419-pinpoint-shared-qwen-smoke --query-limit 20
+kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-shared-qwen-smoke" --accelerator NvidiaRtxPro6000 --timeout 32400
+py -3.14 kaggle/build_pinpoint_shared_qwen.py --resume-from tnina2612/cs419-pinpoint-shared-qwen-smoke
+kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-shared-qwen" --accelerator NvidiaRtxPro6000 --timeout 32400
+```
+
+#### Lượt chấm ngày 15/12
+
+Mã khóa ở lượt đầu chưa đọc lịch sử Git. Nhóm chạy lại từ commit sạch `f996af0` và dựng lại index. Notebook `tnina2612/cs419-pinpoint-holistic-head` v1 ghi `stage2_sha256` là `90173ce9…`. Cả hai lượt đều qua `check_run`.
+
+```powershell
+py -3.14 kaggle/build_pinpoint_shared_qwen.py --config configs/shared_qwen_huy_phuc.yaml --slug cs419-pinpoint-holistic-head
+kaggle kernels push -p "$PWD\outputs\kaggle_pinpoint\cs419-pinpoint-holistic-head" --accelerator NvidiaRtxPro6000 --timeout 32400
+```
 
 | Hiệu năng | Giá trị |
 | :--- | ---: |
-| Stage 2, query holistic (3.462): trung bình / P50 / P95 | 1.169 / 1.221 / 1.390 ms |
-| Stage 2, query per-condition (719): trung bình / P50 / P95 | 3.318 / 3.297 / 4.493 ms |
-| Stage 2, toàn bộ: trung bình / P50 / P95 | 1.538 / 1.249 / 3.681 ms |
-| VRAM đỉnh: index / Stage 1 / Stage 2 | 8,11 / 8,10 / 9,08 GiB |
-| Indexing offline | 29,2 s cho 2.297 ảnh |
-| Nạp model | 756 s |
-| Tổng thời gian notebook | 125,4 phút |
+| Indexing offline | 1.090 s cho 109.598 ảnh |
+| Encode query | 93 s (82,3 query/s, batch 32), VRAM đỉnh 9,8 GiB |
+| Tìm kiếm Stage 1 | 203 s cho 7.635 query |
+| Verifier và trộn điểm, trung bình / P50 / P95 | 1.396 / 1.334 / 1.981 ms mỗi query |
+| VRAM đỉnh Stage 2 | 10.690 MB |
+| Nạp model và audit | 673 s |
+| Tổng thời gian notebook | 212,1 phút |
 
-Holistic/fused đạt 64,77%. Benchmark ngày 12/12 cho cùng config đạt 64,79%. Chênh lệch 0,02 điểm, nhiều khả năng do bf16 và kích thước batch khác nhau.
+#### Điểm PinPoint
 
-## Nhận xét
+Ngày 15/12, nhóm chấm bản trộn bằng `scripts/score_pinpoint.py --config configs/shared_qwen_huy_phuc.yaml`. Nhật ký ghi nhận một lần chấm cho phương pháp này trước hạn 23/12. `final_pinpoint_eval_lock.json` lưu mã `cd1de76f590ff8b5`. Điểm tính theo phần trăm.
 
-- **Theo luật chốt trước, giữ holistic.** Biến thể `geomean+h+s0.5/fused` thấp hơn 0,27 điểm mAP@10, và cả khoảng tin cậy nằm dưới 0. Không biến thể gộp điểm nào thắng holistic.
-- Chấm riêng từng mệnh đề làm verifier yếu đi rõ rệt. Nếu bỏ điểm holistic, verifier-only trên các query được tách tụt khoảng 13 điểm. Trộn với điểm holistic và Stage 1 chỉ giảm bớt thiệt hại, không đảo được kết quả.
-- Một giải thích khả dĩ: reranker được huấn luyện để chấm cả câu so với ảnh. Khi cắt câu, mỗi mệnh đề mất ngữ cảnh, ví dụ "make it red" không còn chỉ rõ vật gì. Phần này chưa được kiểm chứng.
-- Per-condition còn chậm gần gấp 3 lần trên các query được tách.
+| Metric | @1 | @5 | @10 | @25 | @50 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| mAP@K | 32,22 | 23,01 | **20,93** | 21,49 | 22,15 |
+| Recall@K | 5,65 | 18,27 | 26,72 | 36,49 | 41,26 |
+| HitRate@K | 32,22 | 53,60 | 61,40 | 68,77 | 72,57 |
 
-## Bước tiếp theo
-
-- ADR 0012 chuyển sang "Đã quyết định: giữ holistic".
-- Chạy lại PinPoint holistic ở HEAD với `configs/shared_qwen_huy_phuc.yaml` rồi chấm lượt đó, theo [runbook](../handoff/pinpoint-kaggle-runbook.md#verifier-per-condition-adr-0012).
-- Lượt [PinPoint per-condition](2026-12-15-pinpoint-per-condition-full.md) chỉ là ablation, chấm sau hạn 23/12.
+Khi bỏ âm khó, mAP@10 đạt 0,2216 (ΔmAP 5,91%). NegRecall@10 là 0,0919 và Ling. Sens. là 0,1975. Nhóm không dùng các điểm này để tinh chỉnh tham số (DR-02).

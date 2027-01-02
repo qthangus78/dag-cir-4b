@@ -20,7 +20,7 @@ class SubmissionFormatError(ValueError):
 
 
 def phase_query_id(query_id: str, dataset: str) -> str:
-    """Map a local ID using the phase conventions verified in requirements Q6."""
+    """Map a local ID using the phase conventions verified in requirements Q4."""
     if dataset == "cirr":
         return f"cirr:val:q:{query_id}"
     number = query_id.removeprefix("query_")
