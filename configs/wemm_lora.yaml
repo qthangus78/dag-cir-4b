@@ -1,0 +1,70 @@
+# WeMM Stage 1 with a second search round and a query LoRA, read by kaggle/wemm_lora_*.py. V10 stays frozen.
+# Design and evidence: docs/research/2026-12-28-wemm-embed-lora.md
+seed: 42
+depth: 100                    # photos that V10 scores per query, the same for every setting
+first: 50                     # scored before the query vector is refined. The second round adds the rest
+
+update:                       # test-time refinement of one query vector from its own V10 scores, no weight changes
+  steps: 50
+  lr: 0.01
+  student_temperature: 0.05   # on cosines
+  options:                    # chosen by the recall of the scored photos on all 1,403 validation queries
+    - {teacher_temperature: 0.5, anchor: 0.3}
+    - {teacher_temperature: 0.5, anchor: 1.0}
+    - {teacher_temperature: 1.0, anchor: 0.3}
+    - {teacher_temperature: 1.0, anchor: 1.0}
+    - {teacher_temperature: 2.0, anchor: 0.3}
+    - {teacher_temperature: 2.0, anchor: 1.0}
+
+lora:
+  rank: 32
+  alpha: 64
+  # The decoder has 18 linear-attention and 6 full-attention layers. in_proj_a, in_proj_b and conv1d stay frozen.
+  projections: [in_proj_qkv, in_proj_z, out_proj, q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  modules: 150
+  parameters: 31260672        # cut WeMM + cut V10 + this adapter: 3,987,925,824
+  strengths: [0.5, 1.0]       # LoRA scale, chosen by Recall@100 on validation
+
+train:
+  lr: 0.00005
+  betas: [0.9, 0.999]
+  eps: 0.00000001
+  decay: 0.01
+  clip: 1.0
+  warmup: 0.1
+  epochs: 2
+  batch: 32
+  micro: 8                    # queries per forward. Two photos need about 3 GiB per query before the LoRA
+  loader_workers: 16
+  log_steps: 20
+  rate_check: 40              # steps between checks that the run still fits its time limit
+  marker_rate: 0.5            # MERIT sentences that keep [REF1]. The others name the photos in plain words
+  hidden_depth: 100           # photos this close to the query without an 8B score are never negatives
+  copy_cosine: 0.965          # a photo this close to a target is a copy, as in Eq. 8 of the WeMM paper
+  outside_weight: 2.0         # weight of a query whose target the original WeMM ranks below hidden_depth
+  min_kl_drop: 0.05           # below this fraction the LoRA is not evaluated
+  loss: {kl_weight: 1.0, kl_temperature: 0.05, teacher_temperature: 1.0, nce_weight: 0.1, nce_temperature: 0.03}
+
+domains:                      # negatives come only from photos of the same kind of source
+  CIRR: general
+  MERIT: product
+  FashionIQ: product
+  M-FashionIQ: product
+  OACIRR Fashion: product
+  LaSCo: coco
+  CIRCO: coco
+
+# Report only, for queries with several photos. Measured after the lock, so it changes neither the choice nor PinPoint.
+wording_test:
+  instruction: "Given {count} reference images, retrieve an image that combines their specified attributes and satisfies the requested changes."
+  min_cosine: 0.99            # wording A against the stored vectors of the same queries
+
+embed_batch: 32
+min_overlap: 0.97             # new WeMM lists of PinPoint against the stored ones
+max_score_gap: 0.02           # V10 against its stored scores
+bootstrap: 4000
+
+# One Kaggle session of 540 minutes, counted from the notebook start.
+train_minutes: 265            # training stops here, saves, and the epoch schedule is shortened to fit
+stop_minutes: {rerank: 180, compare: 355, pinpoint: 520}
+kill_minutes: {precheck: 40, encode: 85, rerank: 190, train: 285, compare: 370, lock: 375, wording: 385, pinpoint: 532}

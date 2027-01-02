@@ -258,10 +258,10 @@ def write_pinpoint() -> None:
     verify_notebook(directory, PINPOINT_SLUG, fingerprint)
 
 
-def verify_notebook(directory: Path, slug: str, fingerprint: str) -> None:
+def verify_notebook(directory: Path, slug: str, fingerprint: str, owner: str = OWNER) -> None:
     info = read(directory / "kernel-metadata.json")
     path = directory / info["code_file"]
-    if (info["id"] != f"{OWNER}/{slug}" or info["machine_shape"] != "NvidiaRtxPro6000" or not info["is_private"]
+    if (info["id"] != f"{owner}/{slug}" or info["machine_shape"] != "NvidiaRtxPro6000" or not info["is_private"]
             or info["enable_internet"] or path.stat().st_size >= 1_000_000):
         raise ValueError("Unexpected notebook settings")
     print(json.dumps(info, indent=2), fingerprint, sha(path))

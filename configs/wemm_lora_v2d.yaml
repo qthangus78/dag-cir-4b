@@ -1,0 +1,30 @@
+# V2-C and V2-D share loss, layout, validation_queries, schedule and expected (ADR 0037).
+# Only V2-D overrides epochs and uses keep, strength and max_start_drift.
+epochs: 1                   # the held-out KL of V1, V2-B and V2-C was lowest after the first epoch
+loss:
+  kl_weight: 1.0
+  kl_temperature: 0.05
+  teacher_temperature: 1.0
+  bce_weight: 0.25
+  sigmoid_scale: 20.0
+  nce_weight: 0.1
+  nce_temperature: 0.03
+
+# weight * (1 - cosine of the new query vector with the original WeMM query vector), only on queries without any label or teacher score.
+# One adapter is trained per weight. Validation picks one at the default strength.
+keep: {weights: [1.0, 4.0], queries: 4000, source: CIRR}
+
+# Name the photo count in the instruction and put [REF1], [REF2] before the photos in training and retrieval.
+layout: D
+
+# V10 scores both adapters at the default strength on validation, then the better one at the other strength.
+# The higher strength replaces the default only when the lower 95% bound of its extra gain is above 0.
+strength: {default: 0.5, other: 1.0}
+max_start_drift: 0.02       # the untrained LoRA must reproduce the stored original queries
+
+# Counts from the pinned V11-C pack, as in V2-C.
+validation_queries: 1403
+schedule: 1415195ce4ecff0cd5816f24a1f2cdd9ec843ceb6e8df4a78ade4e249005b853
+expected:
+  epoch: {queries: 10493, teacher_pairs: 300731, positives: 24838, negatives: 48570, restored: 0}
+  probe: {queries: 160, teacher_pairs: 5120, positives: 286, negatives: 510, restored: 0}

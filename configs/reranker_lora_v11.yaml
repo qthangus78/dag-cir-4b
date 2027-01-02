@@ -34,6 +34,9 @@ queries:
   probe: {MERIT: 60, FashionIQ: 30, LaSCo: 40, CIRR: 30}
   expected: {MERIT: 3392, CIRR: 2400, LaSCo: 1694, FashionIQ: 1543, M-FashionIQ: 431, OACIRR Fashion: 220, CIRCO: 69}
 
+# Only the counts changed for the repaired V11-B pack (ADR 0028).
+v11b_expected: {MERIT: 3410, CIRR: 2400, LaSCo: 1671, FashionIQ: 1561, M-FashionIQ: 439, OACIRR Fashion: 220, CIRCO: 69}
+
 min_kl_drop: 0.10          # no validation when the probe KL has not fallen by this fraction, checked halfway and at the end
 
 tokens: 21504              # padded tokens per forward. V10 used 18,432 and 67 GiB

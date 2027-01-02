@@ -1,4 +1,4 @@
-"""V11: one epoch of listwise distillation from Qwen 8B lists of 32 photos. Validation runs later in its own process."""
+"""V11 and V12: one epoch of listwise distillation from Qwen 8B lists of 32 photos. Validation runs later in its own process."""
 from __future__ import annotations
 
 from collections import defaultdict, deque
@@ -23,7 +23,7 @@ from lora_data import CONFIGS, Guard, Row, read, save, sha
 from lora_train import attach, schedule
 from lora_v10_plan import TRAIN, images
 from lora_v10_train import ListScorer, ListTrainer, teacher_gap, training_mode
-from lora_v11_plan import digest, outcome, settings, shorter
+from lora_v11_plan import PACK_OF, balance, digest, outcome, settings, shorter
 from lora_vision import Cache, Pair
 from src.models.shared_qwen import RERANKER_MODEL, RERANKER_REVISION
 from src.pipeline.cir_pipeline import AutonomousCIRPipeline
@@ -117,19 +117,19 @@ def load_pack(pack: Path, expected: str, cfg: Row) -> Row:
     return data
 
 
-def run(folders: dict[str, Path], pack: Path, out: Path, scratch: Path, start: float, provenance: Row) -> None:
-    cfg = settings()
-    data = load_pack(pack, provenance["train_pack_sha256"], cfg)
+def run(folders: dict[str, Path], pack: Path, out: Path, scratch: Path, start: float, provenance: Row, version: str = "v11b") -> None:
+    cfg = settings(version)
+    data = load_pack(pack, provenance["train_pack_sha256"], settings(PACK_OF[version]))
     if sha(folders["own"]) != data["photo_pack_sha256"]:
         raise ValueError("Unexpected embedder photo pack")
     # The base folder itself also holds a marked validation split, so only its train part is checked.
     for path in (*(folders[name] for name in (*ARCHIVES, "lasco")), folders["base"] / TRAIN):
         Guard.assert_trainable("LoRA V11", path)
-    paths = unpack_photos(data["files"], folders, scratch / "photos")
+    paths = unpack_photos(data["files"], folders | {"pack": pack}, scratch / "photos")
     Guard.assert_no_eval_overlap("LoRA V11", {*paths, *(i.split(":", 1)[-1] for i in paths)})
     for path in {os.path.dirname(p): p for p in paths.values()}.values():
         Guard.assert_trainable("LoRA V11", path)
-    epoch, held = data["epoch"], data["probe"]
+    epoch, held = ([balance(r) for r in data[name]] if cfg.get("balance_labels") else data[name] for name in ("epoch", "probe"))
     print("Photos ready", len(paths), round(time.monotonic() - start), "s", flush=True)
 
     os.environ["CIR_VISION_RAM_ONLY"] = "1"
@@ -174,15 +174,16 @@ def run(folders: dict[str, Path], pack: Path, out: Path, scratch: Path, start: f
     trainer = LongListTrainer(cfg, model, out, identity, total)
     trainer.scorer, state = scorer, trainer.state
     summary: Row = dict(status="running", valid_for_submission=False, fallback_mode=False, planned_steps=planned,
-                        steps=total, step=0, processed=0, teacher_kl={})
+                        steps=total, step=0, processed=0, teacher_kl={}, level_of_other_photos={})
 
     def measure(name: str) -> float:
         model.eval()
-        summary["teacher_kl"][name] = teacher_gap(probe, teacher, sources, scorer, cache, cfg)
+        summary["level_of_other_photos"][name] = levels = {}
+        summary["teacher_kl"][name] = teacher_gap(probe, teacher, sources, scorer, cache, cfg, levels)
         training_mode(model, pipe, scorer)
         summary.update(step=state.step, processed=state.processed)
         save(out / "summary.json", summary)
-        print("Held-out teacher KL", name, summary["teacher_kl"][name], flush=True)
+        print("Held-out teacher KL", name, summary["teacher_kl"][name], "p_yes of other photos", levels, flush=True)
         return summary["teacher_kl"][name]["all"]
 
     initial = measure("start")
@@ -248,4 +249,4 @@ def run(folders: dict[str, Path], pack: Path, out: Path, scratch: Path, start: f
     save(out / "summary.json", summary)
     print("Training", status, json.dumps(summary), flush=True)
     if status == "kl_failed":   # a failed process keeps the notebook from running validation
-        raise SystemExit(f"Teacher KL moved from {initial:.4f} to {final:.4f}. V11 is not learning from the 8B")
+        raise SystemExit(f"Teacher KL moved from {initial:.4f} to {final:.4f}. The adapter is not learning from the 8B")

@@ -35,6 +35,8 @@ class OfflineSentenceTest(unittest.TestCase):
         written = {"writer": "w", "queries": {"x": {"source_text": "s", "text": "A chair like [REF1] in the color of [REF2]."}}}
         kept = apply_rewrites(rows, written)
         self.assertEqual([(r["query_id"], r["rewrite"]) for r in kept], [("x", "w")])
+        anonymous = apply_rewrites(rows, {"queries": written["queries"]})
+        self.assertEqual(anonymous, [{**kept[0], "rewrite": "offline"}])
         self.assertEqual(rows[0]["text"], "rule")
         for change in ({"source_text": "other"}, {"text": "A chair like [REF2] in the color of [REF1]."}):
             broken = {"writer": "w", "queries": {"x": {**written["queries"]["x"], **change}}}

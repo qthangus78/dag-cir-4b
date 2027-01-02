@@ -84,6 +84,16 @@ def make_sample(q: Row, nearest: np.ndarray, place: dict[str, int], paths: dict[
                   torch.tensor([place[i] for i in q["teacher_ids"]]), teacher.float())
 
 
+def info_nce(line: torch.Tensor, s: Sample, temperature: float, weights: torch.Tensor | None = None) -> torch.Tensor:
+    """Pull the correct photos above every gallery photo that is not hidden. Without `weights` they all count the same."""
+    device = line.device
+    shift = torch.zeros_like(line).index_put((s.hard.to(device),), s.hard_log_weight.to(device))
+    shift = shift.index_fill(0, s.hidden.to(device), -torch.inf)
+    negatives = torch.logsumexp(line / temperature + shift, dim=0)
+    terms = F.softplus(negatives - line[s.positives.to(device)] / temperature)
+    return terms.mean() if weights is None else (terms * weights.to(device)).sum()
+
+
 def losses(cosine: torch.Tensor, samples: list[Sample], cfg: Row) -> torch.Tensor:
     """KL to the teacher list and InfoNCE against the whole gallery, one row per query, in FP32."""
     device, rows = cosine.device, []
@@ -91,11 +101,7 @@ def losses(cosine: torch.Tensor, samples: list[Sample], cfg: Row) -> torch.Tenso
         student = F.log_softmax(line[s.listed.to(device)] / cfg["kl_temperature"], dim=0)
         teacher = F.log_softmax(s.teacher.to(device) / cfg["teacher_temperature"], dim=0)
         kl = F.kl_div(student, teacher, reduction="sum", log_target=True)
-        shift = torch.zeros_like(line).index_put((s.hard.to(device),), s.hard_log_weight.to(device))
-        shift = shift.index_fill(0, s.hidden.to(device), -torch.inf)
-        negatives = torch.logsumexp(line / cfg["nce_temperature"] + shift, dim=0)
-        nce = F.softplus(negatives - line[s.positives.to(device)] / cfg["nce_temperature"]).mean()
-        rows.append(torch.stack((kl, nce)))
+        rows.append(torch.stack((kl, info_nce(line, s, cfg["nce_temperature"]))))
     return torch.stack(rows)
 
 

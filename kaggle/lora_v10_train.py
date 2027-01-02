@@ -181,10 +181,11 @@ def training_mode(model: Any, pipe: Any, scorer: ListScorer) -> None:
 
 @torch.no_grad()
 def teacher_gap(pairs: list[list[Pair]], teacher: dict[tuple[str, str], float], sources: dict[str, str],
-                scorer: ListScorer, cache: Cache, cfg: Row) -> Row:
-    """Mean teacher KL on held-out lists, with the adapter in evaluation mode."""
+                scorer: ListScorer, cache: Cache, cfg: Row, levels: Row | None = None) -> Row:
+    """Mean teacher KL on held-out lists, with the adapter in evaluation mode. `levels` receives the mean p_yes of the other photos."""
     scorer.eval_started, scorer.completed, scorer.eval_size = time.monotonic(), 0, len(pairs)
     values: dict[str, list[float]] = defaultdict(list)
+    others: dict[str, list[float]] = defaultdict(list)
     for offset in range(0, len(pairs), 8):
         batch = [pair for group in pairs[offset:offset + 8] for pair in group]
         logits = {pair.key: value for chunk, output, _, _ in scorer.score(batch, cache, cfg["tokens"], cfg["max_pairs"])
@@ -193,6 +194,11 @@ def teacher_gap(pairs: list[list[Pair]], teacher: dict[tuple[str, str], float], 
         for draw, value in zip(draws, result[:, 0].tolist(), strict=True):
             values[sources[draw]].append(value)
             values["all"].append(value)
+        for pair in batch:
+            if not pair.label:
+                others[sources[pair.key[0]]].append(torch.sigmoid(logits[pair.key]).item())
+    if levels is not None:
+        levels.update({name: round(sum(group) / len(group), 4) for name, group in sorted(others.items())})
     return {name: sum(group) / len(group) for name, group in sorted(values.items())}
 
 

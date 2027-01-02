@@ -1,0 +1,6 @@
+# V11-C: the V11-B recipe on the train set after the 32B verdicts and the missing 8B lists were merged. See ADR 0028.
+# WeMM V2-C, V2-D and reranker V12-D share this pack. The builder checks the expected counts.
+queries:
+  cirr: 3000               # every query that the 32B judged comes first, then the order of V11
+  judged_first: true
+  expected: {MERIT: 3405, CIRR: 3000, LaSCo: 1637, FashionIQ: 1723, M-FashionIQ: 439, OACIRR Fashion: 220, CIRCO: 69}

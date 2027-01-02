@@ -1,4 +1,8 @@
-"""V11 training lists: 32 photos per query from the S1 and 8B scores, and plain names for the reference photos."""
+"""Training lists of V11 and V11-B: 32 photos per query from the S1 and 8B scores, and plain names for the reference photos.
+
+The finished V11 run used commit 2c6b361. V11-B repairs its data: every reviewed label is used, correct photos get the top
+score of their list, and a review overrules the 8B. See ADR 0028.
+"""
 from __future__ import annotations
 
 from collections import Counter
@@ -16,10 +20,35 @@ from lora_data import CONFIGS, Row
 from lora_v10_plan import images, teacher_logit
 
 OA = "OACIRR Fashion"
+PACK_OF = {"v11b": "v11b", "v11c": "v11c", "v12": "v11b", "v12d": "v11c"}   # the train pack of each version
 
 
-def settings() -> Row:
-    return yaml.safe_load((CONFIGS / "reranker_lora_v11.yaml").read_bytes())
+def settings(version: str = "v11b") -> Row:
+    """The V11 recipe with the query counts of one pack. V12 and V12-D change the training on top."""
+    if version not in PACK_OF:
+        raise ValueError(f"Unknown version {version}")
+
+    def load(name: str) -> Row:
+        return yaml.safe_load((CONFIGS / f"reranker_lora_{name}.yaml").read_bytes())
+
+    cfg = load("v11")
+    counts = cfg.pop("v11b_expected")
+    pack = PACK_OF[version]
+    cfg["queries"] |= {"expected": counts} if pack == "v11b" else load(pack)["queries"]
+    for name in {"v12": ("v12",), "v12d": ("v12", "v12d")}.get(version, ()):
+        cfg |= load(name)
+    return cfg
+
+
+def balance(row: Row) -> Row:
+    """Give the correct photos the total weight of the wrong ones, so the label loss cannot move every p_yes of a query up.
+
+    KL ignores the level of the scores, so nothing else would hold it. Without a wrong photo the label loss is off, and a
+    correct photo outside the 8B list has nothing left to teach.
+    """
+    mass = sum(w for _, w in row["negatives"])
+    listed = {i for i, _ in row["listwise"]}
+    return row | {"positives": [(i, w * mass) for i, w in row["positives"] if mass or i in listed]}
 
 
 def train_text(text: str, query_id: str) -> str:
@@ -52,17 +81,23 @@ def choose(order: list[str], scores: dict[str, float], targets: Collection[str],
     return sorted(chosen[:size], key=lambda i: (-scores[i], i))
 
 
-def positive_weights(source: str, gt: list[str], extra: list[str], cfg: Row) -> list[tuple[str, float]]:
-    """The V10 split of the positive weight between released targets and added labels."""
+def positive_weights(source: str, gt: list[str], extra: list[str], reviewed: Collection[str], cfg: Row) -> list[tuple[str, float]]:
+    """The V10 split of the positive weight between released targets and added labels. Unreviewed LaSCo labels get less."""
     mass = cfg["rho"] * len(extra) / (len(extra) + cfg["kappa"])
-    if source == "LaSCo" and extra:
+    if source == "LaSCo" and not set(extra) <= set(reviewed):
         mass = cfg["provisional_mass"]
     return [(i, (1 - mass) / len(gt)) for i in gt] + [(i, mass / len(extra)) for i in extra]
 
 
 def make_row(query: Row, label: Row, order: list[str], scores: dict[str, float], banned: Collection[str],
              same: dict[str, str], cfg: Row) -> Row:
-    """One training row. `banned` holds validation photos, `same` maps a photo to the ID of its identical picture."""
+    """One training row. `banned` holds validation photos, `same` maps a photo to the ID of its identical picture.
+
+    Every correct photo in the list gets the top logit, also a released target that the 8B never scored. Two sources
+    disagree about a released target that the review rejected, so it keeps its own score, and that review cannot overrule
+    the 8B. The same holds for the verdicts of the 32B on a query whose released target it rejected. Any other negative of a
+    review or of the 32B stays a negative, and leaves the list where the 8B prefers it to the correct photos.
+    """
     source, refs = query["source"], query["reference_ids"]
     taken = {same.get(i, i) for i in refs}
     gt = [i for i in dict.fromkeys(targets_of(label)) if i not in banned and same.get(i, i) not in taken]
@@ -78,28 +113,50 @@ def make_row(query: Row, label: Row, order: list[str], scores: dict[str, float],
                 kept.append(i)
         return kept
 
-    # Targets first, so an identical copy never replaces the released photo.
-    allowed = set(fresh([i for i in gt if i in scores] + order, set(taken)))
-    group = choose([i for i in order if i in allowed], {i: scores[i] for i in allowed}, gt, cfg["lists"], query["query_id"])
-    if len(group) < 8:
-        raise ValueError(f"Short list: {query['query_id']}")
+    def content(ids: Collection[str]) -> set[str]:
+        return {same.get(i, i) for i in ids}
+
     logits = {i: round(teacher_logit(scores[i]), 9) + 0.0 for i in scores}
     seen = set(taken)
     positives = fresh(gt, seen)
     extra = fresh([i for i in label["positive_ids"] if i not in gt], seen)
-    weights = positive_weights(source, positives, extra, cfg)
+    weights = positive_weights(source, positives, extra, label.get("reviewed_positive_ids", ()), cfg)
     ceiling = max((logits[i] for i, _ in weights if i in logits), default=0.0)
     limit = teacher_logit(cfg["lists"]["max_negative"])
-    negatives = [i for i in fresh(label["hard_negative_ids"], seen)
-                 if i not in logits or (logits[i] <= ceiling and logits[i] < limit)]
+
+    def contested(i: str) -> bool:
+        return i in logits and (logits[i] > ceiling or logits[i] >= limit)
+
+    rejected = set(label.get("review_rejected_target_ids", ()))
+    reviewed = set() if rejected else set(label.get("reviewed_negative_ids", ()))
+    if not rejected and not label.get("qwen32b_rejected_target_ids"):
+        reviewed |= set(label.get("qwen32b_negative_ids") or ())
+    negatives = [i for i in fresh(label["hard_negative_ids"], seen) if i in reviewed or not contested(i)]
+    overruled = content([i for i in negatives if contested(i)])
+    lifted = content([i for i, _ in weights if i not in rejected])
+
+    # Targets first, so an identical copy never replaces the released photo.
+    known = {i: 1.0 for i in positives if i not in rejected} | scores
+    allowed = {i for i in fresh([i for i in gt if i in known] + order, set(taken)) if same.get(i, i) not in overruled}
+    group = choose([i for i in order if i in allowed], {i: known[i] for i in allowed}, gt, cfg["lists"], query["query_id"])
+    top = max((logits[i] for i in group if i in logits), default=0.0)
+    wrong = content(negatives)
+    group = [i for i in group if same.get(i, i) not in wrong or logits[i] < top]   # no wrong photo beside the lifted ones
+    if len(group) < 8:
+        raise ValueError(f"Short list: {query['query_id']}")
+    listwise = sorted(((i, top if same.get(i, i) in lifted else logits[i]) for i in group), key=lambda pair: (-pair[1], pair[0]))
     share = cfg["negative_weight"][source] / max(1, len(negatives))
     return dict(query_id=query["query_id"], source=source, text=train_text(query["modification_text"], query["query_id"]),
-                reference_ids=refs, listwise=[(i, logits[i]) for i in group], positives=weights,
-                negatives=[(i, share) for i in negatives], dropped=len(label["hard_negative_ids"]) - len(negatives))
+                reference_ids=refs, listwise=listwise, positives=weights,
+                negatives=[(i, share) for i in negatives], dropped=len(label["hard_negative_ids"]) - len(negatives), overruled=len(overruled))
 
 
-def pick(rows: dict[str, Row], seen: Collection[str], full: Collection[str], cfg: Row) -> tuple[list[Row], list[Row]]:
-    """Hold out the KL probe from queries that V10 never saw, then draw one shuffled epoch."""
+def pick(rows: dict[str, Row], seen: Collection[str], full: Collection[str], cfg: Row,
+         judged: Collection[str] = ()) -> tuple[list[Row], list[Row]]:
+    """Hold out the KL probe from queries that V10 never saw, then draw one shuffled epoch. `full` has 8B scores of the S1 top 50.
+
+    CIRR queries in `judged` are taken before all others.
+    """
     rng, rules = random.Random(cfg["seed"]), cfg["queries"]
     by_source: dict[str, list[str]] = {}
     for i in sorted(rows):
@@ -116,7 +173,7 @@ def pick(rows: dict[str, Row], seen: Collection[str], full: Collection[str], cfg
     shown = set().union(*map(photos, probe))
     for source, ids in by_source.items():
         ids = [i for i in ids if i not in held and not photos(i) & shown]
-        epoch += sorted(ids, key=lambda i: i in seen)[:rules["cirr"]] if source == "CIRR" else ids
+        epoch += sorted(ids, key=lambda i: (i not in judged, i in seen, i not in full))[:rules["cirr"]] if source == "CIRR" else ids
     rng.shuffle(epoch)
     return [rows[i] for i in epoch], [rows[i] for i in probe]
 
@@ -143,7 +200,11 @@ def check(epoch: list[Row], probe: list[Row], banned: Collection[str], cfg: Row)
     if counts != Counter(cfg["queries"]["expected"]):
         raise ValueError(f"Unexpected source counts {dict(counts)}")
     return dict(queries=len(epoch), images=sum(len(images(r)) for r in epoch), by_source=dict(counts), probe=len(probe),
-                probe_images=sum(len(r["listwise"]) for r in probe), dropped_negatives=sum(r["dropped"] for r in epoch))
+                probe_images=sum(len(r["listwise"]) for r in probe), dropped_negatives=sum(r["dropped"] for r in epoch),
+                overruled_scores=sum(r["overruled"] for r in epoch),
+                positives=sum(len(r["positives"]) for r in epoch), negatives=sum(len(r["negatives"]) for r in epoch),
+                without_negative=dict(Counter(r["source"] for r in epoch if not r["negatives"])),
+                without_listed_target=sum(not {i for i, _ in r["listwise"]} & {i for i, _ in r["positives"]} for r in epoch))
 
 
 def join_scores(history: dict[str, float], scores: dict[str, float], query_id: str) -> dict[str, float]:

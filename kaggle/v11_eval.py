@@ -35,6 +35,22 @@ def open_pack(pack: Path, expected: str) -> Row:
         return json.loads(archive.read("manifest.json"))
 
 
+def register_release(release: Path) -> None:
+    """Fill the evaluation registry before training starts. No label and no query text is read."""
+    import pyarrow.parquet as pq
+
+    from src.data.pinpoint_dataset import _signature
+    from src.data.schemas import DatasetSplitGuard
+
+    columns = ["query_image_signature", "query_image_signature2"]
+    references = pq.read_table(release / "pinpoint_licensed.parquet", columns=columns).to_pydict()
+    ids = set((release / "index_signatures.txt").read_text(encoding="utf-8").splitlines())
+    ids.update(sig for key in columns for item in references[key] if (sig := _signature(item)))
+    DatasetSplitGuard.register_eval_only(release, ids)
+    if len(DatasetSplitGuard._load_registry(DatasetSplitGuard.registry_path())) < DatasetSplitGuard.MIN_REGISTRY_SIZE:
+        raise RuntimeError("Incomplete evaluation registry before training")
+
+
 def precheck(folders: dict[str, Path], pack: Path, expected: str, out: Path) -> None:
     """A photo that is missing only from a later step would otherwise show up after hours of training."""
     from collections import defaultdict
@@ -60,7 +76,7 @@ def precheck(folders: dict[str, Path], pack: Path, expected: str, out: Path) -> 
     for shard, members in sorted(shards.items()):
         with ZipFile(folders["mirror"] / "images" / f"images_{shard}.zip") as archive:
             lost["mirror"] += sorted(members - set(archive.namelist()))
-    if not (folders["wemm"] / "model/model.safetensors").is_file():
+    if "wemm" in folders and not (folders["wemm"] / "model/model.safetensors").is_file():   # V12 needs no embedder
         lost["wemm"] = ["model.safetensors"]
     save(out / "precheck.json", {k: dict(missing=len(v), first=v[:3]) for k, v in lost.items()})
     print("Precheck, missing photos", {k: len(v) for k, v in lost.items()}, flush=True)
@@ -261,7 +277,7 @@ def pinpoint(folders: dict[str, Path], pack: Path, expected: str, trained: Path,
 
     lock_file = out / LOCK
     if not lock_file.is_file() or read(lock_file).get("locked") is not True:
-        print("PinPoint skipped: the V11 checkpoint is not locked", flush=True)
+        print("PinPoint skipped: the checkpoint is not locked", flush=True)
         return
     lock, sample = read(lock_file), open_pack(pack, expected)["sample"]
     images, rename = scratch / "report_photos", QueryNormalizer(natural_references=True)

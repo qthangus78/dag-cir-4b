@@ -367,7 +367,7 @@ def apply_rewrites(rows: list[dict], rewrites: dict) -> list[dict]:
         tags = [f"[REF{i}]" for i in range(1, len(row["reference_ids"]) + 1)] if row["source"] == "MERIT" else []
         if re.findall(r"\[REF\d+\]", written["text"]) != tags:
             raise ValueError(f"{row['query_id']}: reference tags are missing or out of order")
-        kept.append({**row, "text": written["text"], "rewrite": rewrites["writer"]})
+        kept.append({**row, "text": written["text"], "rewrite": rewrites.get("writer", "offline")})
     return kept
 
 

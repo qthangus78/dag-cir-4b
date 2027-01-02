@@ -58,6 +58,74 @@ class PlanTests(unittest.TestCase):
         self.assertAlmostEqual(sum(w for _, w in row["negatives"]), 1.0)
         self.assertEqual(row["positives"], [("i11", 1.0)])
 
+    def test_correct_photos_get_the_top_score_even_without_an_8b_score(self) -> None:
+        from lora_v11_plan import make_row
+
+        query, label = inputs(target_hard=["i1", "new"], positive_ids=["i1", "new", "i2"], reviewed_positive_ids=["i2"])
+        row = make_row(query, label, ORDER, SCORES, set(), {}, CFG)
+        listed, top = dict(row["listwise"]), max(v for _, v in row["listwise"])
+        self.assertEqual({listed["i1"], listed["new"]}, {top})
+        self.assertEqual(top, max(listed[i] for i in listed if i not in ("i1", "new", "i2")))   # nothing passes the 8B's best
+        self.assertLess(listed["i10"], top)
+        self.assertEqual(row["listwise"], sorted(row["listwise"], key=lambda pair: (-pair[1], pair[0])))
+
+    def test_a_reviewed_negative_overrules_the_8b(self) -> None:
+        from lora_v11_plan import make_row
+
+        negatives = dict(target_hard=["i3"], positive_ids=["i3"], hard_negative_ids=["i0", "i10", "i11"], reviewed_negative_ids=["i0", "i11"])
+        query, label = inputs(**negatives)
+        row = make_row(query, label, ORDER, SCORES, set(), {}, CFG)
+        self.assertEqual([i for i, _ in row["negatives"]], ["i0", "i11"])   # i10 has no review and the 8B prefers it
+        self.assertNotIn("i11", dict(row["listwise"]))
+        self.assertEqual((row["dropped"], row["overruled"]), (1, 1))
+
+    def test_a_wrong_photo_never_shares_the_top_score(self) -> None:
+        from lora_v11_plan import make_row
+
+        scores = {i: p / 2 for i, p in SCORES.items()}   # the 8B never scored the target, and i11 leads the list
+        query, label = inputs(target_hard=["new"], positive_ids=["new"], hard_negative_ids=["i11", "i0"])
+        row = make_row(query, label, ORDER, scores, set(), {}, CFG | dict(lists=dict(teacher=6, stage1=2, random=2, max_negative=0.5)))
+        self.assertEqual((row["listwise"][0][0], [i for i, _ in row["negatives"]]), ("new", ["i11", "i0"]))
+        self.assertNotIn("i11", dict(row["listwise"]))
+
+    def test_cirr_queries_with_long_lists_come_first(self) -> None:
+        from lora_v11_plan import pick
+
+        rows = {f"q{n}": dict(query_id=f"q{n}", source="CIRR", reference_ids=[f"r{n}"], positives=[(f"t{n}", 1.0)]) for n in range(9)}
+        cfg = dict(seed=1, queries=dict(cirr=4, probe={}))
+        epoch, _ = pick(rows, {"q0", "q1"}, {"q0", "q3", "q5"}, cfg)
+        chosen = {r["query_id"] for r in epoch}
+        self.assertLessEqual({"q3", "q5"}, chosen)
+        self.assertFalse(chosen & {"q0", "q1"})   # V10 has seen them
+
+    def test_a_review_that_rejects_the_released_target_overrules_nothing(self) -> None:
+        from lora_v11_plan import make_row
+
+        query, label = inputs(target_hard=["i3"], positive_ids=["i3"], hard_negative_ids=["i0", "i11"],
+                              reviewed_negative_ids=["i0", "i11"], review_rejected_target_ids=["i3"])
+        row = make_row(query, label, ORDER, SCORES, set(), {}, CFG)
+        self.assertEqual(([i for i, _ in row["negatives"]], row["positives"]), (["i0"], [("i3", 1.0)]))
+        listed = dict(row["listwise"])
+        self.assertLess(listed["i3"], listed["i11"])   # both keep their own score
+
+    def test_the_32b_overrules_the_8b_unless_it_rejected_the_released_target(self) -> None:
+        from lora_v11_plan import make_row
+
+        labels = dict(target_hard=["i3"], positive_ids=["i3"], hard_negative_ids=["i0", "i11"], qwen32b_negative_ids=["i0", "i11"])
+        for rejected, negatives in ([], ["i0", "i11"]), (["i3"], ["i0"]):
+            query, label = inputs(**labels, qwen32b_rejected_target_ids=rejected)
+            row = make_row(query, label, ORDER, SCORES, set(), {}, CFG)
+            self.assertEqual([i for i, _ in row["negatives"]], negatives)
+            self.assertEqual("i11" in dict(row["listwise"]), bool(rejected))
+            self.assertEqual(row["listwise"][0][0] == "i3" or dict(row["listwise"])["i3"] == row["listwise"][0][1], True)
+
+    def test_reviewed_lasco_labels_weigh_as_much_as_elsewhere(self) -> None:
+        from lora_v11_plan import positive_weights
+
+        self.assertAlmostEqual(dict(positive_weights("LaSCo", ["t"], ["a", "b"], ["a", "b"], CFG))["t"], 0.7)
+        self.assertAlmostEqual(dict(positive_weights("LaSCo", ["t"], ["a", "b"], ["a"], CFG))["t"], 1 - CFG["provisional_mass"])
+        self.assertAlmostEqual(dict(positive_weights("LaSCo", ["t"], ["a"] * 4, ["a"], CFG))["t"], 0.6)
+
     def test_no_marker_reaches_training_and_wordings_vary(self) -> None:
         from lora_v11_plan import train_text
 
@@ -167,9 +235,12 @@ class TrainerTests(unittest.TestCase):
             with ZipFile(root / "train2014.zip", "w") as archive:
                 archive.writestr("train2014/COCO_train2014_1.jpg", b"b")
                 archive.writestr("train2014/other.jpg", b"c")
-            folders = dict(base=root / "base", lasco=root / "train2014.zip")
-            paths = unpack_photos(dict(a=["base", "a.jpg"], b=["lasco", "COCO_train2014_1.jpg"]), folders, root / "out")
-            self.assertEqual([Path(paths[i]).read_bytes() for i in "ab"], [b"a", b"b"])
+            with ZipFile(root / "v11_train.bin", "w") as archive:
+                archive.writestr("manifest.json", b"{}")
+                archive.writestr("photos/0.jpg", b"d")
+            folders = dict(base=root / "base", lasco=root / "train2014.zip", pack=root / "v11_train.bin")
+            paths = unpack_photos(dict(a=["base", "a.jpg"], b=["lasco", "COCO_train2014_1.jpg"], d=["pack", "photos/0.jpg"]), folders, root / "out")
+            self.assertEqual([Path(paths[i]).read_bytes() for i in "abd"], [b"a", b"b", b"d"])
             self.assertFalse((root / "out/lasco/train2014/other.jpg").exists())
             with self.assertRaises(FileNotFoundError):
                 unpack_photos(dict(a=["base", "lost.jpg"]), folders, root / "out")

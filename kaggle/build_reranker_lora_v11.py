@@ -1,9 +1,9 @@
-"""Build the private offline notebook of LoRA V11. Uploads nothing.
+"""Build the private offline notebook of LoRA V11-B: V11 on the repaired data pack (ADR 0028). Uploads nothing.
 
-    python kaggle/build_v11_pack.py            # first, writes the two data packs
+    python kaggle/build_v11_pack.py --output outputs/reranker_lora_v11b   # first, writes the two data packs
     python kaggle/build_reranker_lora_v11.py
 
-The notebook trains V11, scores the 1,403 validation queries on WeMM lists, then reports the fixed 1,000 PinPoint queries.
+The notebook trains V11-B, scores the 1,403 validation queries on WeMM lists, then reports the fixed 1,000 PinPoint queries.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from lora_data import Row, read, sha
 from lora_v10_plan import TRAIN
 from lora_v11_plan import settings
 
-SLUG = "cs419-reranker-lora-v11"
+SLUG = "cs419-reranker-lora-v11b"
 MODULES = ("lora_v11_plan", "lora_v11_train", "v11_eval", "lora_v10_plan", "lora_v10_train", "lora_train", "lora_eval", "lora_data",
            "lora_vision", "embed_lora", "embed_lora_plan", "embed_lora_pinpoint", "wemm_trial", "wemm_data", "vocab_prune")
 CONFIG_NAMES = ("reranker_lora_v11.yaml", "wemm_v10.yaml", "shared_qwen_lora_v10_d100.yaml")
@@ -119,8 +119,8 @@ def build() -> Row:
                       ("wheel = WORK / WHEEL", WARM.strip() + "\nwheel = WORK / WHEEL"))
     needed = ("manifest", "base", "round1", "supplement", "own", "lasco", "coco", "wemm", "train_pack", "eval_pack", "mirror")
     folder = WORK / SLUG
-    write_notebook(folder, SLUG, "CS419 Reranker LoRA V11", [
-        ("markdown", "purpose", "# LoRA V11\nOne epoch on 8B lists of 32 photos, then validation on 1,403 queries with WeMM lists. "
+    write_notebook(folder, SLUG, "CS419 Reranker LoRA V11-B", [
+        ("markdown", "purpose", "# LoRA V11-B\nOne epoch on 8B lists of 32 photos, then validation on 1,403 queries with WeMM lists. "
                                 "The checkpoint is locked before a separate process scores 1,000 PinPoint queries for the report."),
         ("code", "environment", SETTINGS + env),
         ("code", "locate", f"TRAIN = {TRAIN!r}\nNEEDED = {needed!r}\n" + LOCATE),
