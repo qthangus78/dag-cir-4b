@@ -24,6 +24,8 @@ from lora_v10_plan import ARCHIVE, SUPPLEMENT, TRAIN
 
 CACHE = ROOT / "artifacts/kaggle/cir-v8-s1/external_teacher"
 DATA = ROOT / "data/cir"
+# This run is finished. It reads the frozen train sets it was made from. New work reads src/data/cir_train.py.
+FROZEN = ROOT / "outputs/data_backup_20261228"
 OUT = ROOT / "outputs/s1_top50"
 TEACHER = ROOT / "outputs/cir-v8-teacher-s1-rerank8b-bao/kaggle-dataset-v2" / ARCHIVE
 PACK = ROOT / "outputs/embed_lora/dataset/embed_lora_input.bin"
@@ -80,7 +82,7 @@ def join_scores(q: Row, scored: list[Row]) -> Row:
 
 
 def prepare() -> Row:
-    for path in (CACHE, TEACHER, DATA / "train", DATA / "train_embed", ROOT / SUPPLEMENT, PACK, ROOT / "data" / TRAIN):
+    for path in (CACHE, TEACHER, FROZEN, FROZEN / "train_embed", ROOT / SUPPLEMENT, PACK, ROOT / "data" / TRAIN):
         Guard.assert_trainable("S1 top 50", path)
     ids = read(CACHE / "gallery_ids.json")
     matrix = CACHE / "gallery_vectors.npy"
@@ -98,12 +100,13 @@ def prepare() -> Row:
             raise ValueError("Teacher revision mismatch")
         with archive.open("reranked_top20.jsonl") as stream:
             old = {q["query_id"]: q for q in map(json.loads, stream)}
-    train = read(DATA / "train/queries_train.json")
-    embed = read(DATA / "train_embed/queries_train.json")
+    train = read(FROZEN / "queries_train.json")
+    embed = read(FROZEN / "train_embed/queries_train.json")
     val = read(DATA / "val/queries_val.json")
     held = {i for q in val for i in q["reference_ids"] + q["positive_ids"]}
-    cutoff = yaml.safe_load((ROOT / "configs/embed_lora.yaml").read_bytes())["queries"]["solved_by_text"]
-    minimum = yaml.safe_load((ROOT / "configs/embed_train.yaml").read_bytes())["positives"]["min_target_score"]
+    rules = yaml.safe_load((ROOT / "configs/embed_train.yaml").read_bytes())
+    cutoff = rules["top50"]["cirr_text_only_cutoff"]
+    minimum = rules["positives"]["min_target_score"]
     parts = select(train, embed, old, cutoff, minimum)
     selected = {q["query_id"] for part in parts for q in part}
     if len(selected) != 8529 or selected & {q["query_id"] for q in val}:
@@ -120,7 +123,7 @@ def prepare() -> Row:
             if row["query_id"] in history:
                 history[row["query_id"]].append(row)
     queries = [[join_scores(q, history[q["query_id"]]) for q in part] for part in parts]
-    expanded = [c["image_id"] for c in read(DATA / "train_embed/corpus_train.json")]
+    expanded = [c["image_id"] for c in read(FROZEN / "train_embed/corpus_train.json")]
     pools = {"expanded": expanded, "cirr": [i for i in ids if i.startswith("train-")],
              "legacy": [i for i in ids if i not in held]}
     missing = sorted(set(expanded) - set(ids))

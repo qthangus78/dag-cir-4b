@@ -15,7 +15,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "kaggle")]
 
-from build_embed_lora import KERNEL as SCORES_SLUG
 from build_reranker_lora import ENV, PEFT, PEFT_SHA, SETTINGS, bootstrap, offline_install, source_bundle
 from build_reranker_lora_v10 import SLUG as V10_SLUG, WARM, replace
 from build_shared_qwen_benchmark import ACCELERATOR, INPUT_SLUG, OWNER, write_notebook
@@ -27,6 +26,7 @@ from wemm_trial import PIPELINE
 
 WORK = ROOT / "outputs/wemm_trial"
 INPUTS, RUN, PHOTO_DATASET = "cs419-wemm-inputs", "cs419-wemm-trial", "cs419-cir-train-val-v4"
+SCORES_SLUG = "cs419-embed-query-lora"
 SCORES, SCORES_SHA = "p_yes_new.jsonl", "0a370274b768d834b47a28d729550cc79112e6d7c82f59927a2433f6ba470dd2"
 
 SETUP = """

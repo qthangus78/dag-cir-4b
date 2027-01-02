@@ -45,7 +45,12 @@ SHARED_TOTAL = 3_571_807_232   # shared Qwen with the V10 reranker adapter
 
 
 def settings() -> Row:
-    return yaml.safe_load((CONFIGS / "embed_lora.yaml").read_bytes())
+    path = CONFIGS / "embed_lora.yaml"
+    if not path.is_file():
+        raise FileNotFoundError(
+            "The Qwen Embed LoRA experiment is retired. Restore configs/embed_lora.yaml from Git commit 7df5a1e to replay it."
+        )
+    return yaml.safe_load(path.read_bytes())
 
 
 def attach(embedder: Any, cfg: Row) -> tuple[Any, list[torch.nn.Parameter]]:

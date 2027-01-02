@@ -15,7 +15,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "kaggle")]
 
-from build_embed_lora import ARCHIVE, DATASET
 from build_reranker_lora_v10 import SUPPLEMENT_SLUG
 from build_shared_qwen_benchmark import ACCELERATOR, INPUT_SLUG, MODELS, OWNER, PACKAGES, SETUP, write_notebook
 from build_shared_qwen_notebook import bootstrap, source_bundle
@@ -29,6 +28,7 @@ from wemm_lasco import PREFIX, SUMMARY
 WORK, VALIDATION = ROOT / "outputs/wemm_lasco", ROOT / "data/cir/val"
 CONFIGS = (CONFIG, OFFLINE)
 INPUTS, RUN = "cs419-lasco-inputs", "cs419-wemm-lasco"
+ARCHIVE, DATASET = "embed_lora_input.bin", "cs419-embed-lora-input"
 
 DOWNLOAD = """
 import hashlib

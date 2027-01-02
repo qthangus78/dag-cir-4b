@@ -239,8 +239,8 @@ class SharedPipelineTests(unittest.TestCase):
             args = parse(["--data-dir", "data/CIRR"])
             self.assertEqual(Path(args.config), CONFIG)
             self.assertFalse(args.allow_fallback)
-            explicit = parse(["--data-dir", "data/CIRR", "--config", "configs/p0_stage1_only.yaml"])
-            self.assertEqual(explicit.config, "configs/p0_stage1_only.yaml")
+            explicit = parse(["--data-dir", "data/CIRR", "--config", "configs/default_4b_pipeline.yaml"])
+            self.assertEqual(explicit.config, "configs/default_4b_pipeline.yaml")
         self.assertEqual(run_retrieval._parse_args(["--data-dir", "data/CIRR"]).phase, "all")
         with self.assertRaisesRegex(SystemExit, "requires --phase all"):
             run_retrieval.main(["--phase", "rerank"])

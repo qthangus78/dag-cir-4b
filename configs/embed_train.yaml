@@ -2,6 +2,8 @@
 # scripts/pick_embed_images.py. The 8B teacher (Qwen3-VL-Reranker-8B) only scores train pairs offline, ADR 0015.
 queries: {MERIT: 2000, FashionIQ: 1000}
 spare: {MERIT: 1.15, FashionIQ: 1.3}   # extra candidates, so weak photos and weak targets can be dropped
+top50:
+  cirr_text_only_cutoff: 10  # skip CIRR queries the text alone already solves
 
 images:
   min_side: 200        # pixels

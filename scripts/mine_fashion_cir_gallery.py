@@ -86,6 +86,9 @@ def mine(source: Path, baseline: Path, output: Path, config: Path, batch_size: i
     retriever = yaml.safe_load(config.read_text(encoding="utf-8"))["retriever"]
     if retriever["backbone_name"] != "BAAI/BGE-VL-large":
         raise ValueError("Select the verified BAAI/BGE-VL-large configuration for this import.")
+    # Native BGE mining skips the DAG head. Keep the effective retriever and cache key consistent with P0.
+    if "dag_head" in retriever:
+        retriever["dag_head"]["enabled"] = False
     queries = load(baseline / "train_queries.json")
     val_queries = load(baseline / "val_queries.json")
     old_images = load(baseline / "images.json")
@@ -209,7 +212,7 @@ if __name__ == "__main__":
     parser.add_argument("--sources", type=Path, default=Path("data/external_cir/sources/fashioniq"))
     parser.add_argument("--baseline", type=Path, default=Path("data/external_cir/fashion"))
     parser.add_argument("--output", type=Path, default=Path("data/external_cir/fashion_bge"))
-    parser.add_argument("--config", type=Path, default=Path("configs/p0_native_rerank.yaml"))
+    parser.add_argument("--config", type=Path, default=Path("configs/default_4b_pipeline.yaml"))
     parser.add_argument("--batch-size", type=int, default=24)
     parser.add_argument("--download-workers", type=int, default=24)
     args = parser.parse_args()

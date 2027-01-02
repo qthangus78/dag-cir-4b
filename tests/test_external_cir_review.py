@@ -9,7 +9,6 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kaggle"))
 from external_cir import save_matrix
-from external_judge_input import direct_request
 from external_mining import combine_references, review_rows
 
 
@@ -37,10 +36,8 @@ class TestExternalReview(unittest.TestCase):
         self.assertNotIn("positive_ids", pairs[0])
         self.assertNotIn("rerank_score", pairs[0])
         self.assertTrue(all(not p["valid_for_submission"] and not p["train_eligible"] for p in pairs))
-        request = direct_request(pairs[0], paths.__getitem__)
-        images = [v["image"] for v in request.messages[0]["content"] if v["type"] == "image"]
-        self.assertEqual(images, ["23.jpg", "21.jpg", "22.jpg", "20.jpg"])
-        self.assertIn("image 4 satisfies", request.messages[0]["content"][-1]["text"])
+        self.assertEqual(pairs[0]["reference_paths"], ["23.jpg", "21.jpg", "22.jpg"])
+        self.assertEqual(pairs[0]["candidate_path"], "20.jpg")
         with self.assertRaises(ValueError):
             review_rows({**q, "reference_ids": ["1"]}, pool, scores, paths)
 

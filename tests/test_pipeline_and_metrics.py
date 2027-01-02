@@ -370,7 +370,7 @@ class TestCS419CIRSystem(unittest.TestCase):
             AutonomousCIRPipeline(_local_only_config(), allow_local_fallback=False)
 
     def test_p0_stage1_config_is_valid_in_strict_mode(self) -> None:
-        """The shipped P0 baseline (head off, reranker off) must pass strict mode and
+        """The stage-1 baseline (head off, reranker off) must pass strict mode and
         audit only the model that runs, even though a checkpoint path is configured."""
         from unittest import mock
 
@@ -379,11 +379,9 @@ class TestCS419CIRSystem(unittest.TestCase):
         class _RealLikeBackbone(LightweightLocalVisualTextBackbone):
             is_fallback = False  # stands in for loaded BGE-VL weights
 
-        cfg = yaml.safe_load(
-            (ROOT / "configs" / "p0_stage1_only.yaml").read_text(encoding="utf-8")
-        )
-        self.assertFalse(cfg["retriever"]["dag_head"]["enabled"])
-        self.assertFalse(cfg["reranker"]["enabled"])
+        cfg = yaml.safe_load(CONFIG_PATH.read_bytes())
+        cfg["retriever"]["dag_head"]["enabled"] = False
+        cfg["reranker"]["enabled"] = False
         cfg["retriever"]["dag_head"]["checkpoint_path"] = "does/not/exist.pt"
         with mock.patch(
             "src.pipeline.cir_pipeline.build_backbone",
@@ -1203,11 +1201,11 @@ class TestKaggleRunner(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             out = package([
-                "--username", "someone", "--name", "job1", "--config", "configs/p1_rerank_gate_margin.yaml",
+                "--username", "someone", "--name", "job1", "--config", "configs/default_4b_pipeline.yaml",
                 "--shard", "0/14", "--score-full-pool", "--out", tmp,
             ])
             self.assertTrue((out / "code" / "scripts" / "run_retrieval.py").is_file())
-            self.assertTrue((out / "code" / "configs" / "p1_rerank_gate_margin.yaml").is_file())
+            self.assertTrue((out / "code" / "configs" / "default_4b_pipeline.yaml").is_file())
             self.assertFalse(any(p.name == "__pycache__" for p in (out / "code").rglob("*")))
             meta = json.loads((out / "kernel" / "kernel-metadata.json").read_text(encoding="utf-8"))
             launcher = out / "kernel" / meta["code_file"]
@@ -1220,7 +1218,7 @@ class TestKaggleRunner(unittest.TestCase):
         # The output folder is wiped first: never outputs/ itself or anything outside it.
         for bad in ("outputs", "docs"):
             with self.assertRaisesRegex(SystemExit, "strictly inside outputs"):
-                package(["--username", "u", "--name", "j", "--config", "configs/p1_rerank_gate_margin.yaml", "--out", bad])
+                package(["--username", "u", "--name", "j", "--config", "configs/default_4b_pipeline.yaml", "--out", bad])
 
 
 if __name__ == "__main__":

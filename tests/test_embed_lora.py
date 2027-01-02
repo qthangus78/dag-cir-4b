@@ -24,14 +24,22 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "kaggle")]
 
 import embed_lora as run
-import embed_lora_image as photo_run
-import embed_lora_image_pinpoint as photo_pinpoint
 import embed_lora_pinpoint as pinpoint
 import embed_lora_plan as plan
 from src.data.schemas import PinPointTrainingViolationError, QueryPrediction, RelevanceJudgment
 from src.evaluation.metrics import evaluate_predictions
 
-CFG = run.settings()
+CFG = {
+    "seed": 42,
+    "projections": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+    "betas": [0.9, 0.999],
+    "eps": 1e-8,
+    "decay": 0.01,
+    "clip": 1.0,
+    "warmup": 0.1,
+    "queries": {"cirr_share": 0.30, "solved_by_text": 10, "outside_rank": 50, "outside_weight": 2.0, "marker_rate": 0.3},
+    "loss": {"kl_weight": 1.0, "kl_temperature": 0.05, "teacher_temperature": 1.0, "nce_weight": 0.5, "nce_temperature": 0.03},
+}
 
 
 def row(**changes: object) -> dict:
@@ -267,151 +275,6 @@ class TinyTrainingTest(TinyCase):
             run.load_adapter(model, self.folder / "chosen", "0" * 64)
         run.load_adapter(model, self.folder / "chosen", digest)
         torch.testing.assert_close(self.vectors(), expected, atol=1e-6, rtol=0)
-
-
-class ImageSideTest(TinyCase):
-    """The second run: the same tiny model encodes photos, and the query vectors stay fixed."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        tiny = run.QueryBatches
-
-        class Photos(tiny):
-            def prepare(self, samples: list, texts: list) -> object:
-                return super().prepare([SimpleNamespace(query_id=s.paths[0]) for s in samples], texts)
-
-        self.addCleanup(setattr, run, "QueryBatches", tiny)
-        run.QueryBatches = Photos
-        self.photo_cfg = {**self.cfg, "epochs": 12, "photos": 3, "photos_per_query": 2}
-        self.fixed = F.normalize(torch.randn(8, 32), dim=-1)
-
-    def photo_trainer(self, **changes: object) -> photo_run.PhotoTrainer:
-        cfg = {**self.photo_cfg, **changes}
-        return photo_run.PhotoTrainer(self.backbone, self.weights, [str(n) for n in range(8)], self.samples,
-                                      dict.fromkeys(range(1, 13), self.fixed), cfg, self.folder / "train.jsonl")
-
-    def photo_vectors(self) -> torch.Tensor:
-        with torch.no_grad():
-            return run.query_vectors(self.backbone, run.QueryBatches().prepare([SimpleNamespace(paths=[str(n)]) for n in range(8)], []))
-
-    def test_photos_learn_and_the_query_adapter_is_replaced(self) -> None:
-        original = self.photo_vectors()
-        with torch.no_grad():
-            for name, p in self.embedder.named_parameters():
-                if "lora_B" in name:
-                    p.normal_(std=0.05)
-        self.assertGreater((self.photo_vectors() - original).abs().max().item(), 1e-3)
-        photo_run.reset_adapter(self.model)
-        torch.testing.assert_close(self.photo_vectors(), original, atol=1e-6, rtol=0)
-        self.assertTrue(all(w.requires_grad and w.dtype == torch.float32 for w in self.weights))
-        before = plan.losses(self.fixed @ original.T, self.samples, self.cfg["loss"]).mean().item()
-        trainer = self.photo_trainer()
-        with redirect_stdout(StringIO()):
-            self.assertTrue(all(trainer.epoch(number, float("inf")) for number in range(1, 13)))
-        self.assertEqual(trainer.step, trainer.total)
-        self.assertLess(plan.losses(self.fixed @ self.photo_vectors().T, self.samples, self.cfg["loss"]).mean().item(), 0.7 * before)
-
-    def test_photo_batches_give_the_direct_gradient(self) -> None:
-        with torch.no_grad():
-            for name, p in self.embedder.named_parameters():
-                if "lora_B" in name:
-                    p.normal_(std=0.01)
-        rows, grads = [0, 1, 2, 3], []
-        for photos in (8, 1):
-            trainer = self.photo_trainer(photos=photos)
-            trainer.optimizer.zero_grad()
-            _, local, ready = trainer.submit(rows, 1)
-            trainer.backward(self.fixed[rows], local, ready)
-            grads.append(torch.cat([w.grad.flatten() for w in self.weights]))
-        live, local = photo_run.live_photos([self.samples[n] for n in rows], 2, f"{CFG['seed']}|1")
-        for w in self.weights:
-            w.grad = None
-        inputs = run.QueryBatches().prepare([SimpleNamespace(paths=[str(n)]) for n in live], [])
-        values = plan.losses(self.fixed[rows] @ run.query_vectors(self.backbone, inputs).T, local, self.cfg["loss"])
-        weight = torch.tensor([s.weight for s in local])
-        ((values @ torch.tensor([self.cfg["loss"]["kl_weight"], self.cfg["loss"]["nce_weight"]]) * weight).sum() / weight.sum()).backward()
-        grads.append(torch.cat([w.grad.flatten() for w in self.weights]))
-        for other in grads[1:]:
-            torch.testing.assert_close(grads[0], other, atol=1e-4, rtol=1e-2)
-
-    def test_one_memory_error_halves_the_photo_batch_once(self) -> None:
-        trainer, sizes = self.photo_trainer(photos=8, epochs=1), []
-        exact = trainer.backward
-
-        def limited(queries: torch.Tensor, samples: list, ready: list) -> torch.Tensor:
-            sizes.append(max(len(r.result()["input_ids"]) for r in ready))
-            if sizes[-1] > 4:
-                raise torch.cuda.OutOfMemoryError("test")
-            return exact(queries, samples, ready)
-
-        trainer.backward = limited
-        with redirect_stdout(StringIO()):
-            self.assertTrue(trainer.epoch(1, float("inf")))
-        self.assertEqual((trainer.size, trainer.ooms, trainer.step), (4, 1, 2))
-        self.assertEqual(sum(n > 4 for n in sizes), 1)
-
-    def test_the_strength_is_folded_into_the_locked_adapter(self) -> None:
-        with torch.no_grad():
-            for name, p in self.embedder.named_parameters():
-                if "lora_B" in name:
-                    p.normal_(std=0.05)
-        run.save_adapter(self.model, self.folder / "epoch_2")
-        run.set_strength(self.model, 0.5, self.cfg)
-        expected = self.photo_vectors()
-        digest = photo_run.lock(self.folder, "image2-strength0.5@50")
-        run.set_strength(self.model, 1.0, self.cfg)
-        run.load_adapter(self.model, self.folder / "chosen", digest)
-        torch.testing.assert_close(self.photo_vectors(), expected, atol=1e-6, rtol=0)
-
-
-class ImageStepTest(unittest.TestCase):
-    def test_a_step_keeps_labels_and_known_relations(self) -> None:
-        one, two = sample(), sample(query_id="p", positive_ids=["c", "g", "h"], hard_negative_ids=[], hard_negative_weights=[], ignore_ids=["b"],
-                                    target_copy_ids=[], teacher_ids=["c", "g", "h", "f"], teacher_scores=[0.9, 0.2, 0.3, 0.1])
-        live, (first, second) = photo_run.live_photos([one, two], 4, "seed")
-        names = ["abcdefgh"[n] for n in live]
-        self.assertEqual([names[n] for n in first.positives], ["a"])
-        self.assertEqual({names[n]: round(t, 4) for n, t in zip(first.listed.tolist(), first.teacher.tolist(), strict=True)},
-                         {"abcdefgh"[n]: round(t, 4) for n, t in zip(one.listed.tolist(), one.teacher.tolist(), strict=True)})
-        self.assertEqual({names[n] for n in first.hidden}, {"abcdefgh"[n] for n in one.hidden.tolist()} & set(names))
-        self.assertEqual([names[n] for n in first.hard], ["b"])
-        self.assertEqual(len(second.positives), 2)
-        self.assertLessEqual({names[n] for n in second.positives}, {"c", "g", "h"})
-        self.assertIn("b", {names[n] for n in second.hidden})
-        self.assertEqual(live, photo_run.live_photos([one, two], 4, "seed")[0])
-
-    def test_nothing_is_trained_or_measured_without_an_accepted_query_lora(self) -> None:
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for n, state in enumerate(({"finished": ["epoch 1"]}, {"finished": ["complete"], "verdict": {"best": "base@100"}})):
-            run.save(root / "first.json", state)
-            with patch.object(photo_run, "settings", return_value=CFG), redirect_stdout(StringIO()) as printed:
-                photo_run.run({"query_summary": root / "first.json"}, root / f"out{n}", root / "scratch", 0.0, {})
-                photo_pinpoint.run({}, root / f"out{n}", root / f"pinpoint{n}", root / "scratch", 0.0)
-            self.assertIn("skipped: the first run accepted no query LoRA", printed.getvalue())
-            self.assertIn("PinPoint skipped", printed.getvalue())
-            self.assertFalse((root / f"pinpoint{n}").exists())
-
-    def test_recall_without_trained_photos_ignores_a_gain_on_them(self) -> None:
-        val = object.__new__(run.Validation)
-        val.paths, val.place = [f"p/{n}.jpg" for n in range(200)], {str(n): n for n in range(200)}
-        val.queries = [SimpleNamespace(query_id="q", reference_ids=["0"])]
-        val.labels, val.groups = {"q": SimpleNamespace(positive_ids=["150"])}, {"all": [0], "non_CIRR": [0]}
-        val.gallery = torch.linspace(1, 0, 200)[:, None]
-        query = np.ones((1, 1), dtype=np.float32)
-        seen = {str(Path(f"p/{n}.jpg")) for n in range(1, 101)}
-        before = photo_run.unseen_recall(val, query, seen)
-        self.assertEqual(before, {"cut": 25, "all": 0.0, "non_CIRR": 0.0})
-        val.gallery[1:101] = -1.0   # only the trained photos are pushed down
-        self.assertEqual(photo_run.unseen_recall(val, query, seen), before)
-        val.gallery[150] = 2.0
-        self.assertEqual(photo_run.unseen_recall(val, query, seen)["all"], 1.0)
-
-    def test_references_follow_the_new_photo_vectors(self) -> None:
-        query = SimpleNamespace(reference_ids=["b"], reference_paths=["b.jpg"])
-        val = SimpleNamespace(gallery=torch.eye(3), place={"a": 0, "b": 1, "c": 2}, queries=[query])
-        photo_pinpoint.move_gallery(val, np.eye(3, dtype=np.float32)[::-1].copy())
-        self.assertEqual(val.references["b.jpg"].tolist(), [0.0, 1.0, 0.0])
-        self.assertEqual(val.gallery[0].tolist(), [0.0, 0.0, 1.0])
 
 
 class PinPointStepTest(unittest.TestCase):

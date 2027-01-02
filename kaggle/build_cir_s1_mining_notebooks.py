@@ -22,7 +22,8 @@ RERANK_SLUG = "cirr-bge-s1-qwen-rerank-8b-1200"
 ACCELERATOR = "NvidiaRtxPro6000"
 COMPETITION = "generalist-gaming-agent"
 INPUT_SLUGS = {"s1": "cirr-mining-s1-inputs", "rerank": "cirr-mining-rerank-8b-inputs"}
-DEFAULT_COHORT = ROOT / "outputs/artifact_archive/artifacts-2026-12-09.zip"
+DEFAULT_COHORT = ROOT / "artifacts/kaggle/cirr-s1-mining-status-v4/cirr_s1"
+S1_QUERIES_SHA256 = "c1cd4fd3f46e7c89aca7b74837933ebfd1ad97da9321690a92f0d8915eb4a03c"
 COHORT_PREFIX = "artifacts/kaggle/cir-dsg-labels-full/cpu-resume-check/mining/"
 COHORT_SHA256 = "8f3c07f7f22f01dfeee54acc0d07dd7c24ab394af9abb1762bc866cf2210f85b"
 MODULES = ("cir_labels_core.py", "cir_s1_dataset.py", "cir_s1_mining.py", "lora_vision.py", "s1_throughput.py")
@@ -105,12 +106,20 @@ def write_inputs_bundle(directory: Path, phase: str, model: str, revision: str) 
 
 
 def load_cohort(source: Path, dataset: Any, data_id: str) -> tuple[list[str], str]:
-    """Read the two frozen inputs only. Preserve the original digest for explicit directories."""
+    """Verify the S1 query list or read an original snapshot supplied by the caller."""
     if source.is_dir():
         snapshot = source / "queries.jsonl"
-        if read_json(source / "manifest.json")["cirr_train_id"] != data_id:
+        manifest = read_json(source / "manifest.json")
+        if manifest["cirr_train_id"] != data_id:
             raise ValueError("Local CIRR train metadata differs from the frozen cohort source")
-        return frozen_ids(snapshot, dataset), file_hash(snapshot)
+        query_sha = file_hash(snapshot)
+        if source.resolve() == DEFAULT_COHORT.resolve() or "cohort_sha256" in manifest and "queries_sha256" in manifest:
+            # S1 v4 stores only the CIRR rows. Its original cohort digest also covers the other sources.
+            if (query_sha != S1_QUERIES_SHA256 or manifest.get("queries_sha256") != query_sha
+                    or manifest.get("cohort_sha256") != COHORT_SHA256):
+                raise ValueError("S1 query list differs from the frozen CIRR train cohort")
+            return frozen_ids(snapshot, dataset), COHORT_SHA256
+        return frozen_ids(snapshot, dataset), query_sha
 
     with ZipFile(source) as archive:
         manifest = json.loads(archive.read(COHORT_PREFIX + "manifest.json"))
@@ -129,7 +138,7 @@ def main() -> None:
     parser.add_argument("--bundle-dir", type=Path, required=True)
     parser.add_argument("--cirr-root", type=Path, default=ROOT / "data/CIRR")
     parser.add_argument("--cohort", type=Path, default=DEFAULT_COHORT,
-                        help="Frozen cohort directory or the original December 9 archive")
+                        help="S1 v4 directory, original snapshot directory or original December 9 ZIP")
     parser.add_argument("--s1-batch-size", type=int, default=8)
     parser.add_argument("--rerank-batch-size", type=int, default=8)
     parser.add_argument("--optimized", action="store_true", help="Use VRAM tiers instead of fixed batches")
