@@ -1,0 +1,18 @@
+# V12: the V11 recipe on the V11-B pack, with a label loss that cannot lift p_yes. See ADR 0037.
+# Training overrides for reranker_lora_v11.yaml, also used by V12-D.
+
+# Correct and wrong photos of one query get the same total weight. A query without a wrong photo has no label loss.
+# In V11 the correct side of LaSCo weighed 61 times the wrong side, and wrong photos ended at a mean p_yes of 0.89.
+balance_labels: true
+
+# One Kaggle session of 540 minutes. The WeMM lists of validation are stored, so that step is gone and training gets the time.
+train_minutes: 412         # V11 stopped after 530 of 610 steps with 370 minutes
+val_stop_minutes: 486
+pinpoint_stop_minutes: 529
+kill_minutes: {precheck: 20, train: 425, validate: 490, pinpoint: 534}
+
+evaluation:
+  depth: 100               # WeMM photos per query, ADR 0027
+  bootstrap: 4000          # V12 replaces V10 only when the lower 95% bound of its gain is above 0
+  records_sha256: 1767434939ed4729bce316151de68b680628c0f70b3fef4656caac2c1e4e7d9c
+  v10_overall: 0.547658    # the stored V10 scores must give this value again

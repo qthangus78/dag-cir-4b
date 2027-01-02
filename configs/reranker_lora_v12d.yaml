@@ -1,0 +1,9 @@
+# V12-D: the V12 training on the V11-C pack, the same train data as WeMM V2-C and V2-D. See ADR 0037.
+# This file only holds what differs from reranker_lora_v12.yaml. The query counts come from reranker_lora_v11c.yaml.
+
+# The full epoch comes first. V11 trained 853 pairs a minute, so the pairs of this pack need about 390 minutes.
+# If the run is slower, the PinPoint report is cut, never the validation.
+train_minutes: 425
+val_stop_minutes: 500
+pinpoint_stop_minutes: 531
+kill_minutes: {precheck: 20, train: 438, validate: 504, pinpoint: 535}

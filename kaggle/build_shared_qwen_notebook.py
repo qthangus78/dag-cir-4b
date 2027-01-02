@@ -342,7 +342,7 @@ print(f"Output: {files['zip']}", flush=True)
 """
 
 
-def source_bundle(extra_paths: tuple[Path, ...] = ()) -> tuple[str, str]:
+def source_bundle(extra_paths: tuple[Path, ...] = (), *, embedded: dict[Path, bytes] | None = None) -> tuple[str, str]:
     folders = ("data", "evaluation", "indexing", "models", "pipeline", "submission")
     paths = [
         ROOT / "src/__init__.py", ROOT / "configs/shared_qwen_huy_phuc.yaml",
@@ -350,13 +350,15 @@ def source_bundle(extra_paths: tuple[Path, ...] = ()) -> tuple[str, str]:
     ]
     paths.extend(path for folder in folders for path in (ROOT / "src" / folder).rglob("*.py"))
     paths.extend(extra_paths)
+    embedded = embedded or {}
+    paths.extend(embedded)
     buffer = BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
         for path in sorted(set(paths)):  # a config passed again as an extra path is stored once
             entry = zipfile.ZipInfo(path.relative_to(ROOT).as_posix())
             entry.compress_type = zipfile.ZIP_DEFLATED
-            data = path.read_bytes().replace(b"\r\n", b"\n")
-            bundle.writestr(entry, data)
+            data = embedded[path] if path in embedded else path.read_bytes()
+            bundle.writestr(entry, data.replace(b"\r\n", b"\n"))
     payload = buffer.getvalue()
     return base64.b64encode(payload).decode("ascii"), sha256(payload).hexdigest()
 
